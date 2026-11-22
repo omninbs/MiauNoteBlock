@@ -521,7 +521,7 @@
             });
         }
         if (segmentPreviewModeSel) {
-            // 默认「根据音调大小」; 支持 track / pitch / physical
+            // 默认「根据物理音调」; 支持 track / pitch / physical
             var SEG_PREVIEW_MODES = { track: 1, pitch: 1, physical: 1 };
             function applySegmentPreviewMode(mode) {
                 if (state.pianoRoll && state.pianoRoll.setSegmentPreviewMode) {
@@ -529,7 +529,7 @@
                 }
                 if (state.pianoRoll && state.pianoRoll.render) state.pianoRoll.render();
             }
-            var segPrevMode = 'pitch';
+            var segPrevMode = 'physical';
             try {
                 var savedSegPrev = localStorage.getItem('noteblock.segment_preview_mode')
                     || localStorage.getItem('segment_preview_mode');
@@ -538,7 +538,7 @@
             segmentPreviewModeSel.value = segPrevMode;
             applySegmentPreviewMode(segPrevMode);
             segmentPreviewModeSel.addEventListener('change', function() {
-                var mode = SEG_PREVIEW_MODES[this.value] ? this.value : 'pitch';
+                var mode = SEG_PREVIEW_MODES[this.value] ? this.value : 'physical';
                 try {
                     localStorage.setItem('noteblock.segment_preview_mode', mode);
                     localStorage.setItem('segment_preview_mode', mode);

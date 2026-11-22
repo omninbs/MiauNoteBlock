@@ -55,41 +55,38 @@
         '#3d7a6b'  // 19 Oxidized Copper Horn - 氧化青
     ];
 
-    // NBS 乐器基音偏移 (相对 key 的半音偏移, 值 0~19 对应 NBS 内置乐器):
-    // 高音乐器 (harp/bell/pling/chime) 取较大偏移, 低音乐器 (bass/didgeridoo) 为 0,
-    // 打击类 (bdrum/sdrum/click) 固定音高; 仅用于片段模式「物理音调」预览的纵向映射。
-    var INSTRUMENT_BASE_PITCH = [
-        24, // 0 Harp
-        0,  // 1 Double Bass
-        12, // 2 Bass Drum
-        12, // 3 Snare Drum
-        12, // 4 Click
-        12, // 5 Guitar
-        24, // 6 Flute
-        24, // 7 Bell
-        36, // 8 Chime
-        24, // 9 Xylophone
-        24, // 10 Iron Xylophone
-        12, // 11 Cow Bell
-        0,  // 12 Didgeridoo
-        24, // 13 Bit
-        12, // 14 Banjo
-        36, // 15 Pling
-        12, // 16 Copper Horn
-        12, // 17 Exposed Copper Horn
-        12, // 18 Weathered Copper Horn
-        12  // 19 Oxidized Copper Horn
-    ];
+    // NBS 乐器基音偏移 (相对 key 的半音偏移) 见下方 instrumentBaseOffset:
+    // 与 MIDI 导入「智能音色替换」的 INSTRUMENT_OFFSET 保持一致, 仅用于片段「物理音调」预览的纵向映射。
 
-    // 片段的「物理音调」: 音色基音 + 音符 key; 自定义音色 (>=20) 用其 pitch 字段
+    // 音色基准偏移: 与 MIDI 导入「智能音色替换」使用同一套音域偏移量。
+    // 那边定义「实际音高 = NBS key + 21 + offset」(21 为常数), 预览只需比较相对音高,
+    // 因此这里省去常数 21, 直接 key + offset:
+    //   内置音色 → NBS.INSTRUMENT_OFFSET (竖琴 0 / 贝斯 -24 / 长笛 +12 / 钟 +24 ...)
+    //   自定义音色 → 基准音高 baseKey 相对竖琴基准 key 33 的偏移
+    // (旧实现用了另一套自造表, 导致内置音色物理音调整体错位)
+    var INSTRUMENT_OFFSET_FALLBACK = {
+        0: 0, 1: -24, 5: -12, 6: 12, 7: 24, 8: 24, 9: 24, 10: 0,
+        11: 12, 12: -24, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0, 18: 0, 19: 0
+    };
+    var CUSTOM_BASE_KEY = 33;   // 竖琴基准 key (智能替换 offset = 0 的锚点)
+
+    function instrumentBaseOffset(inst) {
+        var idx = isFinite(inst) ? inst : 0;
+        if (idx >= 20) {
+            var ci = window.CustomInstruments;
+            var item = (ci && typeof ci.getByInstrument === 'function') ? ci.getByInstrument(idx) : null;
+            var baseKey = (item && isFinite(item.pitch)) ? item.pitch : CUSTOM_BASE_KEY;
+            return baseKey - CUSTOM_BASE_KEY;
+        }
+        var table = (window.WebNBS && window.WebNBS.INSTRUMENT_OFFSET) || INSTRUMENT_OFFSET_FALLBACK;
+        return table[idx] || 0;
+    }
+
+    // 片段的「物理音调」: 音色基准偏移 + 音符 key
     function segPhysicalPitch(n) {
         var key = (n && isFinite(n.key)) ? n.key : 0;
         var inst = (n && isFinite(n.instrument)) ? n.instrument : 0;
-        if (inst >= 20) {
-            var p = (n && isFinite(n.pitch)) ? n.pitch : 0;
-            return key + p;
-        }
-        return key + (INSTRUMENT_BASE_PITCH[inst] || 0);
+        return key + instrumentBaseOffset(inst);
     }
 
     // NBS key 0 is MIDI A0; labels must use the MIDI pitch class, not key % 12.
@@ -459,8 +456,8 @@
         // 音符缩略图纵轴映射: 'pitch' 按音高 / 'track' 按轨道位置
         this.timelineMapMode = 'track';
         // 从设置直接恢复, 避免设置界面初始化顺序导致预览模式退回默认值
-        // 片段预览模式: 'track' 按轨道位置 / 'pitch' 按音调大小 (默认) / 'physical' 物理音调
-        this.segmentPreviewMode = 'pitch';
+        // 片段预览模式: 'track' 按轨道位置 / 'pitch' 按音调大小 / 'physical' 物理音调 (默认)
+        this.segmentPreviewMode = 'physical';
         try {
             var segPrev = localStorage.getItem('noteblock.segment_preview_mode')
                 || localStorage.getItem('segment_preview_mode');

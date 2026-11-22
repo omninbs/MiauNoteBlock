@@ -93,3 +93,42 @@ _audioBufferIdSeq: 0
 ## 待确认（已按摘要默认拍板，可改）
 - 音频块颜色定为青蓝系（区别歌词米黄）。
 - 「添加」按钮菜单含 3 项；音频轨道菜单项点击后立即打开文件选择。
+
+---
+
+# 规格追加：片段音符预览默认物理音调 + 物理音调公式修复
+
+## 需求
+1. 设置 → 片段音符预览的默认值由「根据音调大小」改为「根据物理音调」（无已保存偏好时）。
+2. 修复物理音调计算：物理音调 = 音色基准偏移 + 音符 key（与 MIDI 导入「智能音色替换」同一套音域偏移量）。
+   - 内置音色（0~19）：偏移取 `NBS.INSTRUMENT_OFFSET`（竖琴 0 / 贝斯 -24 / 长笛 +12 / 钟 +24 …，
+     即智能替换的「实际音高 = key + 21 + offset」，预览省略常数 21）。
+   - 自定义音色（>=20）：偏移取「基准音高 baseKey − 竖琴基准 key 33」；baseKey 来自 `CustomInstruments.getByInstrument(inst).pitch`。
+   - 修正前的问题：piano_roll 自造的 `INSTRUMENT_BASE_PITCH`（harp 24/bass 0…）与智能替换偏移表不一致导致整体错位；
+     自定义音色则误把音符音分字段 `n.pitch` 当基准偏移。
+   - 自定义音色查不到定义时偏移回退 0。
+
+## 改动点（精确到文件/函数）
+1. `src/index.html`（约 L924-928）：`<option value="physical">` 加 `selected`，移除 `value="pitch"` 的 `selected`。
+2. `src/static/js/modules/08-app-init.js`（约 L524-547）：
+   - `segPrevMode` 默认值由 `'pitch'` 改为 `'physical'`；
+   - change 回调非法值回退由 `'pitch'` 改为 `'physical'`；
+   - 注释同步。
+3. `src/static/js/piano_roll.js`：
+   - 构造函数（约 L463）`this.segmentPreviewMode` 默认值改为 `'physical'`；
+   - `segPhysicalPitch(n)`（L85-93）重写：新增 `instrumentBasePitch(inst)` 辅助函数，自定义音色查 `window.CustomInstruments`；
+   - 更新 L58-60、L84 注释。
+
+## 兼容与边界
+- 已有 localStorage 偏好（`noteblock.segment_preview_mode` / `segment_preview_mode`）优先，不强制覆盖。
+- `CustomInstruments` 未加载或音色被删除时不抛错，base pitch 回退 0。
+- 不改变 NBS 主视图音符行位置与播放逻辑，仅影响片段块内缩略预览与片段编辑器的音域范围计算。
+
+## 验证
+1. `npm run build` 通过。
+2. 无头浏览器（playwright-core + Edge，`Temp/` 脚本）：
+   - 清空 localStorage 后打开设置，`#settings-segment-preview-mode` 值为 `physical`；
+   - `WebNBS.state.pianoRoll.segmentPreviewMode === 'physical'`；
+   - 构造内置音色与自定义音色（mock `CustomInstruments.getByInstrument` 返回 `{pitch:33}`）音符，断言 `segPhysicalPitch`：
+     内置 = key + 表值；自定义 = key + 33；旧实现（key + n.pitch）不再成立。
+   - 回归：片段缩略图正常绘制、原有片段/NBS 测试脚本通过。

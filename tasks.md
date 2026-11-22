@@ -18,3 +18,17 @@
 - 片段模式：歌词/音频各独占一条特殊轨道（notes 恒空），侧栏锁定，画布只读同步块
 - 播放调度音频 clip（层标识 `audio:<laneId>`，暂停/跳转按层停止）
 - 撤销/重做、新建文件清空、原有歌词与普通片段回归
+
+---
+
+# 任务追加：片段预览默认物理音调 + 公式修复
+
+- [x] s1 src/index.html：片段音符预览默认选中 `physical`
+- [x] s2 08-app-init.js：默认值/回退值改为 `physical`
+- [x] s3 piano_roll.js：构造默认 `physical`；`segPhysicalPitch` 改为 key + 音色 base pitch（自定义查 CustomInstruments.pitch）
+- [x] s4 npm run build + 无头验证默认值与公式 + 既有回归
+
+验证结果：
+- Temp/nbw_seg_physical_test.js 6/6 PASS（默认值、内置各乐器偏移与智能替换表一致、自定义 baseKey-33、缺失定义回退、pitch 模式回归）
+- Temp/nbw_mnb_segments_test.js 5/5 PASS
+- Temp/nbw_audio_waveform_test.js 9/9 PASS

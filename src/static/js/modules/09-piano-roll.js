@@ -319,9 +319,15 @@
 
             // 音频轨道回调 (实现在 22-audio.js)
             registerAudioPianoRollCallbacks();
-            // 「添加」按钮: 弹出轨道类型菜单 (NBS 音轨 / 歌词轨道 / 音频轨道)
+            // 「添加」下拉按钮: 再次点击收起, 否则展开轨道类型菜单
             state.pianoRoll.onAddTrackMenu = function(clientX, clientY) {
-                showAddTrackMenu(clientX, clientY);
+                if (state.pianoRoll && state.pianoRoll.isAddEntryMenuOpen && state.pianoRoll.isAddEntryMenuOpen()) {
+                    hideAddTrackMenu();
+                    return;
+                }
+                var anchor = (state.pianoRoll && state.pianoRoll.getAddEntryAnchorRect)
+                    ? state.pianoRoll.getAddEntryAnchorRect() : null;
+                showAddTrackMenu(clientX, clientY, null, anchor);
             };
 
             // 同步初始状态
@@ -360,6 +366,12 @@
     function hideAddTrackMenu() {
         if (_addTrackMenuEl && _addTrackMenuEl.parentNode) _addTrackMenuEl.parentNode.removeChild(_addTrackMenuEl);
         _addTrackMenuEl = null;
+        // 同步 canvas 下拉按钮: 收起箭头方向 / 恢复圆角
+        var pr = state && state.pianoRoll;
+        if (pr && pr._addEntryMenuOpen) {
+            pr._addEntryMenuOpen = null;
+            if (pr.requestRender) pr.requestRender();
+        }
         if (_addTrackMenuDocClick) {
             document.removeEventListener('click', _addTrackMenuDocClick);
             _addTrackMenuDocClick = null;
@@ -379,6 +391,19 @@
         }
     }
 
+    // 事件点是否落在 canvas「添加」下拉按钮上
+    // 落在按钮上的点击不能当作「点击外部」关闭菜单, 而应由 canvas 交给按钮做展开/收起切换
+    function isPointOnAddEntryButton(ev) {
+        var pr = state && state.pianoRoll;
+        if (!pr || !pr.canvas || !pr._addEntryBtnRect || state.segmentsEditMode) return false;
+        var cr = pr.canvas.getBoundingClientRect();
+        if (ev.clientX < cr.left || ev.clientX > cr.right || ev.clientY < cr.top || ev.clientY > cr.bottom) return false;
+        var x = ev.clientX - cr.left;
+        var y = ev.clientY - cr.top;
+        var b = pr._addEntryBtnRect;
+        return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+    }
+
     // 片段模式: 音频导入是异步的, 轮询轨道数变化 (最长 10s), 导入完成后补生成 special 片段轨道
     function waitAudioLaneForSegment() {
         var lanes0 = (state.audioLanes || []).length;
@@ -396,15 +421,20 @@
         }, 200);
     }
 
-    function showAddTrackMenu(clientX, clientY, mode) {
+    function showAddTrackMenu(clientX, clientY, mode, anchorRect) {
         hideAddTrackMenu();
         closeTransientFloats();
         if (!state.pianoRoll) return;
         var inSegment = mode === 'segment';
 
+        // 锚点: 优先贴合下拉按钮 (canvas 按钮 / 片段侧栏 HTML 按钮), 否则退回鼠标位置
+        var anchor = anchorRect || (state.pianoRoll.getAddEntryAnchorRect
+            ? state.pianoRoll.getAddEntryAnchorRect() : null);
+
         // 复用应用统一的 .context-menu 外观 (照 21-lyrics 的 _ctxMenu/_ctxItem 写法)
+        // add-track-dropdown: 与 canvas 下拉按钮同宽同色的下拉层, 相接侧无边框
         var menu = document.createElement('div');
-        menu.className = 'context-menu visible';
+        menu.className = 'context-menu add-track-dropdown';
         menu.style.position = 'fixed';
         menu.style.zIndex = '100420';
         // NBS 音轨复用既有 onAddTrack 逻辑 (原注册保留不动, 此处仅调用)
@@ -452,13 +482,39 @@
         }
 
         document.body.appendChild(menu);
-        // 贴鼠标右下显示, 越界翻转
+        menu.classList.add('visible');
+
+        // 定位: 有锚点时与按钮拼合 (同宽, 紧贴按钮上/下沿), 否则贴鼠标右下并越界翻转
         var r = menu.getBoundingClientRect();
-        var left = clientX + 6, top = clientY + 6;
-        if (left + r.width > window.innerWidth - 6) left = Math.max(6, clientX - r.width - 6);
-        if (top + r.height > window.innerHeight - 6) top = Math.max(6, clientY - r.height - 6);
+        var left, top;
+        var openUp = false;
+        if (anchor && anchor.width > 0) {
+            var menuW = Math.max(96, Math.round(anchor.width));
+            menu.style.width = menuW + 'px';
+            r = menu.getBoundingClientRect();
+            var spaceBelow = window.innerHeight - anchor.bottom - 8;
+            var spaceAbove = anchor.top - 8;
+            openUp = (r.height + 2 > spaceBelow) && (spaceAbove >= spaceBelow);
+            if (openUp) menu.classList.add('open-up');
+            r = menu.getBoundingClientRect();
+            left = Math.round(anchor.left);
+            top = Math.round(openUp ? (anchor.top - r.height) : anchor.bottom);
+            if (left + menuW > window.innerWidth - 6) left = Math.max(6, window.innerWidth - 6 - menuW);
+        } else {
+            left = clientX + 6;
+            top = clientY + 6;
+            if (left + r.width > window.innerWidth - 6) left = Math.max(6, clientX - r.width - 6);
+            if (top + r.height > window.innerHeight - 6) top = Math.max(6, clientY - r.height - 6);
+        }
         menu.style.left = left + 'px';
         menu.style.top = top + 'px';
+
+        // canvas 按钮进入展开态: 箭头转向、与菜单相接的一侧变直角
+        var pr = state.pianoRoll;
+        if (!inSegment && anchor && pr) {
+            pr._addEntryMenuOpen = openUp ? 'up' : 'down';
+            if (pr.requestRender) pr.requestRender();
+        }
         _addTrackMenuEl = menu;
         // 打开菜单的动作本身 (mousedown / click on「添加」) 会产生同一次手势的后续事件,
         // 用打开时刻拦截: 这些事件的 timeStamp 不晚于 openedTs, 不能当成"点击外部"。
@@ -468,6 +524,8 @@
             if (!_addTrackMenuEl) return;
             if (ev.timeStamp && ev.timeStamp <= openedTs + 1) return;
             if (_addTrackMenuEl.contains(ev.target)) return;
+            // 点「添加」按钮: 交给 canvas 命中处理来做 toggle, 不在这里关闭
+            if (isPointOnAddEntryButton(ev)) return;
             _addTrackMenuBgDown = true;
             hideAddTrackMenu();
         };

@@ -37,6 +37,7 @@
     function showTaskProgress() { return N.showTaskProgress.apply(this, arguments); }
     function showToast() { return N.showToast.apply(this, arguments); }
     function tabStash() { return N.tabStash.apply(this, arguments); }
+    function autoSaveBeforeExport() { return N.autoSaveBeforeExport.apply(this, arguments); }
     function updateSongInfo() { return N.updateSongInfo.apply(this, arguments); }
     function updateTaskProgress() { return N.updateTaskProgress.apply(this, arguments); }
 
@@ -95,6 +96,7 @@
             showAppAlert(i18nText('当前没有歌词可导出'), { title: i18nText('导出歌词元数据'), icon: 'fa-solid fa-circle-info' });
             return;
         }
+        autoSaveBeforeExport();
         var data = buildLyricsJson();
         var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
         dlBlob(blob, safeFileName(name || 'lyrics') + '.json');
@@ -275,6 +277,8 @@
     }
 
     function runBatchExport(tabs, mode) {
+        // 批量导出 = 导出全部标签页: 先把每个标签页写入历史, 再生成文件
+        autoSaveBeforeExport(true);
         var tasks = [];
         for (var i = 0; i < tabs.length; i++) {
             (function(tab, idx) {
@@ -548,6 +552,7 @@
     // 离线渲染整首歌并编码为 MP3/WAV; 返回 Promise<{blob, filename}>
     // opts: { name, format: 'mp3'|'wav', kbps, styleId, onProgress(label, percent) }
     function renderSongToBlob(opts) {
+        autoSaveBeforeExport();
         var filename = (opts.name || 'song').trim().replace(/\.(nbs|mp3|wav)$/i, '') || 'song';
         var song = buildExportSongData({
             name: filename,
@@ -593,6 +598,8 @@
         try {
             // 片段编辑的改动只在 state.segments 中: 先缝合再取音符, 否则导出的 NBS 是旧内容
             segmentEnsureComposedForExport();
+            // 导出前自动保存 (在缝合之后: 保证存下的工程与导出内容一致)
+            autoSaveBeforeExport();
             var song = buildExportSongData(input);
             var exportName = input.name + '.nbs';
             showTaskProgress(exportName, '导出 NBS');
@@ -639,6 +646,8 @@
             // 关键: 片段必须与 song.nbs 使用同一坐标系/层号。
             // 片段编辑模式内导出时 state.notes 尚未缝合, 否则导入后片段大量为空。
             segmentEnsureComposedForExport();
+            // 导出前自动保存 (在缝合之后: 保证存下的工程与导出内容一致)
+            autoSaveBeforeExport();
             var song = buildExportSongData(input);
             NBSClient.saveNBS(song).then(function(nbsBlob) {
                 var zip = new JSZip();
@@ -730,6 +739,7 @@
             showAppAlert('当前没有自定义音色可备份。', {title: '音色备份', icon: 'fa-solid fa-circle-info'});
             return;
         }
+        autoSaveBeforeExport();
         if (!_ciIsZipAvailable()) {
             showAppAlert('ZIP 打包库未加载，暂时无法导出备份。请刷新页面重试。', {title: '音色备份', icon: 'fa-solid fa-triangle-exclamation'});
             return;

@@ -304,6 +304,10 @@
         this._panButton = -1;          // 当前平移使用的鼠标按键 (0=左键+Space, 1=中键)
         this._rightDragMoved = false;  // 兼容旧状态字段 (右键已不再参与平移)
         this._spaceHeld = false;       // Space 键是否按住 (用于 Space+左键平移)
+        // 「添加」下拉按钮的展开状态: null=收起, 'down'/'up'=菜单展开方向
+        // 展开时按钮与 HTML 下拉层拼合成一个整体 (取消相接侧圆角/边线)
+        this._addEntryMenuOpen = null;
+        this._addEntryBtnRect = null;  // 按钮在 canvas 内的 CSS px 矩形
 
         // 触摸状态
         this._touchMode = 'none';
@@ -4549,7 +4553,7 @@
     // 处理音轨面板点击命中 (鼠标/触摸共用)
     PianoRoll.prototype._handleTrackPanelHit = function(hit, e) {
         if (hit.type === 'addentry') {
-            // 「添加」按钮: 弹出轨道类型菜单 (NBS 音轨 / 歌词轨道 / 音频轨道)
+            // 「添加」下拉按钮: 展开/收起轨道类型菜单 (NBS 音轨 / 歌词轨道 / 音频轨道)
             if (this.onAddTrackMenu) this.onAddTrackMenu(e.clientX, e.clientY);
             return;
         }
@@ -5688,6 +5692,10 @@
 
     PianoRoll.prototype._onWheel = function(e) {
         e.preventDefault();
+        // 下拉菜单随按钮位置移动会错位: 滚轮改变滚动/缩放时先收起
+        if (this._addEntryMenuOpen && window.WebNBS && typeof window.WebNBS.hideAddTrackMenu === 'function') {
+            window.WebNBS.hideAddTrackMenu();
+        }
         // 归一化滚动量: deltaMode 1=行 / 2=页, 换算成像素
         // (触控板与鼠标的单位差异曾导致缩放"看起来没反应")
         var dy = e.deltaY || 0;
@@ -9595,28 +9603,84 @@
             }
         }
 
-        // 「添加」按钮 (弹出菜单选择轨道类型: NBS 音轨 / 歌词轨道 / 音频轨道)
+        // 「添加」下拉按钮 (弹出菜单选择轨道类型: NBS 音轨 / 歌词轨道 / 音频轨道)
+        // 设计为下拉框: 左侧文字 + 右侧 chevron; 展开时与 HTML 下拉层拼合 (相接侧直角)
         var addTrackY = this._rowCount() * cellH - this.scrollY + cfg.timelineHeight;
         var addBtnH = 24;
         this._addEntryBtnRect = null;
         if (addTrackY + addBtnH < h && this.trackCount > 0) {
-            var addBtnW = Math.max(72, Math.min(pw - 8, 120));
-            var addBtnX = Math.max(4, (pw - addBtnW) / 2);
-            var btnY = addTrackY + 4;
-
-            ctx.fillStyle = 'rgba(78,205,196,0.15)';
-            ctx.fillRect(addBtnX, btnY, addBtnW, addBtnH);
-            btnOverlay(-3, 'addentry', addBtnX, btnY, addBtnW, addBtnH);
-            ctx.strokeStyle = 'rgba(78,205,196,0.4)';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(addBtnX, btnY, addBtnW, addBtnH);
-            ctx.fillStyle = '#4ecdc4';
-            ctx.font = '11px "Segoe UI", "Microsoft YaHei", sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            var addEntryLabel = '+ ' + ((window.WebNBSI18n && WebNBSI18n.translate) ? WebNBSI18n.translate('添加') : '添加');
-            ctx.fillText(addEntryLabel, addBtnX + addBtnW / 2, btnY + addBtnH / 2);
+            var addBtnW = Math.max(96, Math.min(pw - 16, 148));
+            var addBtnX = Math.max(4, Math.round((pw - addBtnW) / 2));
+            var btnY = Math.round(addTrackY + 5);
             this._addEntryBtnRect = { x: addBtnX, y: btnY, w: addBtnW, h: addBtnH };
+
+            var addOpenDir = this._addEntryMenuOpen || null;
+            var addBtnState = this._trackBtnState(-3, 'addentry');
+            var addRadius = Math.min(6, addBtnH / 2);
+            var addTl = (addOpenDir === 'up') ? 0 : addRadius;
+            var addTr = (addOpenDir === 'up') ? 0 : addRadius;
+            var addBr = (addOpenDir === 'down') ? 0 : addRadius;
+            var addBl = (addOpenDir === 'down') ? 0 : addRadius;
+            var addFillAlpha = addOpenDir ? 0.22 : (addBtnState === 2 ? 0.26 : (addBtnState === 1 ? 0.18 : 0.12));
+            var addStrokeAlpha = addOpenDir ? 0.62 : (addBtnState ? 0.56 : 0.4);
+
+            // 填充 + 描边 (展开时与菜单相接的一侧为直角, 且不描该边)
+            this._roundRectCorners(ctx, addBtnX, btnY, addBtnW, addBtnH, addTl, addTr, addBr, addBl);
+            ctx.fillStyle = 'rgba(78, 205, 196, ' + addFillAlpha + ')';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(78, 205, 196, ' + addStrokeAlpha + ')';
+            ctx.lineWidth = 1;
+            if (addOpenDir === 'down') {
+                // 只画 上/左/右 三边, 底边留给 HTML 下拉层
+                ctx.beginPath();
+                ctx.moveTo(addBtnX + 0.5, btnY + addBtnH);
+                ctx.lineTo(addBtnX + 0.5, btnY + addTl);
+                ctx.arcTo(addBtnX + 0.5, btnY + 0.5, addBtnX + 0.5 + addTl, btnY + 0.5, addTl);
+                ctx.lineTo(addBtnX + addBtnW - addTr, btnY + 0.5);
+                ctx.arcTo(addBtnX + addBtnW - 0.5, btnY + 0.5, addBtnX + addBtnW - 0.5, btnY + 0.5 + addTr, addTr);
+                ctx.lineTo(addBtnX + addBtnW - 0.5, btnY + addBtnH);
+                ctx.stroke();
+            } else if (addOpenDir === 'up') {
+                // 只画 下/左/右 三边, 顶边留给 HTML 下拉层
+                ctx.beginPath();
+                ctx.moveTo(addBtnX + 0.5, btnY);
+                ctx.lineTo(addBtnX + 0.5, btnY + addBtnH - addBl);
+                ctx.arcTo(addBtnX + 0.5, btnY + addBtnH - 0.5, addBtnX + 0.5 + addBl, btnY + addBtnH - 0.5, addBl);
+                ctx.lineTo(addBtnX + addBtnW - addBr, btnY + addBtnH - 0.5);
+                ctx.arcTo(addBtnX + addBtnW - 0.5, btnY + addBtnH - 0.5, addBtnX + addBtnW - 0.5, btnY + addBtnH - addBr - 0.5, addBr);
+                ctx.lineTo(addBtnX + addBtnW - 0.5, btnY);
+                ctx.stroke();
+            } else {
+                ctx.stroke();
+            }
+
+            // 文字 + chevron (展开时箭头朝向收起方向)
+            var addEntryLabel = '+ ' + ((window.WebNBSI18n && WebNBSI18n.translate) ? WebNBSI18n.translate('添加') : '添加');
+            ctx.font = 'bold 11px "Segoe UI", "Microsoft YaHei", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            var addTextW = ctx.measureText(addEntryLabel).width;
+            var addArrowGap = 7;
+            var addArrowW = 8;
+            var addContentW = addTextW + addArrowGap + addArrowW;
+            var addStartX = addBtnX + Math.max(8, (addBtnW - addContentW) / 2);
+            var addMidY = btnY + addBtnH / 2 + 0.5;
+            ctx.fillStyle = addOpenDir ? '#8ff0e8' : (addBtnState ? '#7fe3dc' : '#4ecdc4');
+            ctx.fillText(addEntryLabel, addStartX, addMidY);
+
+            var chevX = addStartX + addTextW + addArrowGap + addArrowW / 2;
+            var chevDir = addOpenDir === 'down' ? -1 : 1;  // 向下展开 → 箭头朝上
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(chevX - 4, addMidY - 2 * chevDir);
+            ctx.lineTo(chevX, addMidY + 2 * chevDir);
+            ctx.lineTo(chevX + 4, addMidY - 2 * chevDir);
+            ctx.strokeStyle = ctx.fillStyle;
+            ctx.lineWidth = 1.6;
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            ctx.restore();
         }
 
         // 拖拽排序视觉指示 (NBS 轨道与歌词轨道共用)
@@ -10230,6 +10294,46 @@
         ctx.lineTo(x, y + r);
         ctx.arcTo(x, y, x + r, y, r);
         ctx.closePath();
+    };
+
+    // 四角独立圆角的矩形路径 (下拉按钮展开时, 与菜单相接的一侧变直角)
+    PianoRoll.prototype._roundRectCorners = function(ctx, x, y, w, h, tl, tr, br, bl) {
+        var m = Math.min(w, h) / 2;
+        tl = Math.max(0, Math.min(tl, m));
+        tr = Math.max(0, Math.min(tr, m));
+        br = Math.max(0, Math.min(br, m));
+        bl = Math.max(0, Math.min(bl, m));
+        ctx.beginPath();
+        ctx.moveTo(x + tl, y);
+        ctx.lineTo(x + w - tr, y);
+        if (tr) ctx.arcTo(x + w, y, x + w, y + tr, tr);
+        ctx.lineTo(x + w, y + h - br);
+        if (br) ctx.arcTo(x + w, y + h, x + w - br, y + h, br);
+        ctx.lineTo(x + bl, y + h);
+        if (bl) ctx.arcTo(x, y + h, x, y + h - bl, bl);
+        ctx.lineTo(x, y + tl);
+        if (tl) ctx.arcTo(x, y, x + tl, y, tl);
+        ctx.closePath();
+    };
+
+    // 「添加」下拉按钮的屏幕矩形 (CSS px), 供 HTML 下拉层精确贴合
+    PianoRoll.prototype.getAddEntryAnchorRect = function() {
+        if (!this.canvas || !this._addEntryBtnRect) return null;
+        var cr = this.canvas.getBoundingClientRect();
+        var b = this._addEntryBtnRect;
+        return {
+            left: cr.left + b.x,
+            top: cr.top + b.y,
+            width: b.w,
+            height: b.h,
+            bottom: cr.top + b.y + b.h,
+            right: cr.left + b.x + b.w
+        };
+    };
+
+    // 「添加」下拉按钮是否处于展开状态 (供外部关闭/重绘判断)
+    PianoRoll.prototype.isAddEntryMenuOpen = function() {
+        return !!this._addEntryMenuOpen;
     };
 
     // 框选音符

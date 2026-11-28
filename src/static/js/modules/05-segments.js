@@ -929,6 +929,7 @@
     function segmentExportOne(id) {
         var seg = segmentById(id);
         if (!seg) return;
+        if (N.autoSaveBeforeExport) N.autoSaveBeforeExport();
         var used = {};
         for (var i = 0; i < seg.notes.length; i++) used[seg.notes[i].layer || 0] = true;
         var rels = Object.keys(used).map(Number).sort(function(a, b) { return a - b; });
@@ -1297,7 +1298,7 @@
             if (addBtn) {
                 if (typeof N.showAddTrackMenu === 'function') {
                     var addRect = addBtn.getBoundingClientRect();
-                    N.showAddTrackMenu(addRect.left, addRect.top, 'segment');
+                    N.showAddTrackMenu(addRect.left, addRect.top, 'segment', addRect);
                 } else {
                     segmentAddLane();
                 }

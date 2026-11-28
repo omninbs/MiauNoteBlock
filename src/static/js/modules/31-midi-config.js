@@ -45,6 +45,7 @@
     function tabSaveAll() { return N.tabSaveAll.apply(this, arguments); }
     function tabStash() { return N.tabStash.apply(this, arguments); }
     function tabSyncMeta() { return N.tabSyncMeta.apply(this, arguments); }
+    function tabOpenInNewTabIfNeeded() { return N.tabOpenInNewTabIfNeeded.apply(this, arguments); }
     function toggleSegmentsEditMode() { return N.toggleSegmentsEditMode.apply(this, arguments); }
     function updateInstrumentSelectorUI() { return N.updateInstrumentSelectorUI.apply(this, arguments); }
     function updateProgressUI() { return N.updateProgressUI.apply(this, arguments); }
@@ -164,6 +165,16 @@
         }
     }
 
+    // MIDI 文件名 → 工程名称: 去掉扩展名, 过长时按字符截断并加省略号
+    var MIDI_PROJECT_NAME_MAX = 40;
+    function midiProjectNameFromFile(fileName) {
+        var base = String(fileName || '').replace(/\.[^.]+$/, '').trim();
+        if (!base) return 'Untitled';
+        var chars = (typeof Array.from === 'function') ? Array.from(base) : base.split('');
+        if (chars.length <= MIDI_PROJECT_NAME_MAX) return base;
+        return chars.slice(0, MIDI_PROJECT_NAME_MAX).join('') + '…';
+    }
+
     function doImportMidi() {
         var file = state._midiFile;
         if (!file) return;
@@ -201,7 +212,13 @@
             updateTaskProgress(loaded, total, speed, percent, eta);
         }).then(function(data) {
             hideTaskProgress();
+            // 导入 MIDI = 打开新文件: 用新标签页承载 (当前工程保留在标签页中)
+            tabOpenInNewTabIfNeeded();
+            // 工程名称使用 MIDI 文件名 (去扩展名, 过长截断)
+            var projectName = midiProjectNameFromFile(file.name);
             state.song = data.song;
+            state.song.name = projectName;
+            state.song.song_name = projectName;
             state.notes = data.song.notes || [];
             // MIDI 不含歌词: 清空歌词轨道与歌词块, 否则会沿用上一首歌的歌词
             state.lyrics = [];
@@ -233,8 +250,8 @@
                 state.pianoRoll.setSegmentLanes(state.segmentLanes);
                 state.pianoRoll.setSegments(state.segments);
             }
-            // 保存导入文件名（去掉扩展名）
-            state.importedFileName = file.name.replace(/\.[^.]+$/, '');
+            // 保存导入文件名 (与工程名一致: 去扩展名, 过长截断)
+            state.importedFileName = projectName;
             var t = parseFloat(data.song.tempo);
             if (!isFinite(t) || t <= 0) t = 10;
             state.tempo = t;

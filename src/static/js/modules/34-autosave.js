@@ -341,6 +341,26 @@
         } catch(e) {}
     }
 
+    // 导出前自动保存: 不受 flushPendingSave 的节流限制, 保证用户导出时工程已落盘。
+    // allTabs=true 用于批量导出 (逐个标签页写入历史), 否则只保存当前工程。
+    function autoSaveBeforeExport(allTabs) {
+        try {
+            if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }
+            autoSaveLocal();
+            if (N.tabStash) N.tabStash();
+            if (allTabs) {
+                var tabs = state.tabs || [];
+                for (var i = 0; i < tabs.length; i++) {
+                    if (N.tabPersist) N.tabPersist(tabs[i]);
+                }
+            } else if (state.notes && state.notes.length > 0) {
+                saveFileToLocalStorage(true);
+            }
+        } catch (e) {
+            console.warn('导出前自动保存失败:', e);
+        }
+    }
+
     // ============ 欢迎引导界面 ============
     function formatRelativeTime(ts) {
         if (!ts || typeof ts !== 'number') return '';
@@ -1200,6 +1220,7 @@
     N.autoSaveLocal = autoSaveLocal;
     N.autoLoadLocal = autoLoadLocal;
     N.clearAutoSaveLocal = clearAutoSaveLocal;
+    N.autoSaveBeforeExport = autoSaveBeforeExport;
     N.formatRelativeTime = formatRelativeTime;
     N.getRecoverableInfo = getRecoverableInfo;
     N.updateWelcomeResumeHint = updateWelcomeResumeHint;

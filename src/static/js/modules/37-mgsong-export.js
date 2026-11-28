@@ -13,6 +13,7 @@
     function showAppAlert() { return N.showAppAlert.apply(this, arguments); }
     function safeFileName() { return N.safeFileName.apply(this, arguments); }
     function dlBlob() { return N.dlBlob.apply(this, arguments); }
+    function autoSaveBeforeExport() { return N.autoSaveBeforeExport.apply(this, arguments); }
     function startPlaybackLoop() { return N.startPlaybackLoop.apply(this, arguments); }
     function stopPlaybackLoop() { return N.stopPlaybackLoop.apply(this, arguments); }
     function setPlayButtonIcon() { return N.setPlayButtonIcon.apply(this, arguments); }
@@ -360,6 +361,7 @@
         if (!(tps > 0 && tps <= MG_TPS_MAX)) {
             return Promise.reject(new Error(i18nText('曲谱速度 tps 必须满足 0 < tps <= 1000')));
         }
+        autoSaveBeforeExport();
         var bgm = opts.bgm || null;
         var bgmPromise = Promise.resolve(null);
         if (bgm && bgm.buffer) {

@@ -5,133 +5,83 @@
 
 # MiauNoteBlock
 
-**一款完全在浏览器中运行的跨平台我的世界音符盒（NBS）音乐编辑器。**
+**A cross-platform Minecraft Note Block (NBS) music editor that runs entirely in your browser.**
 
-*编曲、编辑、试听、导出，全程无需安装，功能丰富，让自动化辅助你快速编曲！*
+*Compose, edit, preview, export — nothing to install, packed with features, and automation that helps you arrange faster!*
 
+![Version](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fomninbs%2FMiauNoteBlock%2Fmain%2Fconfig.yaml&query=$.release.version&label=Version&color=4a90d9&style=for-the-badge)
 [![Stars](https://img.shields.io/github/stars/omninbs/MiauNoteBlock?style=for-the-badge&logo=github&color=f2b705)](https://github.com/omninbs/MiauNoteBlock/stargazers)
 [![License](https://img.shields.io/github/license/omninbs/MiauNoteBlock?style=for-the-badge&color=3da639)](./LICENSE)
-[![Website](https://img.shields.io/badge/在线体验-webnbs.com-4a90d9?style=for-the-badge&logo=googlechrome&logoColor=white)](https://webnbs.com)
-[![Languages](https://img.shields.io/badge/多语言-10%20种-8a63d2?style=for-the-badge&logo=googletranslate&logoColor=white)](#-支持的界面语言)
-[![PRs Welcome](https://img.shields.io/badge/欢迎-PR-brightgreen?style=for-the-badge&logo=git&logoColor=white)](#-参与贡献)
-[![Made with AI](https://img.shields.io/badge/代码-约70%25%20由AI生成-ff69b4?style=for-the-badge&logo=openai&logoColor=white)](#-关于-AI-生成的代码)
+[![Languages](https://img.shields.io/badge/Languages-10-8a63d2?style=for-the-badge&logo=googletranslate&logoColor=white)](#-supported-languages)
 
 [**English**](./Readme.md) · [**简体中文**](./Readme_CN.md)
 
 </div>
 
----
-
 <div align="center">
 
-### 🎹 [**打开在线编辑器 → webnbs.com**](https://webnbs.com)
+### 🎹 [**Open webnbs.com**](https://webnbs.com) · 🎹 [**Bilibili Toy version**](https://www.bilibili.com/toy/webnbs)
 
 </div>
 
----
+## 🐱 What is MiauNoteBlock?
 
-## 📖 目录
+**MiauNoteBlock** is a **Minecraft Note Block Studio (NBS)** editor that runs entirely in the browser. Its goal is to make note block arranging available on **any device** — desktop, laptop, tablet or phone. Open a browser and start creating: no installation, no plugins, and no uploads to a server.
 
-- [MiauNoteBlock 是什么？](#-miaunoteblock-是什么)
-- [功能特性](#-功能特性)
-- [在线体验](#-在线体验)
-- [支持的界面语言](#-支持的界面语言)
-- [技术栈](#-技术栈)
-- [快速开始](#-快速开始)
-- [项目结构](#-项目结构)
-- [参与贡献](#-参与贡献)
-- [交流与反馈](#-交流与反馈)
-- [开源协议](#-开源协议)
-- [关于 AI 生成的代码](#-关于-AI-生成的代码)
+It reads and writes the standard `.nbs` format used by the Minecraft note block community, imports and exports **MIDI**, squeezes arbitrary music into the limited note block range with an **octave-shifting algorithm** that preserves the listening experience as much as possible, and renders your work to **MP3 / WAV** locally.
 
----
+> **Privacy first:** every file is processed inside your browser — never uploaded, never persisted.
 
-## 🐱 MiauNoteBlock 是什么？
+It was originally released as *NoteBlockWeb* and has since been renamed to **MiauNoteBlock**.
 
-**MiauNoteBlock** 是一款完全运行在浏览器端的 **Minecraft Note Block Studio（NBS）** 编辑器。它的目标是让音符盒编曲在**任何设备**上都能用——电脑、笔记本、平板、手机，打开浏览器就能创作，无需安装、无需插件、也无需把文件上传到服务器。
-
-它读写 Minecraft 音符盒社区通用的标准 `.nbs` 格式，支持 **MIDI** 导入导出，通过**八度转换算法**把任意音乐搬进音符盒音域且尽量不损失听感，还能在本地把作品渲染成 **MP3 / WAV**。
-
-> **隐私优先：** 所有文件都在你的浏览器里处理，不上传、不永久存储。
-
-它最初以 *NoteBlockWeb* 的名字发布，现在正式更名为 **MiauNoteBlock**。
-
----
-
-## ✨ 功能特性
+## ✨ Features
 
 <table>
 <tr><td width="50%" valign="top">
 
-**🎼 编辑**
-- Canvas 实现的完整**钢琴卷帘**编辑器
-- 标准 `.nbs` 导入 / 导出
-- 画笔、橡皮、选择、演奏等多种工具
-- 框选多选、复制粘贴、撤销重做
-- 音符查找 / 替换（Ctrl+F）
-- 音轨管理、音量与音色控制
-- 音符点击次数 / 方块名叠加显示
+**🎼 Editing**
+- Full **piano roll** editor built on Canvas
+- Standard `.nbs` import / export
+- Pencil, eraser, select and play tools
+- Marquee multi-select, copy & paste, undo & redo
+- Find / replace notes (Ctrl+F)
+- Track management, volume and instrument control
+- Overlay display of note click counts and block names
 
 </td><td width="50%" valign="top">
 
-**🎧 音频与 MIDI**
-- **MIDI 导入 / 导出**，完全离线
-- **八度转换算法**：在尽量不损失听感的前提下把音乐塞进音符盒音域
-- **GM 音色拟合**：把 MIDI 的 General MIDI 音色映射到 NBS 音色，并按乐器自动配置高 / 低替代音色
-- **延音轨道自动识别**：风琴、弦乐、Pad 等持续型音色自动启用延音
-- 支持 **SoundFont（SF3 / SF2）**，基于 SpessaSynth，失败时回退内置合成器
-- 在浏览器内直接渲染导出 **MP3 / WAV**
+**🎧 Audio & MIDI**
+- **MIDI import / export**, fully offline
+- **Octave-shifting algorithm** that fits music into the note block range with minimal loss of listening experience
+- **GM instrument fitting** that maps General MIDI programs to NBS instruments and automatically configures high / low substitute instruments per instrument
+- **Automatic sustain-track detection**: sustained timbres such as organ, strings and pads enable sustain automatically
+- **SoundFont (SF3 / SF2)** support via SpessaSynth, falling back to the built-in synthesizer on failure
+- Render and export **MP3 / WAV** directly in the browser
 
 </td></tr>
 <tr><td width="50%" valign="top">
 
-**🐈 更多**
-- **自定义音色**：导入自己的采样，本地保存（元数据存 `localStorage`，音频存 `IndexedDB`）
-- **歌曲压缩**：基于感知模型的音符精简，从「仅去重」到强力压缩，并实时预估体积
-- **QWERTY 演奏模式**：把网格当成乐器来弹
-- 创作辅助工具，让编排更顺手
-- 完全**离线构建**（`file://`），音频内嵌可直接双击打开
+**🐈 And More**
+- **Custom instruments**: import your own samples, stored locally (metadata in `localStorage`, audio in `IndexedDB`)
+- **Song compression**: perceptual-model-driven note reduction, from "dedupe only" to aggressive compression, with live size estimation
+- **QWERTY play mode**: treat the grid as an instrument and play it
+- Composition helpers that make arranging smoother
+- Fully **offline builds** (`file://`) with embedded audio — just double-click to open
 
 </td><td width="50%" valign="top">
 
-**🌍 平台**
-- 任何现代浏览器都能跑，**免安装**就是我们的特点，当然我们也正在逐步推测安装版本的，来摆脱浏览器的多余UI。
-- **触控优化**：画笔 / 橡皮连续涂抹、双指平移、横屏抽屉
-- **10 种界面语言**（AI 翻译）
-- 仿 WinUI 3 / Fluent Design 的自适应主题，含 Mica / Acrylic 半透明材质
-- 原生桌面 / 移动客户端已在计划中
+**🌍 Platform**
+- Runs in any modern browser; **zero installation** is our headline feature, and native desktop / mobile clients are planned to drop the extra browser chrome.
+- **Touch optimized**: continuous pencil / eraser strokes, two-finger panning, landscape drawer
+- **10 UI languages** (AI translated)
+- Adaptive theme inspired by WinUI 3 / Fluent Design, including Mica / Acrylic translucent materials
 
 </td></tr>
 </table>
 
----
+## 🌍 Supported Languages
 
-## ⬇ 在线体验
-
-编辑器已公开部署，任何人都可以免费使用：
-
-> ###  **[https://webnbs.com](https://webnbs.com)**   ៷>ᴗ<៷
-
-B站Toy版本：https://www.bilibili.com/toy/webnbs
-
-无需下载、无需安装，作品始终留在你自己的设备上。
-
-**离线 / 自托管构建**（双击 `index.html`，可在 `file://` 下使用）：
-
-```bash
-npm install      # 仅构建脚本需要，一次即可
-npm run build    # src/  ->  blbl-toy/，音频以 base64 内嵌
-```
-
-然后打开 `blbl-toy/index.html`。
-
-> 为了摆脱浏览器窗口的限制，我们正在计划制作原生桌面 / 移动客户端。
-
----
-
-## 🌍 支持的界面语言
-
-| 语言 | Locale |
+| Language | Locale |
 | --- | --- |
 | English (United States) | `en-US` |
 | 简体中文 | `zh-CN` |
@@ -144,11 +94,62 @@ npm run build    # src/  ->  blbl-toy/，音频以 base64 内嵌
 | 한국어 | `ko-KR` |
 | Bahasa Indonesia | `id-ID` |
 
-翻译由 AI 生成，可能并不完全准确。
+Translations are AI generated and may not always be accurate.
+
+## 🚀 Run Locally
+
+### Dev server
+
+```bash
+# Install Python dependencies
+pip install fastapi uvicorn pyyaml
+
+# Start the server (reads config.yaml, default port 8000)
+python app.py
+```
+
+Then visit `http://127.0.0.1:8000`. On first start a `config.yaml` is generated, covering bind address and port, the privacy statement, the in-app changelog, the SoundFont download URL and SEO metadata.
+
+### Offline package
+
+```bash
+node build_local.js       # or double-click build_local.bat on Windows
+```
+
+Output lands in `blbl-toy/`: the 20 OGG instrument samples are embedded as base64, so `index.html` opens straight from disk under `file://` — **no server, no installation**.
+
+## 👥 Contributing
+
+Contributions of any size are welcome — bug reports, translation fixes, features, design suggestions.
+
+1. **Found a bug or have an idea?** Open an [Issue](../../issues/new/choose).
+2. **Translations:** all 10 language dictionaries live in `src/static/js/i18n.js`; adding or fixing strings is a great first contribution.
+
+Local development needs **Node.js** (for the build script) and **Python 3** (for the dev server).
+
+Community: QQ group **2156069838** (share music, get support) · email `3451392772@qq.com`
+
+## 📜 License
+
+This project is released under the **GNU Affero General Public License v3.0 (AGPL-3.0)**.
+
+- Personal study, local modification and use are allowed;
+- Any distributed derivative (commercial or not) **must stay open source, credit the original author and comply with AGPL-3.0**;
+- The network clause also applies: if a modified version is offered to others over a network, **the corresponding source must be published**.
+
+We simply want more people to be able to edit NBS on whatever device they have, and we have added plenty of handy new features along the way.
+
+See [LICENSE](./LICENSE) for the full text.
+
+## 🤖 About AI-Generated Code
+
+**Roughly 70% of this project was written by AI.**
+
+> It cannot guarantee perfect code quality, but AI has proven genuinely impressive. Out of personal habit some code lacks thorough comments and is littered with AI-generated asides. Feel free to ask AI for help while reading it.
+
+We are not against PRs written with AI, but please do not submit one without review and testing — that is genuinely annoying.
 
 ---
-
-## 🛠 技术栈
 
 <div align="center">
 
@@ -158,123 +159,17 @@ npm run build    # src/  ->  blbl-toy/，音频以 base64 内嵌
 ![Canvas](https://img.shields.io/badge/Canvas%202D-000000?style=flat-square&logo=html5&logoColor=white)
 ![Web Audio](https://img.shields.io/badge/Web%20Audio%20API-9b59b6?style=flat-square&logo=audiomack&logoColor=white)
 ![Web MIDI](https://img.shields.io/badge/Web%20MIDI%20API-1abc9c?style=flat-square&logo=midi&logoColor=white)
+<br/>
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white)
+![Tauri](https://img.shields.io/badge/Tauri%202-24C8DB?style=flat-square&logo=tauri&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white)
 
-</div>
+**If it helps your note block work, leave a ⭐ Star — it matters to me!**
 
-- **前端：** 原生 JavaScript（无框架）、分层 Canvas 渲染、Web Audio API 播放、Web MIDI 实时输入。
-- **音频：** 使用 SpessaSynth（`WorkletSynthesizer`）播放 SoundFont，另有内置回退合成器，以及一套离线渲染管线用于导出 MP3/WAV。
-- **后端：** 一个轻量的 **FastAPI** 服务，只负责托管静态文件、提供极小的 `/api/config` 接口并注入 SEO 元数据。所有 NBS/MIDI 的解析、转换与播放都在**客户端**完成。
+<a href="https://github.com/COM1919/MiauNoteBlock/stargazers"><img src="https://img.shields.io/github/stars/COM1919/MiauNoteBlock?style=social" alt="Star this project" /></a>
 
----
-
-## 🚀 快速开始
-
-### 本地运行（开发服务器）
-
-```bash
-# 1. 安装 Python 依赖
-pip install fastapi uvicorn pyyaml
-
-# 2. 启动服务（读取 config.yaml，默认端口 8000）
-python app.py
-```
-
-然后访问 `http://127.0.0.1:8000`（如果你改端口了，需要注意访问的端口是否正确）。
-
-### 构建离线包
-
-```bash
-npm run build          # 或：node build_local.js
-# Windows 便捷脚本：
-build_local.bat
-```
-
-构建产物在 `blbl-toy/`，其中的 20 个 OGG 音色样本会以 base64 内嵌，可直接从磁盘双击打开使用。
-
-正如文件夹名称，这个脚本的目的就是构建离线包，便于我上传B站的Toy。
-本项目已经上传了Bilibili Toy：https://www.bilibili.com/toy/webnbs
-
-### 配置
-
-首次启动会自动生成 `config.yaml`，用于配置监听地址与端口、隐私声明、应用内显示的更新日志、SoundFont 下载地址以及 SEO 元数据。
-
----
-
-## 📁 项目结构
-
-```text
-MiauNoteBlock/
-├── app.py                  # FastAPI 静态托管 + SEO 注入
-├── config.yaml             # 服务器 / 隐私 / 版本 / 音色库 / SEO 配置
-├── build_local.js          # 离线（file://）构建脚本
-├── build_local.bat         # Windows 构建脚本
-├── src/
-│   ├── index.html          # 单页应用外壳
-│   └── static/
-│       ├── css/            # WinUI / Fluent 风格主题
-│       ├── js/             # 编辑器、钢琴卷帘、NBS/MIDI 客户端、音频引擎、i18n
-│       ├── sounds/         # 20 个 OGG 音符盒音色样本
-│       └── sprites/        # 乐器图标
-├── docs/                   # 设计文档
-└── test/                   # Node / Python 回归测试
-```
-
----
-
-## 👥 参与贡献
-
-欢迎任何规模的贡献——报 Bug、修翻译、加功能、提设计建议都行。
-
-1. **发现 BUG 或有新想法？** 请到 [Issues](../../issues/new/choose) 提交。
-2. **翻译：** 10 种语言的词典都在 `src/static/js/i18n.js`，补充或修正文案是很好的入门贡献。
-
-本地开发需要 **Node.js**（用于构建与测试）和 **Python 3**（用于开发服务器）。
-
----
-
-## 💬 交流与反馈
-
-欢迎加入 QQ 交流群，分享乐曲、获取技术支持，和其他 NBS 创作者交流：
-
-> **QQ 交流群：2156069838**
-
-反馈邮箱：`3451392772@qq.com`
-
----
-
-## 📜 开源协议
-
-本项目采用 **GNU General Public License v3.0** 开源协议。
-
-- 允许个人学习、本地自由修改；
-- 任何公开分发（免费 / 商用）的衍生程序，**必须保持开源、标注原作者，并遵循 GPLv3 协议**；
-- **禁止未经单独授权闭源打包进行商业售卖。**，我不希望我的免费的软件被用于收益。
-
-我们只是想让更多人能在不同设备上编辑 NBS，同时也加入了很多实用的新颖功能。
-
-完整协议内容见 [LICENSE](./LICENSE)。
-
----
-
-## 🤖 关于 AI 生成的代码
-
-**本项目约 70% 的代码由 AI 编写。**
-
-> 虽然它不能保证代码质量完美，但事实证明 AI 确实令人印象深刻。由于个人习惯，有些代码缺乏完美的注释，并充斥着 AI 生成的无关备注。阅读代码时，你可以让 AI 提供协助。
-
-我们不排斥你使用AI编写后提交PR，但是不要不经过review和测试就提交PR，这很烦。
-
----
-
-<div align="center">
-
-**如果 MiauNoteBlock 对你的我的世界音符盒创作有帮助，请点一个 ⭐ Star，这真的很重要！**
-
-<a href="https://github.com/COM1919/MiauNoteBlock/stargazers"><img src="https://img.shields.io/github/stars/COM1919/MiauNoteBlock?style=social" alt="给项目点 Star" /></a>
-
-<sub>用 ❤ 和大量的提示词工程制作，还有时间哦。</sub>
+<sub>Made with ❤, a lot of prompt engineering, and time.</sub>
 
 </div>

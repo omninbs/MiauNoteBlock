@@ -308,68 +308,43 @@
             });
         }
 
-        // 选择工具: 延音填充
-        var sfBtn = $('assist-apply-sustain-fill');
+        // 选择工具: 延音填充 (打开可视化弹窗)
+        var sfBtn = $('assist-open-sustain-fill');
         if (sfBtn) {
             sfBtn.addEventListener('click', function(e) {
                 e.stopPropagation();
-                var selected = state.pianoRoll ? state.pianoRoll.getSelectedNotes() : [];
-                if (!selected || selected.length < 2) {
-                    showSustainFillAlert(i18nText('请先框选至少 2 个音符，再使用延音填充。'), i18nText('延音填充'));
-                    return;
-                }
-                var interval = parseInt($('assist-sustain-interval').value);
-                if (isNaN(interval) || interval < 0) interval = 0;
-                if (interval > 16) interval = 16;
-                applySustainFill(interval);
+                closeAssistPanel();
+                if (N.showSustainFillDialog) N.showSustainFillDialog();
             });
         }
 
-        // 选择工具: 清除延音
-        var csBtn = $('assist-apply-clear-sustain');
+        // 选择工具: 清除延音 (打开可视化弹窗)
+        var csBtn = $('assist-open-clear-sustain');
         if (csBtn) {
             csBtn.addEventListener('click', function(e) {
                 e.stopPropagation();
-                var selected = state.pianoRoll ? state.pianoRoll.getSelectedNotes() : [];
-                if (!selected || selected.length === 0) {
-                    showSustainFillAlert(i18nText('请先框选至少 1 个音符，再使用清除延音。'), i18nText('清除延音'));
-                    return;
-                }
-                var gap = parseInt($('assist-clear-sustain-gap').value);
-                if (isNaN(gap) || gap < 0) gap = 0;
-                if (gap > 16) gap = 16;
-                applyClearSustain(gap);
+                closeAssistPanel();
+                if (N.showClearSustainDialog) N.showClearSustainDialog();
             });
         }
 
-        // 选择工具: 音调偏移
-        var psBtn = $('assist-apply-pitch-shift');
+        // 选择工具: 音调偏移 (打开可视化弹窗)
+        var psBtn = $('assist-open-pitch-shift');
         if (psBtn) {
             psBtn.addEventListener('click', function(e) {
                 e.stopPropagation();
-                var selected = state.pianoRoll ? state.pianoRoll.getSelectedNotes() : [];
-                if (!selected || selected.length === 0) {
-                    showSustainFillAlert('请先选择要偏移的音符', '音调偏移');
-                    return;
-                }
-                var mode = $('assist-pitch-shift-mode').value;
-                var value = parseInt($('assist-pitch-shift-value').value) || 0;
-                applyPitchShift(mode, value);
+                closeAssistPanel();
+                if (N.showPitchShiftDialog) N.showPitchShiftDialog();
             });
         }
 
-        // 选择工具: 上下起伏
-        var arBtn = $('assist-apply-arpeggio');
+        // 选择工具: 上下起伏 (打开可视化弹窗)
+        var arBtn = $('assist-open-arpeggio');
         if (arBtn) {
             arBtn.addEventListener('click', function(e) {
                 e.stopPropagation();
-                var selected = state.pianoRoll ? state.pianoRoll.getSelectedNotes() : [];
-                if (!selected || selected.length === 0) {
-                    showSustainFillAlert('请先在钢琴卷帘上选择至少 1 个音符再使用上下起伏。', '上下起伏');
-                    return;
-                }
-                var pattern = $('assist-arpeggio-pattern').value;
-                applyArpeggioTracks(pattern);
+                closeAssistPanel();
+                if (N.showArpeggioTracksDialog) N.showArpeggioTracksDialog();
             });
         }
 

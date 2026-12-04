@@ -465,6 +465,19 @@
         var patterns = {
             'en-US': [
                 [/^音符:\s*(\d+)$/, 'Notes: $1'], [/^位置:\s*(\d+)$/, 'Position: $1'],
+                // 背景视频体积提示 / 功能弹窗可视化控件
+                [/^视频 ([\d.]+) MB · 自动静音循环 · 仅保存在本机$/, 'Video $1 MB · muted loop · stored locally only'],
+                [/^视频 ([\d.]+) MB · 自动静音循环 · 仅保存在本机 · 体积较大，建议换成 10 秒内的短循环视频$/, 'Video $1 MB · muted loop · stored locally only · large file; a short loop under 10 s is recommended'],
+                [/^视频 ([\d.]+) MB · 自动静音循环 · 仅保存在本机 · 本地存储空间不足，刷新后需重新选择$/, 'Video $1 MB · muted loop · stored locally only · browser storage full; reselect after reload'],
+                [/^视频体积约 ([\d.]+) MB，超过 (\d+) MB 上限。\n请先用视频工具压缩或截取更短的循环片段。$/, 'The video is about $1 MB, over the $2 MB limit.\nCompress it or trim a shorter loop first.'],
+                [/^留空 (\d+)$/, 'Gap $1'],
+                [/^(\d+) 空位$/, '$1 gap(s)'],
+                [/^示例 (.+)$/, 'Example $1'],
+                [/^个半音$/, 'semitone(s)'], [/^个八度$/, 'octave(s)'],
+                [/^已选择 (\d+) 个音符 · 只改变音高，不改变节奏$/, '$1 note(s) selected · pitch only, timing unchanged'],
+                [/^已选择 (\d+) 个音符 · 按列选择每个音符要放置的音轨$/, '$1 note(s) selected · choose a track for each note by column'],
+                [/^规律: (.+)$/, 'Pattern: $1'],
+                [/^已选择: (.+)$/, 'Selected: $1'],
                 [/^录制到:\s*(.+)$/, 'Recording to: $1'], [/^已选择\s*(\d+)\s*个音符$/, '$1 note(s) selected'],
                 [/^已选择\s*(\d+)\s*个轨道$/, '$1 track(s) selected'], [/^长度\s*(\d+)\s*步\s*·\s*(\d+)\s*个音符$/, 'Length $1 steps · $2 note(s)'],
                 [/^吸附到:\s*(.+)\s*\(每\s*(\d+)\s*tick\)$/, 'Snap to: $1 (every $2 ticks)'], [/^吸附网格:\s*(\d+)\s*tick$/, 'Snap grid: $1 ticks'],
@@ -4690,6 +4703,90 @@
     };
     for (_nl in _audioLaneI18n) {
         if (Object.prototype.hasOwnProperty.call(_audioLaneI18n, _nl)) Object.assign(UI_TEXT[_nl], _audioLaneI18n[_nl]);
+    }
+
+    // ============ 背景视频 / 功能弹窗可视化控件 (新增词条) ============
+    // 中文为源语言; 其他语言缺失时统一回退 en-US, 故只需补齐英文 + 常用语种。
+    var _bgFeatureI18n = {
+        'en-US': {
+            '背景视频': 'Background video',
+            '填充方式': 'Fill mode',
+            '填满': 'Cover',
+            '适应': 'Fit',
+            '居中': 'Center',
+            '背景底色': 'Background color',
+            '默认': 'Default',
+            '背景图片': 'Background image',
+            '背景透明度': 'Background opacity',
+            '拖动选择偏移量': 'Drag to choose shift',
+            '偏移方式': 'Shift mode',
+            '按半音': 'By semitone',
+            '按八度': 'By octave',
+            '音符间隔': 'Note gap',
+            '留空长度': 'Gap length',
+            '紧贴': 'Tight',
+            '不留空': 'No gap',
+            '步骤': 'Steps',
+            '可用音轨': 'Tracks',
+            '上行': 'Ascending',
+            '下行': 'Descending',
+            '交替': 'Alternate',
+            '请选择视频文件。': 'Please choose a video file.',
+            '等比放大铺满整个屏幕，超出部分裁切': 'Scale to fill the screen and crop overflow',
+            '完整显示画面，空余区域露出背景底色': 'Show the whole frame; letterbox with the background color',
+            '拉伸铺满屏幕，画面比例会变形': 'Stretch to fill; aspect ratio may distort',
+            '保持原始尺寸重复平铺': 'Repeat at the original size',
+            '原始尺寸居中显示，四周露出背景底色': 'Center at the original size; edges show the background color',
+            '图片未铺满区域（适应/居中）或没有媒体时显示的颜色': 'Color shown where the image does not cover (fit/center) or when no media is set',
+            '背景图片或视频覆盖整个网页，视频会自动静音循环播放；填充方式决定画面如何铺满屏幕；不透明度 100% 完全透明, 0% 不透明；表面材质控制工具栏, 网格材质单独控制音符网格区域；面板透明度控制工具栏透明程度, 音轨栏透明度单独控制左侧音轨信息栏': 'A background image or video covers the whole page; videos play muted and looped. The fill mode decides how the image fills the screen. Opacity 100% is fully transparent and 0% is opaque. Surface material controls the toolbar; grid material controls only the note grid. Panel opacity controls the toolbar transparency, and track opacity controls the left track panel.',
+            '只改变选中音符的音高，不改变时间位置；正数升高，负数降低。': 'Changes only the pitch of selected notes, not their timing. Positive values go up, negative values go down.',
+            '按行处理选中的多个音符，在每行中从选择区间开始点往后填充；填充的音符使用上一个原音符的音调与音色，最后一个音符延长 4 个 tick。\n例子 (1XXX2X3XXXXX1XX6)：\n间隔 0 → 1111223333331116XXXX\n间隔 1 → 111X2X33333X11X666\n间隔 2 → 11XX2X3333XX1XX66': 'Fills each selected row from the start of the selection; filled notes reuse the previous pitch and timbre, and the last note is extended by 4 ticks.\nExample (1XXX2X3XXXXX1XX6):\nGap 0 → 1111223333331116XXXX\nGap 1 → 111X2X33333X11X666\nGap 2 → 11XX2X3333XX1XX66',
+            '按音轨处理选中的音符：把同一音轨里连续重复的音符截短，并在每组音符之间保留固定空 tick。\n例子 (留空长度 = 2)：\n11111O2222OOO333444666 → 1111OO2222OOO3OO4OO6OO\n11OOO2223333 → 11OOO2OO33OO': 'Trims repeated notes in each track and leaves a fixed number of empty ticks between groups.\nExample (gap = 2):\n11111O2222OOO333444666 → 1111OO2222OOO3OO4OO6OO\n11OOO2223333 → 11OOO2OO33OO',
+            '按时间顺序把选中的音符依次分配到不同音轨；矩阵每一列代表一个音符，点亮第几行就放到第几轨，然后循环。\n例如 1 → 2 → 1 → 3：第 1 个音符放到第 1 轨，第 2 个放到第 2 轨，第 3 个回到第 1 轨，第 4 个放到第 3 轨。': 'Assigns selected notes to different tracks in time order. Each column is one note; highlight the row to choose its track, then the pattern repeats.\nExample 1 → 2 → 1 → 3: note 1 to track 1, note 2 to track 2, note 3 back to track 1, note 4 to track 3.',
+            '按行补齐选中区间，用上一个音符的音调与音色填充空位': 'Fill the selected range row by row, reusing the previous pitch and timbre',
+            '截短同轨连续重复的音符，每组之间保留固定空位': 'Trim repeated notes in the same track, keeping a fixed gap between groups',
+            '已选择': 'Selected',
+            '视频': 'Video',
+            '自动静音循环': 'Muted loop',
+            '仅保存在本机': 'Stored locally only',
+            '体积较大，建议换成 10 秒内的短循环视频': 'Large file; a short loop under 10 s is recommended',
+            '本地存储空间不足，刷新后需重新选择': 'Browser storage full; reselect after reload'
+        },
+        'pt-BR': {
+            '背景视频': 'Vídeo de fundo', '填充方式': 'Modo de preenchimento', '填满': 'Preencher', '适应': 'Ajustar', '居中': 'Centralizar',
+            '背景底色': 'Cor de fundo', '默认': 'Padrão', '背景图片': 'Imagem de fundo', '背景透明度': 'Opacidade do fundo',
+            '拖动选择偏移量': 'Arraste para escolher o deslocamento', '偏移方式': 'Modo de deslocamento', '按半音': 'Por semitom', '按八度': 'Por oitava',
+            '音符间隔': 'Intervalo entre notas', '留空长度': 'Comprimento do espaço', '紧贴': 'Colado', '不留空': 'Sem espaço',
+            '步骤': 'Passos', '可用音轨': 'Faixas', '上行': 'Ascendente', '下行': 'Descendente', '交替': 'Alternado',
+            '请选择视频文件。': 'Escolha um arquivo de vídeo.', '视频': 'Vídeo', '自动静音循环': 'Repetição sem som', '仅保存在本机': 'Salvo apenas localmente'
+        },
+        'ja-JP': {
+            '背景视频': '背景動画', '填充方式': '表示方法', '填满': '全体に合わせる', '适应': '全体を表示', '居中': '中央',
+            '背景底色': '背景色', '默认': '既定', '背景图片': '背景画像', '背景透明度': '背景の不透明度',
+            '拖动选择偏移量': 'ドラッグして偏移量を選択', '偏移方式': '偏移方法', '按半音': '半音単位', '按八度': 'オクターブ単位',
+            '音符间隔': '音符の間隔', '留空长度': '空き長さ', '紧贴': '詰める', '不留空': '空きなし',
+            '步骤': 'ステップ', '可用音轨': '使用トラック', '上行': '上行', '下行': '下行', '交替': '交互',
+            '请选择视频文件。': '動画ファイルを選択してください。', '视频': '動画', '自动静音循环': 'ミュートでループ', '仅保存在本机': 'この端末にのみ保存'
+        },
+        'ko-KR': {
+            '背景视频': '배경 동영상', '填充方式': '채우기 방식', '填满': '채우기', '适应': '맞추기', '居中': '가운데',
+            '背景底色': '배경색', '默认': '기본', '背景图片': '배경 이미지', '背景透明度': '배경 투명도',
+            '拖动选择偏移量': '드래그하여 이동량 선택', '偏移方式': '이동 방식', '按半音': '반음 단위', '按八度': '옥타브 단위',
+            '音符间隔': '음표 간격', '留空长度': '빈칸 길이', '紧贴': '붙이기', '不留空': '빈칸 없음',
+            '步骤': '단계', '可用音轨': '사용 트랙', '上行': '상행', '下行': '하행', '交替': '교대',
+            '请选择视频文件。': '동영상 파일을 선택하세요.', '视频': '동영상', '自动静音循环': '음소거 반복', '仅保存在本机': '이 기기에만 저장'
+        },
+        'id-ID': {
+            '背景视频': 'Video latar', '填充方式': 'Mode isi', '填满': 'Isi penuh', '适应': 'Sesuaikan', '居中': 'Tengah',
+            '背景底色': 'Warna latar', '默认': 'Bawaan', '背景图片': 'Gambar latar', '背景透明度': 'Transparansi latar',
+            '拖动选择偏移量': 'Seret untuk memilih pergeseran', '偏移方式': 'Mode pergeseran', '按半音': 'Per semiton', '按八度': 'Per oktaf',
+            '音符间隔': 'Jarak not', '留空长度': 'Panjang celah', '紧贴': 'Rapat', '不留空': 'Tanpa celah',
+            '步骤': 'Langkah', '可用音轨': 'Trek', '上行': 'Naik', '下行': 'Turun', '交替': 'Bergantian',
+            '请选择视频文件。': 'Pilih berkas video.', '视频': 'Video', '自动静音循环': 'Ulang senyap', '仅保存在本机': 'Hanya tersimpan lokal'
+        }
+    };
+    for (_nl in _bgFeatureI18n) {
+        if (Object.prototype.hasOwnProperty.call(_bgFeatureI18n, _nl)) Object.assign(UI_TEXT[_nl], _bgFeatureI18n[_nl]);
     }
 
     // has(key): 当前语言是否已有该词条 (不含回退)。供覆盖率自检用。

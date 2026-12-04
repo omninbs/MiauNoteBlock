@@ -465,29 +465,37 @@
         var existing = $('pitch-shift-popup');
         if (existing) existing.remove();
 
+        // 弹窗状态: 默认升高 1 个半音
+        var st = { mode: 'semitones', value: 1 };
+
         var html = '<div class="popup active" id="pitch-shift-popup">'
-            + '<div class="popup-content" style="max-width:380px;">'
+            + '<div class="popup-content" style="max-width:420px;">'
             + '<div class="settings-header">'
             + '<i class="fa-solid fa-music"></i>'
             + '<h4>音调偏移</h4>'
             + '<button class="settings-close-btn" id="pitch-shift-close-x" title="关闭">&times;</button>'
             + '</div>'
-            + '<div class="settings-body">'
+            + '<div class="settings-body dlg-body">'
             + '<div class="dlg-hint" title="只改变选中音符的音高，不改变时间位置；正数升高，负数降低。">'
-            + '<i class="fa-solid fa-circle-info"></i><span>已选择 ' + selectedNotes.length + ' 个音符</span></div>'
-            + '<div class="settings-row" style="flex-direction:column;gap:8px;">'
-            + '<div style="display:flex;align-items:center;gap:8px;">'
-            + '<label style="font-size:12px;min-width:60px;">偏移方式:</label>'
-            + '<select id="pitch-shift-mode" style="padding:4px 8px;font-size:12px;border:1px solid var(--ctrl-stroke-default);border-radius:4px;background:var(--ctrl-fill-default);color:var(--text-primary);">'
-            + '<option value="semitones">按音调</option>'
-            + '<option value="octaves">按八度</option>'
-            + '</select>'
+            + '<i class="fa-solid fa-circle-info"></i><span>已选择 ' + selectedNotes.length + ' 个音符 · 只改变音高，不改变节奏</span></div>'
+            + '<div class="dlg-field">'
+            + '<span class="dlg-label">偏移方式</span>'
+            + '<div class="assist-seg" id="pitch-mode-seg" role="tablist">'
+            + '<button type="button" class="assist-seg-btn active" data-mode="semitones">按半音</button>'
+            + '<button type="button" class="assist-seg-btn" data-mode="octaves">按八度</button>'
             + '</div>'
-            + '<div style="display:flex;align-items:center;gap:8px;">'
-            + '<label style="font-size:12px;min-width:60px;">偏移量:</label>'
-            + '<input type="number" id="pitch-shift-value" value="1" style="width:60px;padding:4px 6px;font-size:12px;border:1px solid var(--ctrl-stroke-default);border-radius:4px;background:var(--ctrl-fill-default);color:var(--text-primary);text-align:center;">'
-            + '<span style="font-size:11px;color:var(--text-tertiary);">正=向上, 负=向下</span>'
             + '</div>'
+            + '<div class="dlg-field">'
+            + '<span class="dlg-label">拖动选择偏移量</span>'
+            + '<div class="pitch-roller" id="pitch-roller" tabindex="0" role="slider" aria-label="音调偏移量" aria-valuemin="-24" aria-valuemax="24" aria-valuenow="1">'
+            + '<div class="pitch-roller-track" id="pitch-track">'
+            + '<div class="pitch-rail" id="pitch-rail"></div>'
+            + '<div class="pitch-knob" id="pitch-knob"></div>'
+            + '</div>'
+            + '<div class="pitch-scale" id="pitch-scale"></div>'
+            + '<div class="pitch-readout"><span id="pitch-delta"></span><span class="pitch-example" id="pitch-example"></span></div>'
+            + '</div>'
+            + '<div class="dlg-preset-row" id="pitch-presets"></div>'
             + '</div>'
             + '</div>'
             + '<div class="popup-actions">'
@@ -501,20 +509,166 @@
         document.body.appendChild(wrapper);
         if (anchor && N.floatPopupContent) N.floatPopupContent(wrapper, anchor);
 
+        var roller = wrapper.querySelector('#pitch-roller');
+        var track = wrapper.querySelector('#pitch-track');
+        var rail = wrapper.querySelector('#pitch-rail');
+        var knob = wrapper.querySelector('#pitch-knob');
+        var scale = wrapper.querySelector('#pitch-scale');
+        var deltaEl = wrapper.querySelector('#pitch-delta');
+        var exampleEl = wrapper.querySelector('#pitch-example');
+        var presetWrap = wrapper.querySelector('#pitch-presets');
+        var modeSeg = wrapper.querySelector('#pitch-mode-seg');
+        var dragging = false;
+
+        var NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+        function noteName(key) {
+            return NOTE_NAMES[((key % 12) + 12) % 12] + (Math.floor(key / 12) - 1);
+        }
+        function limits() {
+            return st.mode === 'octaves' ? { min: -4, max: 4 } : { min: -24, max: 24 };
+        }
+        function unit() {
+            return st.mode === 'octaves' ? ' 个八度' : ' 个半音';
+        }
+
+        function renderRail() {
+            var lim = limits();
+            var count = lim.max - lim.min + 1;
+            rail.innerHTML = '';
+            for (var i = 0; i < count; i++) {
+                var v = lim.min + i;
+                var cell = document.createElement('span');
+                cell.className = 'pitch-cell';
+                // 以 C 为基准, 黑键位置用深色单元格表示
+                var pc = ((v % 12) + 12) % 12;
+                if (pc === 1 || pc === 3 || pc === 6 || pc === 8 || pc === 10) cell.className += ' is-black';
+                if (v === 0) cell.className += ' is-center';
+                rail.appendChild(cell);
+            }
+            scale.innerHTML = '';
+            var marks = st.mode === 'octaves' ? [-4, -2, 0, 2, 4] : [-24, -12, 0, 12, 24];
+            for (var m = 0; m < marks.length; m++) {
+                var label = document.createElement('span');
+                label.textContent = (marks[m] > 0 ? '+' : '') + marks[m];
+                label.style.left = ((marks[m] - lim.min) / (lim.max - lim.min) * 100) + '%';
+                scale.appendChild(label);
+            }
+            roller.setAttribute('aria-valuemin', String(lim.min));
+            roller.setAttribute('aria-valuemax', String(lim.max));
+        }
+
+        function renderPresets() {
+            presetWrap.innerHTML = '';
+            var values = st.mode === 'octaves' ? [-2, -1, 1, 2] : [-12, -5, -2, -1, 1, 2, 5, 12];
+            for (var i = 0; i < values.length; i++) {
+                (function(v) {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'dlg-preset' + (st.value === v ? ' active' : '');
+                    btn.textContent = (v > 0 ? '+' : '') + v;
+                    btn.addEventListener('click', function() {
+                        st.value = v;
+                        update();
+                    });
+                    presetWrap.appendChild(btn);
+                })(values[i]);
+            }
+        }
+
+        function update() {
+            var lim = limits();
+            if (st.value < lim.min) st.value = lim.min;
+            if (st.value > lim.max) st.value = lim.max;
+            var pct = (st.value - lim.min) / (lim.max - lim.min) * 100;
+            knob.style.left = pct + '%';
+            deltaEl.innerHTML = '<b>' + (st.value > 0 ? '+' : '') + st.value + '</b>' + unit();
+            var delta = st.mode === 'octaves' ? st.value * 12 : st.value;
+            var baseKey = 60;
+            var newKey = Math.max(0, Math.min(87, baseKey + delta));
+            exampleEl.textContent = '示例 ' + noteName(baseKey) + ' → ' + noteName(newKey);
+            roller.setAttribute('aria-valuenow', String(st.value));
+            var presets = presetWrap.querySelectorAll('.dlg-preset');
+            for (var j = 0; j < presets.length; j++) {
+                var txt = presets[j].textContent.replace('+', '');
+                presets[j].classList.toggle('active', parseInt(txt, 10) === st.value);
+            }
+        }
+
+        function setFromEvent(ev) {
+            var rect = track.getBoundingClientRect();
+            if (!rect.width) return;
+            var t = (ev.clientX - rect.left) / rect.width;
+            t = Math.max(0, Math.min(1, t));
+            var lim = limits();
+            st.value = Math.round(lim.min + t * (lim.max - lim.min));
+            update();
+        }
+
+        track.addEventListener('pointerdown', function(ev) {
+            if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+            dragging = true;
+            if (track.setPointerCapture) {
+                try { track.setPointerCapture(ev.pointerId); } catch (e) {}
+            }
+            setFromEvent(ev);
+            ev.preventDefault();
+        });
+        track.addEventListener('pointermove', function(ev) {
+            if (!dragging) return;
+            setFromEvent(ev);
+        });
+        function endDrag() { dragging = false; }
+        track.addEventListener('pointerup', endDrag);
+        track.addEventListener('pointercancel', endDrag);
+        track.addEventListener('lostpointercapture', endDrag);
+
+        roller.addEventListener('keydown', function(ev) {
+            var lim = limits();
+            var step = ev.shiftKey ? (st.mode === 'octaves' ? 2 : 12) : 1;
+            if (ev.key === 'ArrowRight' || ev.key === 'ArrowUp') {
+                st.value = Math.min(lim.max, st.value + step); update(); ev.preventDefault();
+            } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowDown') {
+                st.value = Math.max(lim.min, st.value - step); update(); ev.preventDefault();
+            } else if (ev.key === 'Home') {
+                st.value = lim.min; update(); ev.preventDefault();
+            } else if (ev.key === 'End') {
+                st.value = lim.max; update(); ev.preventDefault();
+            }
+        });
+
+        modeSeg.addEventListener('click', function(ev) {
+            var btn = ev.target.closest ? ev.target.closest('.assist-seg-btn') : null;
+            if (!btn) return;
+            var mode = btn.getAttribute('data-mode');
+            if (mode === st.mode) return;
+            st.mode = mode;
+            var segBtns = modeSeg.querySelectorAll('.assist-seg-btn');
+            for (var i = 0; i < segBtns.length; i++) segBtns[i].classList.toggle('active', segBtns[i] === btn);
+            // 半音 ↔ 八度: 换单位时保留方向, 数值收敛到合法范围
+            st.value = st.mode === 'octaves'
+                ? (st.value > 0 ? 1 : (st.value < 0 ? -1 : 0))
+                : st.value * 12;
+            renderRail();
+            renderPresets();
+            update();
+        });
+
         function close() {
             var p = $('pitch-shift-popup'); if (p) p.remove();
         }
         wrapper.querySelector('#pitch-shift-close-x').addEventListener('click', close);
         wrapper.querySelector('#pitch-shift-cancel-btn').addEventListener('click', close);
         wrapper.querySelector('#pitch-shift-ok-btn').addEventListener('click', function() {
-            var mode = wrapper.querySelector('#pitch-shift-mode').value;
-            var value = parseInt(wrapper.querySelector('#pitch-shift-value').value) || 0;
-            applyPitchShift(mode, value);
+            if (st.value !== 0) applyPitchShift(st.mode, st.value);
             close();
         });
         wrapper.addEventListener('click', function(e) {
             if (e.target === wrapper || e.target === wrapper.firstElementChild) close();
         });
+
+        renderRail();
+        renderPresets();
+        update();
     }
 
     function showScalePrecisionDialog() {
@@ -528,12 +682,12 @@
             + '<h4>缩放精度</h4>'
             + '<button class="settings-close-btn" id="scale-precision-close-x" title="关闭">&times;</button>'
             + '</div>'
-            + '<div class="settings-body">'
+            + '<div class="settings-body dlg-body">'
             + '<div class="dlg-hint" title="把所有音符的时间位置按比例缩放：x2 让歌曲变长一倍，1/2x 让歌曲变短一半；只改时间，不改音高。">'
             + '<i class="fa-solid fa-circle-info"></i><span>按比例缩放所有音符的时间位置</span></div>'
-            + '<div class="settings-row" style="flex-direction:column;align-items:stretch;gap:4px;border:none;">'
-            + '<label class="settings-label" style="font-size:12px;">选择缩放倍数：</label>'
-            + '<div style="display:flex;gap:4px;flex-wrap:wrap;">'
+            + '<div class="dlg-field">'
+            + '<span class="dlg-label">缩放倍数</span>'
+            + '<div class="scale-btn-grid">'
             + '<button class="scale-btn" data-factor="0.125">1/8x</button>'
             + '<button class="scale-btn" data-factor="0.25">1/4x</button>'
             + '<button class="scale-btn" data-factor="0.5">1/2x</button>'
@@ -542,7 +696,8 @@
             + '<button class="scale-btn" data-factor="4">x4</button>'
             + '<button class="scale-btn" data-factor="6">x6</button>'
             + '<button class="scale-btn" data-factor="8">x8</button>'
-            + '</div></div>'
+            + '</div>'
+            + '</div>'
             + '</div>'
             + '<div class="popup-actions">'
             + '<button class="popup-btn popup-btn-cancel" id="scale-cancel-btn">取消</button>'

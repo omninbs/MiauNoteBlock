@@ -157,14 +157,19 @@
             + '<h4>清除延音</h4>'
             + '<button class="settings-close-btn" id="clear-sustain-close-x" title="关闭">&times;</button>'
             + '</div>'
-            + '<div class="settings-body">'
+            + '<div class="settings-body dlg-body">'
             + '<div class="dlg-hint" title="按音轨处理选中的音符：把同一音轨里连续重复的音符截短，并在每组音符之间保留固定空 tick。'
             + '&#10;例子 (留空长度 = 2)：&#10;11111O2222OOO333444666 → 1111OO2222OOO3OO4OO6OO&#10;11OOO2223333 → 11OOO2OO33OO">'
             + '<i class="fa-solid fa-circle-info"></i><span>截短同轨连续重复的音符，每组之间保留固定空位</span></div>'
-            + '<div class="settings-row" style="flex-direction:column;align-items:stretch;margin-top:14px;">'
-            + '<label class="settings-label">留空长度 (空 tick 数)：</label>'
-            + '<input type="number" id="clear-sustain-gap" min="0" max="16" value="2" class="timbre-select" style="padding:8px 12px;margin-top:6px;">'
-            + '<span style="font-size:11px;color:var(--text-tertiary, #888);margin-top:4px;">0 = 只删除同 tick 的完全重复音符；推荐 1-3</span>'
+            + '<div class="dlg-field">'
+            + '<span class="dlg-label">留空长度</span>'
+            + '<div class="dlg-slider-row">'
+            + '<input type="range" id="clear-sustain-gap" class="dlg-slider" min="0" max="16" step="1" value="2">'
+            + '<span class="dlg-slider-value" id="clear-sustain-gap-value">2 空位</span>'
+            + '</div>'
+            + '<div class="dlg-meter" id="clear-sustain-meter"></div>'
+            + '<div class="dlg-preset-row" id="clear-sustain-presets"></div>'
+            + '<span class="dlg-footnote">0 = 只删除同 tick 的完全重复音符；推荐 1-3</span>'
             + '</div>'
             + '</div>'
             + '<div class="popup-actions">'
@@ -179,6 +184,56 @@
         document.body.appendChild(wrapper);
         if (anchor && N.floatPopupContent) N.floatPopupContent(wrapper, anchor);
 
+        var gapInput = wrapper.querySelector('#clear-sustain-gap');
+        var gapValue = wrapper.querySelector('#clear-sustain-gap-value');
+        var meter = wrapper.querySelector('#clear-sustain-meter');
+        var presetRow = wrapper.querySelector('#clear-sustain-presets');
+
+        function renderGapPreview(v) {
+            gapValue.textContent = v + ' 空位';
+            meter.innerHTML = '';
+            // 3 组「音符 + 留空」示意
+            for (var i = 0; i < 3; i++) {
+                var notes = document.createElement('span');
+                notes.className = 'm-note' + (i % 2 === 1 ? ' m-alt' : '');
+                meter.appendChild(notes);
+                var second = document.createElement('span');
+                second.className = 'm-note' + (i % 2 === 1 ? ' m-alt' : '');
+                meter.appendChild(second);
+                if (i < 2) {
+                    for (var g = 0; g < Math.max(0, v); g++) {
+                        var gap = document.createElement('span');
+                        gap.className = 'm-gap';
+                        meter.appendChild(gap);
+                    }
+                }
+            }
+            var presets = presetRow.querySelectorAll('.dlg-preset');
+            for (var j = 0; j < presets.length; j++) {
+                presets[j].classList.toggle('active', parseInt(presets[j].getAttribute('data-value'), 10) === v);
+            }
+        }
+
+        var gapPresets = [0, 1, 2, 3, 4];
+        for (var pi = 0; pi < gapPresets.length; pi++) {
+            (function(v) {
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'dlg-preset';
+                btn.setAttribute('data-value', String(v));
+                btn.textContent = v === 0 ? '不留空' : ('留空 ' + v);
+                btn.addEventListener('click', function() {
+                    gapInput.value = String(v);
+                    renderGapPreview(v);
+                });
+                presetRow.appendChild(btn);
+            })(gapPresets[pi]);
+        }
+        gapInput.addEventListener('input', function() {
+            renderGapPreview(parseInt(this.value, 10) || 0);
+        });
+        renderGapPreview(parseInt(gapInput.value, 10) || 0);
+
         function close() {
             var popup = $('clear-sustain-popup');
             if (popup) popup.remove();
@@ -187,7 +242,7 @@
         wrapper.querySelector('#clear-sustain-close-x').addEventListener('click', close);
         wrapper.querySelector('#clear-sustain-cancel-btn').addEventListener('click', close);
         wrapper.querySelector('#clear-sustain-ok-btn').addEventListener('click', function() {
-            var gap = parseInt(wrapper.querySelector('#clear-sustain-gap').value);
+            var gap = parseInt(gapInput.value, 10);
             if (isNaN(gap) || gap < 0) gap = 0;
             if (gap > 16) gap = 16;
             applyClearSustain(gap);
@@ -298,20 +353,35 @@
         if (existing) existing.remove();
 
         var html = '<div class="popup active" id="arpeggio-tracks-popup">'
-            + '<div class="popup-content" style="max-width:420px;">'
+            + '<div class="popup-content" style="max-width:460px;">'
             + '<div class="settings-header">'
             + '<i class="fa-solid fa-arrow-up-right-dots"></i>'
             + '<h4>上下起伏</h4>'
             + '<button class="settings-close-btn" id="arpeggio-tracks-close-x" title="关闭">&times;</button>'
             + '</div>'
-            + '<div class="settings-body">'
-            + '<div class="dlg-hint" title="按时间顺序把选中的音符依次分配到不同音轨；规律用「|」分隔，数字代表相对于选择区域的第几条音轨。'
-            + '&#10;例如 1|2|1|3：第 1 个音符放到第 1 轨，第 2 个放到第 2 轨，第 3 个回到第 1 轨，第 4 个放到第 3 轨，然后循环。">'
-            + '<i class="fa-solid fa-circle-info"></i><span>按规律把音符轮流分配到不同音轨</span></div>'
-            + '<div class="settings-row" style="flex-direction:column;align-items:stretch;margin-top:14px;">'
-            + '<label class="settings-label">规律：</label>'
-            + '<input type="text" id="arpeggio-tracks-pattern" value="1|2|1|3" class="timbre-select" style="padding:8px 12px;margin-top:6px;">'
-            + '<span style="font-size:11px;color:var(--text-tertiary, #888);margin-top:4px;">用「|」分隔正整数，如 1|2|1|3</span>'
+            + '<div class="settings-body dlg-body">'
+            + '<div class="dlg-hint" title="按时间顺序把选中的音符依次分配到不同音轨；矩阵每一列代表一个音符，点亮第几行就放到第几轨，然后循环。'
+            + '&#10;例如 1 → 2 → 1 → 3：第 1 个音符放到第 1 轨，第 2 个放到第 2 轨，第 3 个回到第 1 轨，第 4 个放到第 3 轨。">'
+            + '<i class="fa-solid fa-circle-info"></i><span>已选择 ' + selected.length + ' 个音符 · 按列选择每个音符要放置的音轨</span></div>'
+            + '<div class="dlg-field">'
+            + '<div class="dlg-toolbar-row">'
+            + '<span class="dlg-count">步骤 <b id="arp-step-count">4</b></span>'
+            + '<div class="dlg-step-btns">'
+            + '<button type="button" class="dlg-step-btn" id="arp-step-minus" title="减少一个步骤">−</button>'
+            + '<button type="button" class="dlg-step-btn" id="arp-step-plus" title="增加一个步骤">＋</button>'
+            + '</div>'
+            + '</div>'
+            + '<div class="dlg-toolbar-row">'
+            + '<span class="dlg-count">可用音轨 <b id="arp-lane-count">4</b></span>'
+            + '<div class="dlg-step-btns">'
+            + '<button type="button" class="dlg-step-btn" id="arp-lane-minus" title="减少一条可用音轨">−</button>'
+            + '<button type="button" class="dlg-step-btn" id="arp-lane-plus" title="增加一条可用音轨">＋</button>'
+            + '</div>'
+            + '</div>'
+            + '<div class="arp-editor" id="arp-editor"></div>'
+            + '<div class="arp-pattern-text" id="arp-pattern-text"></div>'
+            + '<div class="dlg-preset-row" id="arp-presets"></div>'
+            + '<span class="dlg-footnote">第 1 轨为选择区域的最上面的音轨；编号更大的音轨会自动创建</span>'
             + '</div>'
             + '</div>'
             + '<div class="popup-actions">'
@@ -326,6 +396,95 @@
         document.body.appendChild(wrapper);
         if (anchor && N.floatPopupContent) N.floatPopupContent(wrapper, anchor);
 
+        var arpSt = { steps: 4, lanes: 4, pattern: [1, 2, 1, 3] };
+        var editorEl = wrapper.querySelector('#arp-editor');
+        var patternTextEl = wrapper.querySelector('#arp-pattern-text');
+        var stepCountEl = wrapper.querySelector('#arp-step-count');
+        var laneCountEl = wrapper.querySelector('#arp-lane-count');
+        var presetEl = wrapper.querySelector('#arp-presets');
+
+        function clampArpState() {
+            if (arpSt.steps < 2) arpSt.steps = 2;
+            if (arpSt.steps > 16) arpSt.steps = 16;
+            if (arpSt.lanes < 2) arpSt.lanes = 2;
+            if (arpSt.lanes > 6) arpSt.lanes = 6;
+            while (arpSt.pattern.length < arpSt.steps) arpSt.pattern.push(1);
+            arpSt.pattern.length = arpSt.steps;
+            for (var i = 0; i < arpSt.pattern.length; i++) {
+                if (arpSt.pattern[i] < 1) arpSt.pattern[i] = 1;
+                if (arpSt.pattern[i] > arpSt.lanes) arpSt.pattern[i] = arpSt.lanes;
+            }
+        }
+
+        function renderArp() {
+            clampArpState();
+            stepCountEl.textContent = String(arpSt.steps);
+            laneCountEl.textContent = String(arpSt.lanes);
+            editorEl.innerHTML = '';
+            for (var s = 0; s < arpSt.steps; s++) {
+                var col = document.createElement('div');
+                col.className = 'arp-col';
+                var head = document.createElement('div');
+                head.className = 'arp-step-head';
+                head.textContent = String(s + 1);
+                col.appendChild(head);
+                for (var lane = 1; lane <= arpSt.lanes; lane++) {
+                    (function(stepIdx, laneNo) {
+                        var btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = 'arp-lane-btn' + (arpSt.pattern[stepIdx] === laneNo ? ' on' : '');
+                        btn.textContent = String(laneNo);
+                        btn.title = '第 ' + (stepIdx + 1) + ' 个音符 → 第 ' + laneNo + ' 轨';
+                        btn.addEventListener('click', function() {
+                            arpSt.pattern[stepIdx] = laneNo;
+                            renderArp();
+                        });
+                        col.appendChild(btn);
+                    })(s, lane);
+                }
+                editorEl.appendChild(col);
+            }
+            patternTextEl.textContent = '规律: ' + arpSt.pattern.join(' → ');
+        }
+
+        function renderArpPresets() {
+            presetEl.innerHTML = '';
+            var presets = [
+                { label: '上行', build: function() { var a = []; for (var i = 0; i < arpSt.steps; i++) a.push((i % arpSt.lanes) + 1); return a; } },
+                { label: '下行', build: function() { var a = []; for (var i = 0; i < arpSt.steps; i++) a.push(arpSt.lanes - (i % arpSt.lanes)); return a; } },
+                { label: '交替', build: function() { var a = []; for (var i = 0; i < arpSt.steps; i++) a.push(i % 2 === 0 ? 1 : Math.min(2, arpSt.lanes)); return a; } }
+            ];
+            for (var i = 0; i < presets.length; i++) {
+                (function(p) {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'dlg-preset';
+                    btn.textContent = p.label;
+                    btn.addEventListener('click', function() {
+                        arpSt.pattern = p.build();
+                        renderArp();
+                    });
+                    presetEl.appendChild(btn);
+                })(presets[i]);
+            }
+        }
+
+        wrapper.querySelector('#arp-step-minus').addEventListener('click', function() {
+            arpSt.steps--; renderArp();
+        });
+        wrapper.querySelector('#arp-step-plus').addEventListener('click', function() {
+            arpSt.steps++; renderArp();
+        });
+        wrapper.querySelector('#arp-lane-minus').addEventListener('click', function() {
+            arpSt.lanes--; renderArp();
+        });
+        wrapper.querySelector('#arp-lane-plus').addEventListener('click', function() {
+            arpSt.lanes++; renderArp();
+        });
+
+        renderArp();
+        renderArpPresets();
+
         function close() {
             var popup = $('arpeggio-tracks-popup');
             if (popup) popup.remove();
@@ -334,8 +493,7 @@
         wrapper.querySelector('#arpeggio-tracks-close-x').addEventListener('click', close);
         wrapper.querySelector('#arpeggio-tracks-cancel-btn').addEventListener('click', close);
         wrapper.querySelector('#arpeggio-tracks-ok-btn').addEventListener('click', function() {
-            var pattern = wrapper.querySelector('#arpeggio-tracks-pattern').value;
-            applyArpeggioTracks(pattern);
+            applyArpeggioTracks(arpSt.pattern.slice(0, arpSt.steps).join('|'));
             close();
         });
 
@@ -500,16 +658,16 @@
         body.style.whiteSpace = 'normal';
         body.innerHTML = '<div class="dlg-hint" title="目标为 Minecraft 原版音符盒标准音域 F#3-F#5。处理顺序：先应用偏移，再尝试音色替代，最后可选择强制归位。">'
             + '<i class="fa-solid fa-circle-info"></i><span>' + t('把音符收进 Minecraft 标准音域 F#3–F#5') + '</span></div>'
-            + '<label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">' + t('偏移转换') + ' <select id="range-mode" class="settings-control"><option value="0">' + t('不启用') + '</option><option value="1">' + t('单独音符归一法') + '</option><option value="2">' + t('整体八度偏移法') + '</option><option value="3">' + t('整体音调偏移法') + '</option></select></label>'
-            + '<label id="range-key-bias-row" style="display:none;align-items:center;gap:8px;margin-bottom:8px;">' + t('同分偏移') + ' <select id="range-key-bias" class="settings-control"><option value="major">' + t('优先大调') + '</option><option value="minor">' + t('优先小调') + '</option></select></label>'
-            + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">'
-            + '<label style="display:flex;align-items:center;gap:8px;margin:0;"><input type="checkbox" id="range-substitute" checked> ' + t('启用音色替代') + '</label>'
-            + '<button id="range-substitute-settings" style="padding:2px 10px;font-size:12px;border:1px solid var(--ctrl-stroke-default);border-radius:6px;background:var(--ctrl-fill-default);color:var(--text-primary);cursor:pointer;">' + t('音色替代设置') + '</button>'
-            + '<button id="range-substitute-reset" style="padding:2px 10px;font-size:12px;border:1px solid var(--ctrl-stroke-default);border-radius:6px;background:var(--ctrl-fill-default);color:var(--text-secondary);cursor:pointer;">' + t('恢复默认替代') + '</button>'
+            + '<div class="settings-row"><span class="settings-label">' + t('偏移转换') + '</span> <select id="range-mode" class="settings-control"><option value="0">' + t('不启用') + '</option><option value="1">' + t('单独音符归一法') + '</option><option value="2">' + t('整体八度偏移法') + '</option><option value="3">' + t('整体音调偏移法') + '</option></select></div>'
+            + '<div class="settings-row" id="range-key-bias-row" style="display:none;"><span class="settings-label">' + t('同分偏移') + '</span> <select id="range-key-bias" class="settings-control"><option value="major">' + t('优先大调') + '</option><option value="minor">' + t('优先小调') + '</option></select></div>'
+            + '<div class="settings-row">'
+            + '<label class="midi-check" style="margin:0;"><input type="checkbox" id="range-substitute" checked> ' + t('启用音色替代') + '</label>'
+            + '<button id="range-substitute-settings" class="popup-btn">' + t('音色替代设置') + '</button>'
+            + '<button id="range-substitute-reset" class="popup-btn">' + t('恢复默认替代') + '</button>'
             + '</div>'
-            + '<label style="display:block;margin-bottom:10px;"><input type="checkbox" id="range-force-fold"> ' + t('强制转音域内') + '</label>'
-            + '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;"><strong style="font-size:12px;">' + t('应用音轨') + '</strong><label style="font-size:11px;"><input type="checkbox" id="range-all-tracks" checked> ' + t('全部') + '</label></div>'
-            + '<div id="range-track-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:4px;max-height:170px;overflow:auto;padding:6px;border-radius:6px;background:var(--ctrl-fill-tertiary);"></div>';
+            + '<div class="settings-row"><label class="midi-check" style="margin:0;"><input type="checkbox" id="range-force-fold"> ' + t('强制转音域内') + '</label></div>'
+            + '<div class="settings-row" style="justify-content:space-between;"><span class="settings-label">' + t('应用音轨') + '</span><label class="midi-check" style="margin:0;"><input type="checkbox" id="range-all-tracks" checked> ' + t('全部') + '</label></div>'
+            + '<div id="range-track-list" class="range-track-grid"></div>';
         var trackList = body.querySelector('#range-track-list');
         for (var i = 0; i < state.song.layers.length; i++) {
             var layer = state.song.layers[i] || {};
@@ -866,17 +1024,24 @@
             + 'box-shadow:0 12px 36px rgba(0,0,0,0.45);color:#eee;font-size:12px;';
         pop.innerHTML =
             '<div style="font-weight:700;margin-bottom:10px;font-size:13px;">' + t('弹奏音域设置') + '</div>' +
-            '<div style="font-weight:600;margin-bottom:6px;color:#4ecdc4;">' + t('字母键盘') + '</div>' +
-            '<label style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;">' +
-            '<span>' + t('八度偏移') + '</span><input id="letter-octave-shift" type="number" min="-4" max="4" step="1" style="width:64px;padding:3px 5px;background:#1c1c3a;color:#fff;border:1px solid #3a3a66;border-radius:5px;text-align:center;"></label>' +
-            '<label style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;">' +
-            '<span>' + t('半音偏移') + '</span><input id="letter-semitone-shift" type="number" min="-12" max="12" step="1" style="width:64px;padding:3px 5px;background:#1c1c3a;color:#fff;border:1px solid #3a3a66;border-radius:5px;text-align:center;"></label>' +
-            '<div style="height:1px;background:rgba(255,255,255,0.1);margin:10px 0;"></div>' +
-            '<div style="font-weight:600;margin-bottom:6px;color:#4ecdc4;">' + t('小键盘') + '</div>' +
-            '<label style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;">' +
-            '<span>' + t('八度偏移') + '</span><input id="numpad-octave-shift" type="number" min="-4" max="4" step="1" style="width:64px;padding:3px 5px;background:#1c1c3a;color:#fff;border:1px solid #3a3a66;border-radius:5px;text-align:center;"></label>' +
-            '<label style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;">' +
-            '<span>' + t('半音偏移') + '</span><input id="numpad-semitone-shift" type="number" min="-12" max="12" step="1" style="width:64px;padding:3px 5px;background:#1c1c3a;color:#fff;border:1px solid #3a3a66;border-radius:5px;text-align:center;"></label>' +
+            '<div class="npr-group">' +
+            '<div class="npr-title">' + t('字母键盘') + '</div>' +
+            '<div class="npr-row"><span class="npr-label">' + t('八度偏移') + '</span>' +
+            '<input id="letter-octave-shift" type="range" min="-4" max="4" step="1" class="npr-range">' +
+            '<span class="npr-val" id="letter-octave-shift-val">0</span></div>' +
+            '<div class="npr-row"><span class="npr-label">' + t('半音偏移') + '</span>' +
+            '<input id="letter-semitone-shift" type="range" min="-12" max="12" step="1" class="npr-range">' +
+            '<span class="npr-val" id="letter-semitone-shift-val">0</span></div>' +
+            '</div>' +
+            '<div class="npr-group">' +
+            '<div class="npr-title">' + t('小键盘') + '</div>' +
+            '<div class="npr-row"><span class="npr-label">' + t('八度偏移') + '</span>' +
+            '<input id="numpad-octave-shift" type="range" min="-4" max="4" step="1" class="npr-range">' +
+            '<span class="npr-val" id="numpad-octave-shift-val">0</span></div>' +
+            '<div class="npr-row"><span class="npr-label">' + t('半音偏移') + '</span>' +
+            '<input id="numpad-semitone-shift" type="range" min="-12" max="12" step="1" class="npr-range">' +
+            '<span class="npr-val" id="numpad-semitone-shift-val">0</span></div>' +
+            '</div>' +
             '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px;">' +
             '<button id="numpad-range-reset" class="popup-btn popup-btn-cancel" style="padding:4px 9px;font-size:12px;">' + t('重置') + '</button>' +
             '<button id="numpad-range-close" class="popup-btn popup-btn-primary" style="padding:4px 9px;font-size:12px;">' + t('确定') + '</button></div>';
@@ -894,11 +1059,22 @@
         if (octaveInput) octaveInput.value = state.numpadOctaveShift;
         if (semitoneInput) semitoneInput.value = state.numpadSemitoneShift;
 
+        function syncRangeReadout(id, val) {
+            var el = $(id);
+            if (!el) return;
+            var v = parseInt(val, 10) || 0;
+            el.textContent = (v > 0 ? '+' : '') + v;
+            el.classList.toggle('is-active', v !== 0);
+        }
         function applySettings() {
             state.letterOctaveShift = Math.max(-4, Math.min(4, parseInt(letterOctaveInput.value, 10) || 0));
             state.letterSemitoneShift = Math.max(-12, Math.min(12, parseInt(letterSemitoneInput.value, 10) || 0));
             state.numpadOctaveShift = Math.max(-4, Math.min(4, parseInt(octaveInput.value, 10) || 0));
             state.numpadSemitoneShift = Math.max(-12, Math.min(12, parseInt(semitoneInput.value, 10) || 0));
+            syncRangeReadout('letter-octave-shift-val', letterOctaveInput.value);
+            syncRangeReadout('letter-semitone-shift-val', letterSemitoneInput.value);
+            syncRangeReadout('numpad-octave-shift-val', octaveInput.value);
+            syncRangeReadout('numpad-semitone-shift-val', semitoneInput.value);
             saveNumpadRangeSettings();
             refreshPianoKeyboardKeyLabels();
         }
@@ -906,6 +1082,7 @@
         if (letterSemitoneInput) letterSemitoneInput.addEventListener('input', applySettings);
         if (octaveInput) octaveInput.addEventListener('input', applySettings);
         if (semitoneInput) semitoneInput.addEventListener('input', applySettings);
+        applySettings();
         var resetBtn = $('numpad-range-reset');
         if (resetBtn) resetBtn.addEventListener('click', function() {
             letterOctaveInput.value = '0';

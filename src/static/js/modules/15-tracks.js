@@ -307,15 +307,22 @@
     }
 
     // ============ 上下文菜单 ============
+    // 外观完全交给 style.css 的 .context-menu，避免内联样式与样式表互相覆盖
     function createContextMenuDOM() {
+        if ($('context-menu')) return;
         var menu = document.createElement('div');
         menu.id = 'context-menu';
         menu.className = 'context-menu';
-        menu.style.cssText = 'position:fixed;z-index:9999;display:none;'
-            + 'background:rgba(26,26,46,0.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);'
-            + 'border:1px solid rgba(255,255,255,0.12);border-radius:10px;padding:6px 0;min-width:180px;'
-            + 'box-shadow:0 8px 32px rgba(0,0,0,0.5);color:#eaeaea;font-size:13px;';
         document.body.appendChild(menu);
+    }
+
+    // 以被点击的菜单项为锚点计算子菜单弹出位置; 无锚点元素时退回鼠标指针
+    function submenuAnchor(el, x, y) {
+        if (el && el.getBoundingClientRect) {
+            var rect = el.getBoundingClientRect();
+            return { left: rect.right, right: rect.right, top: rect.top, bottom: rect.bottom };
+        }
+        return { left: x, right: x, top: y, bottom: y };
     }
 
     function showContextMenu(x, y, noteIds, isLongPress) {
@@ -327,46 +334,61 @@
         var hasSelection = noteIds.length > 0;
 
         var t = i18nText;
-        var html = '';
-        // 始终显示：全选
-        html += '<div class="ctx-item" data-action="select-all"><span class="ctx-icon"><i class="fa-solid fa-object-group"></i></span> ' + t('全选') + '</div>';
-        html += '<div class="ctx-item" data-action="condition-select"><span class="ctx-icon"><i class="fa-solid fa-filter"></i></span> ' + t('条件选择') + '</div>';
-        if (hasSelection) {
-            html += '<div class="ctx-item" data-action="deselect"><span class="ctx-icon"><i class="fa-solid fa-xmark"></i></span> ' + t('取消选择') + '</div>';
-            html += '<div class="ctx-separator"></div>';
-            html += '<div class="ctx-item" data-action="cut"><span class="ctx-icon"><i class="fa-solid fa-scissors"></i></span> ' + t('剪切') + '</div>';
-            html += '<div class="ctx-item" data-action="copy"><span class="ctx-icon"><i class="fa-solid fa-copy"></i></span> ' + t('复制') + '</div>';
-            html += '<div class="ctx-item" data-action="delete"><span class="ctx-icon"><i class="fa-solid fa-trash"></i></span> ' + t('删除') + '</div>';
-            html += '<div class="ctx-item" data-action="change-instrument" id="ctx-change-instrument"><span class="ctx-icon"><i class="fa-solid fa-music"></i></span> ' + t('更改乐器') + ' <span class="ctx-arrow"><i class="fa-solid fa-caret-right"></i></span></div>';
-            html += '<div class="ctx-item" data-action="change-volume"><span class="ctx-icon"><i class="fa-solid fa-volume-high"></i></span> ' + t('更改音量') + '</div>';
-            html += '<div class="ctx-item" data-action="note-functions"><span class="ctx-icon"><i class="fa-solid fa-sliders"></i></span> ' + t('功能') + ' <span class="ctx-arrow"><i class="fa-solid fa-caret-right"></i></span></div>';
+
+        // Win11 风格: 顶部一排图标快捷操作 (图标在上, 文字在下)
+        function quick(action, icon, label, disabled) {
+            return '<button type="button" class="ctx-quick-btn' + (disabled ? ' is-disabled' : '')
+                + '" data-action="' + action + '"' + (disabled ? ' disabled' : '') + '>'
+                + '<i class="fa-solid ' + icon + '"></i><span>' + label + '</span></button>';
         }
+        // Win11 风格列表项: 左图标 + 文字 + 右侧快捷键/子菜单箭头
+        function item(action, icon, label, shortcut, hasSub) {
+            return '<div class="ctx-item" data-action="' + action + '">'
+                + '<span class="ctx-icon"><i class="fa-solid ' + icon + '"></i></span>'
+                + '<span class="ctx-label">' + label + '</span>'
+                + (shortcut ? '<span class="ctx-shortcut">' + shortcut + '</span>' : '')
+                + (hasSub ? '<span class="ctx-arrow"><i class="fa-solid fa-chevron-right"></i></span>' : '')
+                + '</div>';
+        }
+
+        var html = '<div class="ctx-quick-row">'
+            + quick('cut', 'fa-scissors', t('剪切'), !hasSelection)
+            + quick('copy', 'fa-copy', t('复制'), !hasSelection)
+            + quick('paste', 'fa-paste', t('粘贴'), false)
+            + quick('delete', 'fa-trash-can', t('删除'), !hasSelection)
+            + '</div>';
         html += '<div class="ctx-separator"></div>';
-        html += '<div class="ctx-item" data-action="paste"><span class="ctx-icon"><i class="fa-solid fa-paste"></i></span> ' + t('粘贴') + '</div>';
+        html += item('select-all', 'fa-object-group', t('全选'), 'Ctrl+A');
+        html += item('condition-select', 'fa-filter', t('条件选择'));
+        if (hasSelection) {
+            html += '<div class="ctx-separator"></div>';
+            html += item('change-instrument', 'fa-music', t('更改乐器'), '', true);
+            html += item('change-volume', 'fa-volume-high', t('更改音量'));
+            html += item('note-functions', 'fa-sliders', t('功能'), '', true);
+        }
 
         menu.innerHTML = html;
         menu.style.display = 'block';
         window.WebNBSPositionFlyout(menu, { left: x, right: x, top: y, bottom: y });
 
-        // 绑定菜单项事件
-        var items = menu.querySelectorAll('.ctx-item');
-        for (var i = 0; i < items.length; i++) {
-            items[i].addEventListener('click', function(e) {
+        // 绑定菜单项事件 (快捷按钮与列表项共用同一套动作)
+        var rows = menu.querySelectorAll('.ctx-item, .ctx-quick-btn');
+        for (var i = 0; i < rows.length; i++) {
+            rows[i].addEventListener('click', function(e) {
+                e.stopPropagation();
+                if (this.classList.contains('is-disabled')) return;
                 var action = this.dataset.action;
                 if (action === 'change-instrument') {
-                    handleContextAction(action, x, y);
-                    e.stopPropagation();
+                    showInstrumentSubMenu(x, y, noteIds, this);
                     return;
                 }
                 if (action === 'note-functions') {
-                    // 子菜单: 保持主菜单打开, 子菜单从指针右侧展开
-                    showNoteFunctionsSubMenu(x, y, noteIds);
-                    e.stopPropagation();
+                    // 子菜单: 保持主菜单打开, 紧贴被点击项右侧展开
+                    showNoteFunctionsSubMenu(x, y, noteIds, this);
                     return;
                 }
                 handleContextAction(action, x, y);
                 hideContextMenu();
-                e.stopPropagation();
             });
         }
     }
@@ -402,7 +424,8 @@
     N.floatPopupContent = floatPopupContent;
 
     // 音符右键 → 「功能」子菜单: 只放需要选中音符才能用的功能
-    function showNoteFunctionsSubMenu(x, y, noteIds) {
+    // 使用统一的 .ctx-submenu 样式, 位置紧贴被点击的菜单项展开
+    function showNoteFunctionsSubMenu(x, y, noteIds, anchorEl) {
         var existing = $('note-functions-submenu');
         if (existing) existing.remove();
         var t = i18nText;
@@ -414,10 +437,7 @@
         ];
         var sub = document.createElement('div');
         sub.id = 'note-functions-submenu';
-        sub.style.cssText = 'position:fixed;z-index:10000;background:rgba(22,33,62,0.98);'
-            + 'backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);'
-            + 'border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:4px 0;'
-            + 'min-width:150px;box-shadow:0 8px 32px rgba(0,0,0,0.5);color:#eaeaea;font-size:13px;';
+        sub.className = 'ctx-submenu';
 
         var runAction = function(key) {
             if (state.pianoRoll) {
@@ -436,10 +456,9 @@
         for (var i = 0; i < items.length; i++) {
             (function(it) {
                 var row = document.createElement('div');
-                row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 12px;cursor:pointer;white-space:nowrap;';
-                row.innerHTML = '<i class="' + it.icon + '" style="width:16px;text-align:center;opacity:.8;"></i><span>' + it.label + '</span>';
-                row.addEventListener('mouseenter', function() { row.style.background = 'rgba(255,255,255,0.08)'; });
-                row.addEventListener('mouseleave', function() { row.style.background = 'transparent'; });
+                row.className = 'ctx-item';
+                row.innerHTML = '<span class="ctx-icon"><i class="' + it.icon + '"></i></span>'
+                    + '<span class="ctx-label">' + it.label + '</span>';
                 row.addEventListener('click', function(ev) {
                     ev.stopPropagation();
                     hideContextMenu();
@@ -450,10 +469,7 @@
         }
 
         document.body.appendChild(sub);
-        var anchor = { left: x + 10, right: x + 10, top: y, bottom: y };
-        if (window.WebNBSPositionFlyout) {
-            window.WebNBSPositionFlyout(sub, anchor, { placement: 'right-start' });
-        }
+        window.WebNBSPositionFlyout(sub, submenuAnchor(anchorEl, x, y), { placement: 'right-start', gap: 2 });
 
         var closeHandler = function(ev) {
             if (!sub.contains(ev.target)) {
@@ -575,9 +591,6 @@
             case 'select-all':
                 if (state.pianoRoll) state.pianoRoll.selectAll();
                 return;
-            case 'deselect':
-                if (state.pianoRoll) state.pianoRoll.clearSelection();
-                return;
             case 'condition-select':
                 showConditionSelectDialog(x, y);
                 return;
@@ -637,7 +650,7 @@
         }
     }
 
-    function showInstrumentSubMenu(x, y, noteIds) {
+    function showInstrumentSubMenu(x, y, noteIds, anchorEl) {
         var existing = $('instrument-submenu');
         if (existing) existing.remove();
 
@@ -731,7 +744,7 @@
         sub.appendChild(rightCol);
 
         document.body.appendChild(sub);
-        window.WebNBSPositionFlyout(sub, { left: x, right: x, top: y, bottom: y }, { placement: 'right-start' });
+        window.WebNBSPositionFlyout(sub, submenuAnchor(anchorEl, x, y), { placement: 'right-start', gap: 2 });
 
         // 点击其他地方关闭子菜单
         var closeSub = function(e) {

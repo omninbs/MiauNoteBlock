@@ -1,0 +1,5035 @@
+{
+  "meta": {
+    "generated_by": "tools/analyze_nbs.py",
+    "version": 2,
+    "target_midi": 66
+  },
+  "programs": {
+    "0": {
+      "name": "Yamaha Grand Piano",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0354
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          15
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1126
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          15,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1914
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          15
+        ],
+        "many": [
+          0,
+          15,
+          5
+        ]
+      }
+    },
+    "1": {
+      "name": "Bright Yamaha Grand",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0354
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          15
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1126
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          15,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1914
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          15
+        ],
+        "many": [
+          0,
+          15,
+          5
+        ]
+      }
+    },
+    "2": {
+      "name": "Electric Piano",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0381
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          15
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1147
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          15,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1926
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          15
+        ],
+        "many": [
+          0,
+          15,
+          5
+        ]
+      }
+    },
+    "3": {
+      "name": "Honky Tonk",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0354
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          15
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1126
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          15,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1914
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          15
+        ],
+        "many": [
+          0,
+          15,
+          5
+        ]
+      }
+    },
+    "4": {
+      "name": "Rhodes EP",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0392
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          15
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1156
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          15,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1989
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          15
+        ],
+        "many": [
+          0,
+          15,
+          5
+        ]
+      }
+    },
+    "5": {
+      "name": "Legend EP 2",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0359
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          15
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1117
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          15,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1937
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          15
+        ],
+        "many": [
+          0,
+          15,
+          5
+        ]
+      }
+    },
+    "6": {
+      "name": "Harpsichord",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0376
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          15
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1138
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          15,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1916
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          15
+        ],
+        "many": [
+          0,
+          15,
+          5
+        ]
+      }
+    },
+    "7": {
+      "name": "Clavinet",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0518
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          15
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1275
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          15,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2059
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          15
+        ],
+        "many": [
+          0,
+          15,
+          5
+        ]
+      }
+    },
+    "8": {
+      "name": "Celesta",
+      "best_single": {
+        "inst": 8,
+        "score": 0.0974
+      },
+      "best_combo2": {
+        "layers": [
+          8,
+          7
+        ],
+        "weights": [
+          0.4,
+          0.6
+        ],
+        "score": 0.1378
+      },
+      "best_combo3": {
+        "layers": [
+          8,
+          7,
+          9
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2103
+      },
+      "recommend": {
+        "few": [
+          8
+        ],
+        "moderate": [
+          8,
+          7
+        ],
+        "many": [
+          8,
+          7,
+          9
+        ]
+      }
+    },
+    "9": {
+      "name": "Glockenspiel",
+      "best_single": {
+        "inst": 7,
+        "score": 0.0988
+      },
+      "best_combo2": {
+        "layers": [
+          7,
+          8
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1507
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          7
+        ],
+        "moderate": [
+          7,
+          8
+        ],
+        "many": [
+          7,
+          8
+        ]
+      }
+    },
+    "10": {
+      "name": "Music Box",
+      "best_single": {
+        "inst": 8,
+        "score": 0.0784
+      },
+      "best_combo2": {
+        "layers": [
+          8,
+          7
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1497
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          8
+        ],
+        "moderate": [
+          8,
+          7
+        ],
+        "many": [
+          8,
+          7
+        ]
+      }
+    },
+    "11": {
+      "name": "Vibraphone",
+      "best_single": {
+        "inst": 10,
+        "score": 0.0827
+      },
+      "best_combo2": {
+        "layers": [
+          10,
+          7
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1529
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          10
+        ],
+        "moderate": [
+          10,
+          7
+        ],
+        "many": [
+          10,
+          7
+        ]
+      }
+    },
+    "12": {
+      "name": "Marimba",
+      "best_single": {
+        "inst": 9,
+        "score": 0.035
+      },
+      "best_combo2": {
+        "layers": [
+          9,
+          10
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1096
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          9
+        ],
+        "moderate": [
+          9,
+          10
+        ],
+        "many": [
+          9,
+          10
+        ]
+      }
+    },
+    "13": {
+      "name": "Xylophone",
+      "best_single": {
+        "inst": 9,
+        "score": 0.0376
+      },
+      "best_combo2": {
+        "layers": [
+          9,
+          10
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1032
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          9
+        ],
+        "moderate": [
+          9,
+          10
+        ],
+        "many": [
+          9,
+          10
+        ]
+      }
+    },
+    "14": {
+      "name": "Tubular Bells",
+      "best_single": {
+        "inst": 7,
+        "score": 0.062
+      },
+      "best_combo2": {
+        "layers": [
+          7,
+          8
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1265
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          7
+        ],
+        "moderate": [
+          7,
+          8
+        ],
+        "many": [
+          7,
+          8
+        ]
+      }
+    },
+    "15": {
+      "name": "Dulcimer",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0494
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          14
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1153
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          14,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1931
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          14
+        ],
+        "many": [
+          0,
+          14,
+          5
+        ]
+      }
+    },
+    "16": {
+      "name": "DrawbarOrgan",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0748
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1351
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          6,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.208
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          6
+        ],
+        "many": [
+          13,
+          6,
+          0
+        ]
+      }
+    },
+    "17": {
+      "name": "Percussive Organ",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0753
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1406
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          6,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2107
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          6
+        ],
+        "many": [
+          13,
+          6,
+          0
+        ]
+      }
+    },
+    "18": {
+      "name": "Rock Organ",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0759
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1422
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          6,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2199
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          6
+        ],
+        "many": [
+          13,
+          6,
+          0
+        ]
+      }
+    },
+    "19": {
+      "name": "Church Organ",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0849
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1492
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          6,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2231
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          6
+        ],
+        "many": [
+          13,
+          6,
+          0
+        ]
+      }
+    },
+    "20": {
+      "name": "Reed Organ",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0552
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1237
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          6,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1988
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          6
+        ],
+        "many": [
+          13,
+          6,
+          0
+        ]
+      }
+    },
+    "21": {
+      "name": "Accordian",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0814
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1496
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          6,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2262
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          6
+        ],
+        "many": [
+          13,
+          6,
+          0
+        ]
+      }
+    },
+    "22": {
+      "name": "Harmonica",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0743
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          16
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1351
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          16,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2103
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          16
+        ],
+        "many": [
+          6,
+          16,
+          13
+        ]
+      }
+    },
+    "23": {
+      "name": "Bandoneon",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0814
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1496
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          6,
+          16
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2241
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          6
+        ],
+        "many": [
+          13,
+          6,
+          16
+        ]
+      }
+    },
+    "24": {
+      "name": "Nylon String Guitar",
+      "best_single": {
+        "inst": 5,
+        "score": 0.0161
+      },
+      "best_combo2": {
+        "layers": [
+          5,
+          14
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.0916
+      },
+      "best_combo3": {
+        "layers": [
+          5,
+          14,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1747
+      },
+      "recommend": {
+        "few": [
+          5
+        ],
+        "moderate": [
+          5,
+          14
+        ],
+        "many": [
+          5,
+          14,
+          0
+        ]
+      }
+    },
+    "25": {
+      "name": "Steel String Guitar",
+      "best_single": {
+        "inst": 5,
+        "score": 0.0181
+      },
+      "best_combo2": {
+        "layers": [
+          5,
+          14
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.0943
+      },
+      "best_combo3": {
+        "layers": [
+          5,
+          14,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.181
+      },
+      "recommend": {
+        "few": [
+          5
+        ],
+        "moderate": [
+          5,
+          14
+        ],
+        "many": [
+          5,
+          14,
+          0
+        ]
+      }
+    },
+    "26": {
+      "name": "Jazz Guitar",
+      "best_single": {
+        "inst": 5,
+        "score": 0.0342
+      },
+      "best_combo2": {
+        "layers": [
+          5,
+          14
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1081
+      },
+      "best_combo3": {
+        "layers": [
+          5,
+          14,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1934
+      },
+      "recommend": {
+        "few": [
+          5
+        ],
+        "moderate": [
+          5,
+          14
+        ],
+        "many": [
+          5,
+          14,
+          0
+        ]
+      }
+    },
+    "27": {
+      "name": "Clean Guitar",
+      "best_single": {
+        "inst": 5,
+        "score": 0.0749
+      },
+      "best_combo2": {
+        "layers": [
+          5,
+          14
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1511
+      },
+      "best_combo3": {
+        "layers": [
+          5,
+          14,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2448
+      },
+      "recommend": {
+        "few": [
+          5
+        ],
+        "moderate": [
+          5,
+          14
+        ],
+        "many": [
+          5,
+          14,
+          0
+        ]
+      }
+    },
+    "28": {
+      "name": "Palm Muted Guitar",
+      "best_single": {
+        "inst": 5,
+        "score": 0.0195
+      },
+      "best_combo2": {
+        "layers": [
+          5,
+          14
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.0928
+      },
+      "best_combo3": {
+        "layers": [
+          5,
+          14,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.173
+      },
+      "recommend": {
+        "few": [
+          5
+        ],
+        "moderate": [
+          5,
+          14
+        ],
+        "many": [
+          5,
+          14,
+          0
+        ]
+      }
+    },
+    "29": {
+      "name": "Overdrive Guitar",
+      "best_single": {
+        "inst": 5,
+        "score": 0.0715
+      },
+      "best_combo2": {
+        "layers": [
+          5,
+          14
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1469
+      },
+      "best_combo3": {
+        "layers": [
+          5,
+          14,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2395
+      },
+      "recommend": {
+        "few": [
+          5
+        ],
+        "moderate": [
+          5,
+          14
+        ],
+        "many": [
+          5,
+          14,
+          0
+        ]
+      }
+    },
+    "30": {
+      "name": "Distortion Guitar",
+      "best_single": {
+        "inst": 5,
+        "score": 0.0439
+      },
+      "best_combo2": {
+        "layers": [
+          5,
+          14
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1196
+      },
+      "best_combo3": {
+        "layers": [
+          5,
+          14,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2084
+      },
+      "recommend": {
+        "few": [
+          5
+        ],
+        "moderate": [
+          5,
+          14
+        ],
+        "many": [
+          5,
+          14,
+          0
+        ]
+      }
+    },
+    "31": {
+      "name": "Guitar Harmonics",
+      "best_single": {
+        "inst": 5,
+        "score": 0.0525
+      },
+      "best_combo2": {
+        "layers": [
+          5,
+          14
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1259
+      },
+      "best_combo3": {
+        "layers": [
+          5,
+          14,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2109
+      },
+      "recommend": {
+        "few": [
+          5
+        ],
+        "moderate": [
+          5,
+          14
+        ],
+        "many": [
+          5,
+          14,
+          0
+        ]
+      }
+    },
+    "32": {
+      "name": "Acoustic Bass",
+      "best_single": {
+        "inst": 1,
+        "score": 0.0534
+      },
+      "best_combo2": {
+        "layers": [
+          1,
+          12
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1228
+      },
+      "best_combo3": {
+        "layers": [
+          1,
+          12,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2035
+      },
+      "recommend": {
+        "few": [
+          1
+        ],
+        "moderate": [
+          1,
+          12
+        ],
+        "many": [
+          1,
+          12,
+          5
+        ]
+      }
+    },
+    "33": {
+      "name": "Fingered Bass",
+      "best_single": {
+        "inst": 1,
+        "score": 0.0365
+      },
+      "best_combo2": {
+        "layers": [
+          1,
+          12
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1094
+      },
+      "best_combo3": {
+        "layers": [
+          1,
+          12,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1931
+      },
+      "recommend": {
+        "few": [
+          1
+        ],
+        "moderate": [
+          1,
+          12
+        ],
+        "many": [
+          1,
+          12,
+          5
+        ]
+      }
+    },
+    "34": {
+      "name": "Picked Bass",
+      "best_single": {
+        "inst": 1,
+        "score": 0.0494
+      },
+      "best_combo2": {
+        "layers": [
+          1,
+          12
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1155
+      },
+      "best_combo3": {
+        "layers": [
+          1,
+          12,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1954
+      },
+      "recommend": {
+        "few": [
+          1
+        ],
+        "moderate": [
+          1,
+          12
+        ],
+        "many": [
+          1,
+          12,
+          5
+        ]
+      }
+    },
+    "35": {
+      "name": "Fretless Bass",
+      "best_single": {
+        "inst": 1,
+        "score": 0.0339
+      },
+      "best_combo2": {
+        "layers": [
+          1,
+          12
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.106
+      },
+      "best_combo3": {
+        "layers": [
+          1,
+          12,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1897
+      },
+      "recommend": {
+        "few": [
+          1
+        ],
+        "moderate": [
+          1,
+          12
+        ],
+        "many": [
+          1,
+          12,
+          5
+        ]
+      }
+    },
+    "36": {
+      "name": "Slap Bass",
+      "best_single": {
+        "inst": 1,
+        "score": 0.0356
+      },
+      "best_combo2": {
+        "layers": [
+          1,
+          12
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1058
+      },
+      "best_combo3": {
+        "layers": [
+          1,
+          12,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1876
+      },
+      "recommend": {
+        "few": [
+          1
+        ],
+        "moderate": [
+          1,
+          12
+        ],
+        "many": [
+          1,
+          12,
+          5
+        ]
+      }
+    },
+    "37": {
+      "name": "Pop Bass",
+      "best_single": {
+        "inst": 1,
+        "score": 0.0412
+      },
+      "best_combo2": {
+        "layers": [
+          1,
+          12
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1064
+      },
+      "best_combo3": {
+        "layers": [
+          1,
+          12,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.185
+      },
+      "recommend": {
+        "few": [
+          1
+        ],
+        "moderate": [
+          1,
+          12
+        ],
+        "many": [
+          1,
+          12,
+          5
+        ]
+      }
+    },
+    "39": {
+      "name": "Synth Bass 2",
+      "best_single": {
+        "inst": 1,
+        "score": 0.0314
+      },
+      "best_combo2": {
+        "layers": [
+          1,
+          12
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1045
+      },
+      "best_combo3": {
+        "layers": [
+          1,
+          12,
+          5
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1887
+      },
+      "recommend": {
+        "few": [
+          1
+        ],
+        "moderate": [
+          1,
+          12
+        ],
+        "many": [
+          1,
+          12,
+          5
+        ]
+      }
+    },
+    "40": {
+      "name": "Violin",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0534
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1218
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          16
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1988
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          16
+        ]
+      }
+    },
+    "41": {
+      "name": "Viola",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0466
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1179
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          16
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1967
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          16
+        ]
+      }
+    },
+    "42": {
+      "name": "Cello",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0394
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1122
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          16
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1915
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          16
+        ]
+      }
+    },
+    "43": {
+      "name": "Contrabass",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0546
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1284
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          16
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2088
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          16
+        ]
+      }
+    },
+    "44": {
+      "name": "Tremolo",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0424
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1136
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          16
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1923
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          16
+        ]
+      }
+    },
+    "45": {
+      "name": "Pizzicato Section",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0101
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.0928
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          16
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.181
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          16
+        ]
+      }
+    },
+    "46": {
+      "name": "Harp",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0165
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1008
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          16
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1904
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          16
+        ]
+      }
+    },
+    "47": {
+      "name": "Timpani",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0276
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1059
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          16
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1914
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          16
+        ]
+      }
+    },
+    "48": {
+      "name": "Strings",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0424
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1136
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1934
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          13
+        ]
+      }
+    },
+    "49": {
+      "name": "Slow Strings",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0424
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1136
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1934
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          13
+        ]
+      }
+    },
+    "50": {
+      "name": "Synth Strings 1",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0347
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1089
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1911
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          13
+        ]
+      }
+    },
+    "51": {
+      "name": "Synth Strings 2",
+      "best_single": {
+        "inst": 0,
+        "score": 0.068
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1554
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2455
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          13
+        ]
+      }
+    },
+    "52": {
+      "name": "Ahh Choir",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0553
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          13
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.126
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          13,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2038
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          13
+        ],
+        "many": [
+          6,
+          13,
+          0
+        ]
+      }
+    },
+    "53": {
+      "name": "Ohh Voices",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0858
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          13
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1531
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          13,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2211
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          13
+        ],
+        "many": [
+          6,
+          13,
+          0
+        ]
+      }
+    },
+    "54": {
+      "name": "Synth Voice",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0634
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          13
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1311
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          13,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2047
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          13
+        ],
+        "many": [
+          6,
+          13,
+          0
+        ]
+      }
+    },
+    "55": {
+      "name": "Orchestra Hit",
+      "best_single": {
+        "inst": 16,
+        "score": 0.0335
+      },
+      "best_combo2": {
+        "layers": [
+          16,
+          17
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1104
+      },
+      "best_combo3": {
+        "layers": [
+          16,
+          17,
+          18
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.193
+      },
+      "recommend": {
+        "few": [
+          16
+        ],
+        "moderate": [
+          16,
+          17
+        ],
+        "many": [
+          16,
+          17,
+          18
+        ]
+      }
+    },
+    "56": {
+      "name": "Trumpet",
+      "best_single": {
+        "inst": 16,
+        "score": 0.0214
+      },
+      "best_combo2": {
+        "layers": [
+          16,
+          17
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.0999
+      },
+      "best_combo3": {
+        "layers": [
+          16,
+          17,
+          18
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1836
+      },
+      "recommend": {
+        "few": [
+          16
+        ],
+        "moderate": [
+          16,
+          17
+        ],
+        "many": [
+          16,
+          17,
+          18
+        ]
+      }
+    },
+    "57": {
+      "name": "Trombone",
+      "best_single": {
+        "inst": 16,
+        "score": 0.0387
+      },
+      "best_combo2": {
+        "layers": [
+          16,
+          17
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1142
+      },
+      "best_combo3": {
+        "layers": [
+          16,
+          17,
+          18
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1983
+      },
+      "recommend": {
+        "few": [
+          16
+        ],
+        "moderate": [
+          16,
+          17
+        ],
+        "many": [
+          16,
+          17,
+          18
+        ]
+      }
+    },
+    "58": {
+      "name": "Tuba",
+      "best_single": {
+        "inst": 16,
+        "score": 0.096
+      },
+      "best_combo2": {
+        "layers": [
+          16,
+          17
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1663
+      },
+      "best_combo3": {
+        "layers": [
+          16,
+          17,
+          18
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2502
+      },
+      "recommend": {
+        "few": [
+          16
+        ],
+        "moderate": [
+          16,
+          17
+        ],
+        "many": [
+          16,
+          17,
+          18
+        ]
+      }
+    },
+    "59": {
+      "name": "Muted Trumpet",
+      "best_single": {
+        "inst": 16,
+        "score": 0.0307
+      },
+      "best_combo2": {
+        "layers": [
+          16,
+          17
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1088
+      },
+      "best_combo3": {
+        "layers": [
+          16,
+          17,
+          18
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.192
+      },
+      "recommend": {
+        "few": [
+          16
+        ],
+        "moderate": [
+          16,
+          17
+        ],
+        "many": [
+          16,
+          17,
+          18
+        ]
+      }
+    },
+    "60": {
+      "name": "French Horns",
+      "best_single": {
+        "inst": 16,
+        "score": 0.0457
+      },
+      "best_combo2": {
+        "layers": [
+          16,
+          17
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.121
+      },
+      "best_combo3": {
+        "layers": [
+          16,
+          17,
+          18
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2052
+      },
+      "recommend": {
+        "few": [
+          16
+        ],
+        "moderate": [
+          16,
+          17
+        ],
+        "many": [
+          16,
+          17,
+          18
+        ]
+      }
+    },
+    "61": {
+      "name": "Brass Section",
+      "best_single": {
+        "inst": 16,
+        "score": 0.0301
+      },
+      "best_combo2": {
+        "layers": [
+          16,
+          17
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1087
+      },
+      "best_combo3": {
+        "layers": [
+          16,
+          17,
+          18
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1923
+      },
+      "recommend": {
+        "few": [
+          16
+        ],
+        "moderate": [
+          16,
+          17
+        ],
+        "many": [
+          16,
+          17,
+          18
+        ]
+      }
+    },
+    "62": {
+      "name": "Synth Brass 1",
+      "best_single": {
+        "inst": 16,
+        "score": 0.0315
+      },
+      "best_combo2": {
+        "layers": [
+          16,
+          17
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1078
+      },
+      "best_combo3": {
+        "layers": [
+          16,
+          17,
+          18
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1916
+      },
+      "recommend": {
+        "few": [
+          16
+        ],
+        "moderate": [
+          16,
+          17
+        ],
+        "many": [
+          16,
+          17,
+          18
+        ]
+      }
+    },
+    "63": {
+      "name": "Synth Brass 2",
+      "best_single": {
+        "inst": 16,
+        "score": 0.0315
+      },
+      "best_combo2": {
+        "layers": [
+          16,
+          17
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1078
+      },
+      "best_combo3": {
+        "layers": [
+          16,
+          17,
+          18
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1916
+      },
+      "recommend": {
+        "few": [
+          16
+        ],
+        "moderate": [
+          16,
+          17
+        ],
+        "many": [
+          16,
+          17,
+          18
+        ]
+      }
+    },
+    "64": {
+      "name": "Soprano Sax",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0566
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          16
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1189
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          16,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.197
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          16
+        ],
+        "many": [
+          6,
+          16,
+          13
+        ]
+      }
+    },
+    "65": {
+      "name": "Alto Sax",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0596
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          16
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1226
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          16,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2015
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          16
+        ],
+        "many": [
+          6,
+          16,
+          13
+        ]
+      }
+    },
+    "66": {
+      "name": "Tenor Sax",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0635
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          16
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1281
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          16,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2063
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          16
+        ],
+        "many": [
+          6,
+          16,
+          13
+        ]
+      }
+    },
+    "67": {
+      "name": "Baritone Sax",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0639
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          16
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1346
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          16,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2098
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          16
+        ],
+        "many": [
+          6,
+          16,
+          13
+        ]
+      }
+    },
+    "68": {
+      "name": "Oboe",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0623
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          16
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1329
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          16,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2112
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          16
+        ],
+        "many": [
+          6,
+          16,
+          13
+        ]
+      }
+    },
+    "69": {
+      "name": "English Horn",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0655
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          16
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1288
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          16,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2074
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          16
+        ],
+        "many": [
+          6,
+          16,
+          13
+        ]
+      }
+    },
+    "70": {
+      "name": "Bassoon",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0558
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          16
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1248
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          16,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2068
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          16
+        ],
+        "many": [
+          6,
+          16,
+          13
+        ]
+      }
+    },
+    "71": {
+      "name": "Clarinet",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0977
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          16
+        ],
+        "weights": [
+          0.4,
+          0.6
+        ],
+        "score": 0.1528
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          16,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2285
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          16
+        ],
+        "many": [
+          6,
+          16,
+          13
+        ]
+      }
+    },
+    "72": {
+      "name": "Piccolo",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0849
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          13
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1548
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          13,
+          7
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2244
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          13
+        ],
+        "many": [
+          6,
+          13,
+          7
+        ]
+      }
+    },
+    "73": {
+      "name": "Flute",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0557
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          13
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1261
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          13,
+          7
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1994
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          13
+        ],
+        "many": [
+          6,
+          13,
+          7
+        ]
+      }
+    },
+    "74": {
+      "name": "Recorder",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0415
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          13
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1123
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          13,
+          7
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1991
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          13
+        ],
+        "many": [
+          6,
+          13,
+          7
+        ]
+      }
+    },
+    "75": {
+      "name": "Pan Flute",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0972
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          13
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1653
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          13,
+          7
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2317
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          13
+        ],
+        "many": [
+          6,
+          13,
+          7
+        ]
+      }
+    },
+    "76": {
+      "name": "Bottle Chiff",
+      "best_single": {
+        "inst": 6,
+        "score": 0.1008
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          7
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1655
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          13,
+          7
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2278
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          7
+        ],
+        "many": [
+          6,
+          13,
+          7
+        ]
+      }
+    },
+    "77": {
+      "name": "Shakuhachi",
+      "best_single": {
+        "inst": 6,
+        "score": 0.068
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          13
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1366
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          13,
+          7
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2046
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          13
+        ],
+        "many": [
+          6,
+          13,
+          7
+        ]
+      }
+    },
+    "78": {
+      "name": "Whistle",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0789
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          13
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1512
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          13,
+          7
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2458
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          13
+        ],
+        "many": [
+          6,
+          13,
+          7
+        ]
+      }
+    },
+    "79": {
+      "name": "Ocarina",
+      "best_single": {
+        "inst": 6,
+        "score": 0.1044
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          7
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.172
+      },
+      "best_combo3": {
+        "layers": [
+          6,
+          13,
+          7
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2364
+      },
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          7
+        ],
+        "many": [
+          6,
+          13,
+          7
+        ]
+      }
+    },
+    "80": {
+      "name": "Square Lead",
+      "best_single": {
+        "inst": 13,
+        "score": 0.1038
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          15
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.156
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          15,
+          14
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2338
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          15
+        ],
+        "many": [
+          13,
+          15,
+          14
+        ]
+      }
+    },
+    "81": {
+      "name": "Saw Wave",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0929
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          15
+        ],
+        "weights": [
+          0.6,
+          0.4
+        ],
+        "score": 0.1422
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          15,
+          14
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2187
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          15
+        ],
+        "many": [
+          13,
+          15,
+          14
+        ]
+      }
+    },
+    "82": {
+      "name": "Calliope Lead",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0902
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          15
+        ],
+        "weights": [
+          0.6,
+          0.4
+        ],
+        "score": 0.1395
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          15,
+          14
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2135
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          15
+        ],
+        "many": [
+          13,
+          15,
+          14
+        ]
+      }
+    },
+    "83": {
+      "name": "Chiffer Lead",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0806
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          15
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1324
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          15,
+          14
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2072
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          15
+        ],
+        "many": [
+          13,
+          15,
+          14
+        ]
+      }
+    },
+    "84": {
+      "name": "Charang",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0929
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          15
+        ],
+        "weights": [
+          0.6,
+          0.4
+        ],
+        "score": 0.1422
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          15,
+          14
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2187
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          15
+        ],
+        "many": [
+          13,
+          15,
+          14
+        ]
+      }
+    },
+    "85": {
+      "name": "Solo Vox",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0916
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          15
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1461
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          15,
+          14
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2233
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          15
+        ],
+        "many": [
+          13,
+          15,
+          14
+        ]
+      }
+    },
+    "87": {
+      "name": "Bass & Lead",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0929
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          15
+        ],
+        "weights": [
+          0.6,
+          0.4
+        ],
+        "score": 0.1422
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          15,
+          14
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2187
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          15
+        ],
+        "many": [
+          13,
+          15,
+          14
+        ]
+      }
+    },
+    "88": {
+      "name": "Fantasia",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0662
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1377
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2191
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          13
+        ]
+      }
+    },
+    "89": {
+      "name": "Warm Pad",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0516
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1259
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2088
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          13
+        ]
+      }
+    },
+    "90": {
+      "name": "Polysynth",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0776
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          0
+        ],
+        "weights": [
+          0.4,
+          0.6
+        ],
+        "score": 0.131
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          0,
+          6
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.21
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          0
+        ],
+        "many": [
+          13,
+          0,
+          6
+        ]
+      }
+    },
+    "91": {
+      "name": "Space Voice",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0662
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1377
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2191
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          13
+        ]
+      }
+    },
+    "92": {
+      "name": "Bowed Glass",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0662
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1377
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2191
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          13
+        ]
+      }
+    },
+    "93": {
+      "name": "Metal Pad",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0516
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1259
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2088
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          13
+        ]
+      }
+    },
+    "94": {
+      "name": "Halo Pad",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0374
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1121
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1952
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          13
+        ]
+      }
+    },
+    "95": {
+      "name": "Sweep Pad",
+      "best_single": {
+        "inst": 0,
+        "score": 0.052
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1272
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.211
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          13
+        ]
+      }
+    },
+    "96": {
+      "name": "Ice Rain",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0374
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          7
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1131
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          7,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1937
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          7
+        ],
+        "many": [
+          0,
+          7,
+          13
+        ]
+      }
+    },
+    "97": {
+      "name": "Soundtrack",
+      "best_single": {
+        "inst": 0,
+        "score": 0.052
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1272
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          6,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.211
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6,
+          13
+        ]
+      }
+    },
+    "98": {
+      "name": "Crystal",
+      "best_single": {
+        "inst": 8,
+        "score": 0.098
+      },
+      "best_combo2": {
+        "layers": [
+          8,
+          7
+        ],
+        "weights": [
+          0.4,
+          0.6
+        ],
+        "score": 0.1382
+      },
+      "best_combo3": {
+        "layers": [
+          8,
+          7,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.21
+      },
+      "recommend": {
+        "few": [
+          8
+        ],
+        "moderate": [
+          8,
+          7
+        ],
+        "many": [
+          8,
+          7,
+          13
+        ]
+      }
+    },
+    "99": {
+      "name": "Atmosphere",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0286
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          7
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1057
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          7,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1868
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          7
+        ],
+        "many": [
+          0,
+          7,
+          13
+        ]
+      }
+    },
+    "100": {
+      "name": "Brightness",
+      "best_single": {
+        "inst": 7,
+        "score": 0.0603
+      },
+      "best_combo2": {
+        "layers": [
+          7,
+          8
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1319
+      },
+      "best_combo3": {
+        "layers": [
+          7,
+          8,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2103
+      },
+      "recommend": {
+        "few": [
+          7
+        ],
+        "moderate": [
+          7,
+          8
+        ],
+        "many": [
+          7,
+          8,
+          13
+        ]
+      }
+    },
+    "101": {
+      "name": "Goblin",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0741
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1381
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          6,
+          16
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2127
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          6
+        ],
+        "many": [
+          13,
+          6,
+          16
+        ]
+      }
+    },
+    "102": {
+      "name": "Echo Drops",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0521
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          7
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1278
+      },
+      "best_combo3": {
+        "layers": [
+          0,
+          7,
+          13
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2049
+      },
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          7
+        ],
+        "many": [
+          0,
+          7,
+          13
+        ]
+      }
+    },
+    "103": {
+      "name": "Star Theme",
+      "best_single": {
+        "inst": 13,
+        "score": 0.0559
+      },
+      "best_combo2": {
+        "layers": [
+          13,
+          7
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1391
+      },
+      "best_combo3": {
+        "layers": [
+          13,
+          7,
+          0
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.2358
+      },
+      "recommend": {
+        "few": [
+          13
+        ],
+        "moderate": [
+          13,
+          7
+        ],
+        "many": [
+          13,
+          7,
+          0
+        ]
+      }
+    },
+    "104": {
+      "name": "Sitar",
+      "best_single": {
+        "inst": 14,
+        "score": 0.0599
+      },
+      "best_combo2": {
+        "layers": [
+          14,
+          5
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.137
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          14
+        ],
+        "moderate": [
+          14,
+          5
+        ],
+        "many": [
+          14,
+          5
+        ]
+      }
+    },
+    "105": {
+      "name": "Banjo",
+      "best_single": {
+        "inst": 14,
+        "score": 0.0154
+      },
+      "best_combo2": {
+        "layers": [
+          14,
+          5
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.0923
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          14
+        ],
+        "moderate": [
+          14,
+          5
+        ],
+        "many": [
+          14,
+          5
+        ]
+      }
+    },
+    "106": {
+      "name": "Shamisen",
+      "best_single": {
+        "inst": 14,
+        "score": 0.0252
+      },
+      "best_combo2": {
+        "layers": [
+          14,
+          5
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1032
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          14
+        ],
+        "moderate": [
+          14,
+          5
+        ],
+        "many": [
+          14,
+          5
+        ]
+      }
+    },
+    "107": {
+      "name": "Koto",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0381
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          14
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1074
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          14
+        ],
+        "many": [
+          0,
+          14
+        ]
+      }
+    },
+    "108": {
+      "name": "Kalimba",
+      "best_single": {
+        "inst": 15,
+        "score": 0.0233
+      },
+      "best_combo2": {
+        "layers": [
+          15,
+          8
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.103
+      },
+      "best_combo3": {
+        "layers": [
+          15,
+          8,
+          7
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.1857
+      },
+      "recommend": {
+        "few": [
+          15
+        ],
+        "moderate": [
+          15,
+          8
+        ],
+        "many": [
+          15,
+          8,
+          7
+        ]
+      }
+    },
+    "109": {
+      "name": "BagPipe",
+      "best_single": {
+        "inst": 12,
+        "score": 0.0645
+      },
+      "best_combo2": {
+        "layers": [
+          12,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1393
+      },
+      "best_combo3": {
+        "layers": [
+          12,
+          6,
+          16
+        ],
+        "weights": [
+          0.5,
+          0.3,
+          0.2
+        ],
+        "score": 0.222
+      },
+      "recommend": {
+        "few": [
+          12
+        ],
+        "moderate": [
+          12,
+          6
+        ],
+        "many": [
+          12,
+          6,
+          16
+        ]
+      }
+    },
+    "110": {
+      "name": "Fiddle",
+      "best_single": {
+        "inst": 0,
+        "score": 0.0534
+      },
+      "best_combo2": {
+        "layers": [
+          0,
+          6
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1218
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          0
+        ],
+        "moderate": [
+          0,
+          6
+        ],
+        "many": [
+          0,
+          6
+        ]
+      }
+    },
+    "111": {
+      "name": "Shenai",
+      "best_single": {
+        "inst": 6,
+        "score": 0.0674
+      },
+      "best_combo2": {
+        "layers": [
+          6,
+          16
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1284
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          6
+        ],
+        "moderate": [
+          6,
+          16
+        ],
+        "many": [
+          6,
+          16
+        ]
+      }
+    },
+    "112": {
+      "name": "Tinker Bell",
+      "best_single": {
+        "inst": 7,
+        "score": 0.0836
+      },
+      "best_combo2": {
+        "layers": [
+          7,
+          8
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1525
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          7
+        ],
+        "moderate": [
+          7,
+          8
+        ],
+        "many": [
+          7,
+          8
+        ]
+      }
+    },
+    "113": {
+      "name": "Agogo",
+      "best_single": {
+        "inst": 11,
+        "score": 0.1232
+      },
+      "best_combo2": {
+        "layers": [
+          11,
+          7
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1916
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          11
+        ],
+        "moderate": [
+          11,
+          7
+        ],
+        "many": [
+          11,
+          7
+        ]
+      }
+    },
+    "114": {
+      "name": "Steel Drums",
+      "best_single": {
+        "inst": 10,
+        "score": 0.0439
+      },
+      "best_combo2": {
+        "layers": [
+          10,
+          15
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1112
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          10
+        ],
+        "moderate": [
+          10,
+          15
+        ],
+        "many": [
+          10,
+          15
+        ]
+      }
+    },
+    "115": {
+      "name": "Woodblock",
+      "best_single": {
+        "inst": 4,
+        "score": 0.0911
+      },
+      "best_combo2": null,
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          4
+        ],
+        "moderate": [
+          4
+        ],
+        "many": [
+          4
+        ]
+      }
+    },
+    "116": {
+      "name": "Taiko Drum",
+      "best_single": {
+        "inst": 2,
+        "score": 0.052
+      },
+      "best_combo2": null,
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          2
+        ],
+        "moderate": [
+          2
+        ],
+        "many": [
+          2
+        ]
+      }
+    },
+    "117": {
+      "name": "Melodic Tom",
+      "best_single": {
+        "inst": 9,
+        "score": 0.0919
+      },
+      "best_combo2": {
+        "layers": [
+          2,
+          9
+        ],
+        "weights": [
+          0.3,
+          0.7
+        ],
+        "score": 0.1702
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          9
+        ],
+        "moderate": [
+          2,
+          9
+        ],
+        "many": [
+          2,
+          9
+        ]
+      }
+    },
+    "118": {
+      "name": "Synth Drum",
+      "best_single": {
+        "inst": 3,
+        "score": 0.0646
+      },
+      "best_combo2": {
+        "layers": [
+          3,
+          2
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1354
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          3
+        ],
+        "moderate": [
+          3,
+          2
+        ],
+        "many": [
+          3,
+          2
+        ]
+      }
+    },
+    "119": {
+      "name": "Reverse Cymbal",
+      "best_single": {
+        "inst": 3,
+        "score": 0.0592
+      },
+      "best_combo2": {
+        "layers": [
+          3,
+          8
+        ],
+        "weights": [
+          0.7,
+          0.3
+        ],
+        "score": 0.1266
+      },
+      "best_combo3": null,
+      "recommend": {
+        "few": [
+          3
+        ],
+        "moderate": [
+          3,
+          8
+        ],
+        "many": [
+          3,
+          8
+        ]
+      }
+    }
+  }
+}

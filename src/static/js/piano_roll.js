@@ -2595,15 +2595,19 @@
             this._segKeyDirty = false;
         }
 
-        // 背景
+        // 背景: 有自定义背景 (图片/视频) 时保持画布透明, 由容器与网格材质透出网页背景
+        var bgActive = document.body.classList.contains('bg-active') ||
+            document.body.classList.contains('bg-video-active');
         ctx.clearRect(0, 0, w, h);
-        ctx.fillStyle = SEG_THEME.bg;
-        ctx.fillRect(0, 0, w, h);
         var areaTop = this.getSegmentAreaTop();
-        ctx.fillStyle = SEG_THEME.areaBg;
         // 片段区域底部让位于时间栏 (含钢琴键盘预留)
         var bottomLimit = this._editAreaBottom();
-        ctx.fillRect(0, areaTop, w, Math.max(0, bottomLimit - areaTop));
+        if (!bgActive) {
+            ctx.fillStyle = SEG_THEME.bg;
+            ctx.fillRect(0, 0, w, h);
+            ctx.fillStyle = SEG_THEME.areaBg;
+            ctx.fillRect(0, areaTop, w, Math.max(0, bottomLimit - areaTop));
+        }
 
         // 顶部/底部时间栏 (左边界与绘制区一致, 由固定的 _currentPanelWidth 提供)
         this._drawProgressBar();
@@ -2612,6 +2616,8 @@
         this._segClampScroll();
         var lanes = this.segmentLanes || [];
         var scrollY = this._segScrollY || 0;
+        var laneEvenColor = bgActive ? 'rgba(27,31,36,0.55)' : SEG_THEME.laneEven;
+        var laneOddColor = bgActive ? 'rgba(21,24,28,0.40)' : SEG_THEME.laneOdd;
 
         // ---- 轨道背景 ----
         for (var i = 0; i < lanes.length; i++) {
@@ -2619,7 +2625,7 @@
             var lh = lanes[i].height;
             if (lt + lh < areaTop || lt > bottomLimit) continue;
             var bgH = Math.min(lh, Math.max(0, bottomLimit - lt));
-            ctx.fillStyle = (i % 2 === 0) ? SEG_THEME.laneEven : SEG_THEME.laneOdd;
+            ctx.fillStyle = (i % 2 === 0) ? laneEvenColor : laneOddColor;
             ctx.fillRect(0, lt, w, bgH);
             ctx.fillStyle = SEG_THEME.divider;
             ctx.fillRect(pw, lt + bgH - 1, w - pw, 1);

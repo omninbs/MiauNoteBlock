@@ -938,11 +938,15 @@
             state.pianoRoll.setTrackHighlightPositionMode(state.trackHighlightPositionMode);
         }
 
-        // ============ 个性化: 网页背景图片层 (重构版) ============
+        // ============ 个性化: 网页背景层 (图片 + 视频) ============
         var bgLayer = $('page-bg');
+        var bgVideo = $('page-bg-video');
         var panelOpacitySlider = $('settings-panel-opacity');
+        var currentBgImage = null;   // 当前图片 DataURL
+        var currentBgVideo = null;   // 当前视频 Blob
+        var currentVideoUrl = null;  // 视频对象 URL (切换/清除时释放)
 
-        // ---- 背景图持久化: IndexedDB (支持大图, 替代 localStorage) ----
+        // ---- 背景媒体持久化: IndexedDB (支持大图/大视频, 不写 localStorage) ----
         var BG_DB = 'webnbs_bg';
         function _bgOpenDb() {
             return new Promise(function(resolve, reject) {
@@ -955,31 +959,31 @@
                 req.onerror = function(e) { reject(e.target.error); };
             });
         }
-        function _bgGetImage() {
+        function _bgGet(key) {
             return _bgOpenDb().then(function(db) {
                 return new Promise(function(resolve) {
                     var tx = db.transaction(['kv'], 'readonly');
-                    var req = tx.objectStore('kv').get('image');
+                    var req = tx.objectStore('kv').get(key);
                     req.onsuccess = function() { resolve(req.result || null); };
                     req.onerror = function() { resolve(null); };
                 });
             }).catch(function() { return null; });
         }
-        function _bgPutImage(dataUrl) {
+        function _bgPut(key, value) {
             return _bgOpenDb().then(function(db) {
                 return new Promise(function(resolve, reject) {
                     var tx = db.transaction(['kv'], 'readwrite');
-                    tx.objectStore('kv').put(dataUrl, 'image');
+                    tx.objectStore('kv').put(value, key);
                     tx.oncomplete = function() { resolve(); };
                     tx.onerror = function(e) { reject(e.target.error); };
                 });
             });
         }
-        function _bgClearImage() {
+        function _bgDelete(key) {
             return _bgOpenDb().then(function(db) {
                 return new Promise(function(resolve) {
                     var tx = db.transaction(['kv'], 'readwrite');
-                    tx.objectStore('kv').delete('image');
+                    tx.objectStore('kv').delete(key);
                     tx.oncomplete = function() { resolve(); };
                     tx.onerror = function() { resolve(); };
                 });
@@ -1010,29 +1014,75 @@
             if (pv) pv.textContent = v + '%';
         }
 
-        // 应用背景图片到全网页层 (覆盖整个网页)
-        function applyPageBgImage(dataUrl) {
-            if (!bgLayer) return;
-            if (!dataUrl) {
-                bgLayer.style.backgroundImage = '';
-                document.body.classList.remove('bg-active');
-            } else {
-                bgLayer.style.backgroundImage = 'url(' + dataUrl + ')';
-                document.body.classList.add('bg-active');
-            }
+        // 背景媒体激活状态: 图片 / 视频任意存在即视为有背景 (面板透明、网格材质生效)
+        function syncBgActiveState() {
+            var hasVideo = !!currentBgVideo;
+            var hasImage = !!currentBgImage;
+            document.body.classList.toggle('bg-video-active', hasVideo);
+            document.body.classList.toggle('bg-active', hasVideo || hasImage);
             syncPanelAlpha();
             syncTrackPanelAlpha();
         }
 
-        // 背景模式 (平铺/拉伸/缩放), 通过 body class 控制, 避免内联样式互相覆盖
-        function applyPageBgMode(mode) {
-            document.body.classList.remove('bg-mode-tile', 'bg-mode-stretch', 'bg-mode-fit');
-            if (mode === 'stretch' || mode === 'fit' || mode === 'tile') {
-                document.body.classList.add('bg-mode-' + mode);
+        // 应用背景图片到全网页层 (覆盖整个网页)
+        function applyPageBgImage(dataUrl) {
+            currentBgImage = dataUrl || null;
+            if (bgLayer) bgLayer.style.backgroundImage = dataUrl ? 'url("' + dataUrl + '")' : '';
+            syncBgActiveState();
+        }
+
+        // 释放旧的视频对象 URL, 避免内存泄漏
+        function releaseVideoUrl() {
+            if (currentVideoUrl) {
+                try { URL.revokeObjectURL(currentVideoUrl); } catch (e) {}
+                currentVideoUrl = null;
             }
         }
 
-        // 背景图片不透明度: 0%=不透明(可见), 100%=完全透明(隐藏), 通过 CSS 变量控制
+        // 应用背景视频 (Blob): 自动静音循环, 通过对象 URL 播放, 不写 base64
+        function applyPageBgVideo(blob) {
+            currentBgVideo = blob || null;
+            if (!bgVideo) return;
+            bgVideo.pause();
+            bgVideo.removeAttribute('src');
+            try { bgVideo.load(); } catch (e) {}
+            releaseVideoUrl();
+            if (blob) {
+                currentVideoUrl = URL.createObjectURL(blob);
+                bgVideo.src = currentVideoUrl;
+                bgVideo.muted = true;
+                bgVideo.loop = true;
+                bgVideo.playsInline = true;
+                bgVideo.setAttribute('playsinline', '');
+                bgVideo.setAttribute('webkit-playsinline', '');
+                var p = bgVideo.play();
+                if (p && p.catch) p.catch(function() {});
+            }
+            syncBgActiveState();
+        }
+
+        // 填充方式: 填满 / 适应 / 拉伸 / 平铺 / 居中 (兼容旧版 fit)
+        var BG_FILL_MODES = ['cover', 'contain', 'stretch', 'tile', 'center'];
+        function normalizeBgFill(mode) {
+            if (mode === 'fit') return 'contain';
+            return BG_FILL_MODES.indexOf(mode) >= 0 ? mode : 'cover';
+        }
+        function applyPageBgMode(mode) {
+            mode = normalizeBgFill(mode);
+            for (var i = 0; i < BG_FILL_MODES.length; i++) {
+                document.body.classList.remove('bg-mode-' + BG_FILL_MODES[i]);
+            }
+            document.body.classList.add('bg-mode-' + mode);
+            var cards = document.querySelectorAll('#settings-bg-fill .bg-fill-card');
+            for (var j = 0; j < cards.length; j++) {
+                var on = cards[j].getAttribute('data-fill') === mode;
+                cards[j].classList.toggle('active', on);
+                cards[j].setAttribute('aria-checked', on ? 'true' : 'false');
+            }
+            return mode;
+        }
+
+        // 背景不透明度: 0%=完全不透明, 100%=完全透明, 通过 CSS 变量控制 (图片与视频共用)
         function applyBgOpacity(v) {
             var opacity = Math.max(0, Math.min(100, parseInt(v) || 0));
             document.documentElement.style.setProperty('--bg-image-opacity', ((100 - opacity) / 100).toFixed(3));
@@ -1041,10 +1091,38 @@
             return opacity;
         }
 
+        // 背景底色: 图片未铺满区域 (适应/居中) 或没有媒体时显示
+        var BG_DEFAULT_COLOR = '#1a1a2e';
+        function applyBgColor(color) {
+            document.documentElement.style.setProperty('--page-bg-color', color || BG_DEFAULT_COLOR);
+        }
+
         // 显示已选择背景图片的文件名 (标记"确实选择了图片", 刷新后依然显示)
         function updateBgFilename(name) {
             var el = $('settings-bg-filename');
             if (el) el.textContent = name ? ('已选择: ' + name) : '';
+        }
+
+        // 视频文件名 + 体积提示 (体积较大时给出建议, 数据只存本地)
+        function updateBgVideoMeta(name, size) {
+            var nameEl = $('settings-bg-video-filename');
+            var row = $('settings-bg-video-meta-row');
+            var meta = $('settings-bg-video-meta');
+            if (!name) {
+                if (nameEl) nameEl.textContent = '';
+                if (row) row.style.display = 'none';
+                if (meta) meta.textContent = '';
+                return;
+            }
+            if (nameEl) nameEl.textContent = '已选择: ' + name;
+            if (row) row.style.display = '';
+            if (meta) {
+                var mb = (size || 0) / 1048576;
+                var s = '视频 ' + (mb >= 10 ? mb.toFixed(1) : mb.toFixed(2)) + ' MB';
+                s += ' · 自动静音循环 · 仅保存在本机';
+                if (mb > 30) s += ' · 体积较大，建议换成 10 秒内的短循环视频';
+                meta.textContent = s;
+            }
         }
 
         // 背景图片选择
@@ -1057,9 +1135,7 @@
                 reader.onload = function(ev) {
                     var dataUrl = ev.target.result;
                     applyPageBgImage(dataUrl);
-                    _bgPutImage(dataUrl).catch(function() {}); // 大图也能可靠持久化
-                    var modeSel = $('settings-bg-mode');
-                    if (modeSel) applyPageBgMode(modeSel.value);
+                    _bgPut('image', dataUrl).catch(function() {}); // 大图也能可靠持久化
                     // 记住文件名, 刷新后仍显示 (标记已选择图片)
                     updateBgFilename(file.name);
                     try { localStorage.setItem('bg_filename', file.name); } catch(err) {}
@@ -1073,14 +1149,67 @@
         if (bgClearBtn) {
             bgClearBtn.addEventListener('click', function() {
                 applyPageBgImage(null);
-                _bgClearImage();
+                _bgDelete('image');
                 if (bgImageInput) bgImageInput.value = '';
                 updateBgFilename('');
                 try { localStorage.removeItem('bg_filename'); } catch(err) {}
             });
         }
 
-        // 背景图片透明度滑块 (0-100, 0=不透明, 100=完全透明)
+        // 背景视频选择: 直接以 Blob 存入 IndexedDB (避免 base64 膨胀数倍)
+        var BG_VIDEO_WARN_MB = 30;
+        var BG_VIDEO_LIMIT_MB = 200;
+        var bgVideoInput = $('settings-bg-video');
+        if (bgVideoInput) {
+            bgVideoInput.addEventListener('change', function(e) {
+                var file = e.target.files && e.target.files[0];
+                if (!file) return;
+                if (file.type && file.type.indexOf('video/') !== 0) {
+                    if (N.showAppAlert) N.showAppAlert('请选择视频文件。', { title: '背景视频' });
+                    bgVideoInput.value = '';
+                    return;
+                }
+                var mb = file.size / 1048576;
+                if (mb > BG_VIDEO_LIMIT_MB) {
+                    if (N.showAppAlert) N.showAppAlert('视频体积约 ' + mb.toFixed(1) + ' MB，超过 ' + BG_VIDEO_LIMIT_MB + ' MB 上限。\n请先用视频工具压缩或截取更短的循环片段。', { title: '背景视频' });
+                    bgVideoInput.value = '';
+                    return;
+                }
+                applyPageBgVideo(file);
+                _bgPut('video', file).then(function() {
+                    updateBgVideoMeta(file.name, file.size);
+                    try {
+                        localStorage.setItem('bg_video_name', file.name);
+                        localStorage.setItem('bg_video_size', String(file.size));
+                    } catch(err) {}
+                    if (mb > BG_VIDEO_WARN_MB) {
+                        console.warn('[Background] 视频体积 ' + mb.toFixed(1) + ' MB，较大，可能影响低端设备播放性能');
+                    }
+                }).catch(function() {
+                    // 存储失败 (配额不足): 本次仍可预览, 但刷新后失效
+                    updateBgVideoMeta(file.name, file.size);
+                    var meta = $('settings-bg-video-meta');
+                    if (meta) meta.textContent += ' · 本地存储空间不足，刷新后需重新选择';
+                });
+            });
+        }
+
+        // 清除背景视频
+        var bgVideoClearBtn = $('settings-bg-video-clear');
+        if (bgVideoClearBtn) {
+            bgVideoClearBtn.addEventListener('click', function() {
+                applyPageBgVideo(null);
+                _bgDelete('video');
+                if (bgVideoInput) bgVideoInput.value = '';
+                updateBgVideoMeta('', 0);
+                try {
+                    localStorage.removeItem('bg_video_name');
+                    localStorage.removeItem('bg_video_size');
+                } catch(err) {}
+            });
+        }
+
+        // 背景不透明度滑块 (0-100, 0=不透明, 100=完全透明)
         var bgOpacitySlider = $('settings-bg-opacity');
         if (bgOpacitySlider) {
             try {
@@ -1099,21 +1228,77 @@
             });
         }
 
-        // 背景图片模式选择
-        var bgModeSelect = $('settings-bg-mode');
-        if (bgModeSelect) {
-            try {
-                var savedBgMode = localStorage.getItem('bg_mode');
-                if (savedBgMode && (savedBgMode === 'tile' || savedBgMode === 'stretch' || savedBgMode === 'fit')) {
-                    bgModeSelect.value = savedBgMode;
-                }
-            } catch(e) {}
-            applyPageBgMode(bgModeSelect.value);
-            bgModeSelect.addEventListener('change', function() {
-                applyPageBgMode(this.value);
-                try { localStorage.setItem('bg_mode', this.value); } catch(e) {}
+        // 填充方式选择 (可视化卡片)
+        var bgFillWrap = $('settings-bg-fill');
+        if (bgFillWrap) {
+            var savedBgMode = 'cover';
+            try { savedBgMode = localStorage.getItem('bg_mode') || 'cover'; } catch(e) {}
+            applyPageBgMode(savedBgMode);
+            bgFillWrap.addEventListener('click', function(e) {
+                var card = e.target.closest ? e.target.closest('.bg-fill-card') : null;
+                if (!card) return;
+                var mode = applyPageBgMode(card.getAttribute('data-fill'));
+                try { localStorage.setItem('bg_mode', mode); } catch(err) {}
             });
+        } else {
+            applyPageBgMode('cover');
         }
+
+        // 背景底色选择
+        var bgColorInput = $('settings-bg-color');
+        if (bgColorInput) {
+            try {
+                var savedColor = localStorage.getItem('bg_color');
+                if (savedColor) bgColorInput.value = savedColor;
+            } catch(e) {}
+            applyBgColor(bgColorInput.value);
+            bgColorInput.addEventListener('input', function() {
+                applyBgColor(this.value);
+            });
+            bgColorInput.addEventListener('change', function() {
+                try { localStorage.setItem('bg_color', this.value); } catch(e) {}
+            });
+            var bgColorReset = $('settings-bg-color-reset');
+            if (bgColorReset) {
+                bgColorReset.addEventListener('click', function() {
+                    bgColorInput.value = BG_DEFAULT_COLOR;
+                    applyBgColor(BG_DEFAULT_COLOR);
+                    try { localStorage.removeItem('bg_color'); } catch(e) {}
+                });
+            }
+        }
+
+        // 页面隐藏时暂停背景视频, 降低解码与电量消耗
+        document.addEventListener('visibilitychange', function() {
+            if (!bgVideo || !currentBgVideo) return;
+            if (document.hidden) {
+                bgVideo.pause();
+            } else {
+                var p = bgVideo.play();
+                if (p && p.catch) p.catch(function() {});
+            }
+        });
+
+        // 启动时恢复已保存的背景图片 / 视频
+        Promise.all([_bgGet('image'), _bgGet('video')]).then(function(res) {
+            var img = res[0];
+            var vid = res[1];
+            if (img) {
+                applyPageBgImage(img);
+                var imgName = '';
+                try { imgName = localStorage.getItem('bg_filename') || ''; } catch(e) {}
+                updateBgFilename(imgName);
+            }
+            if (vid) {
+                applyPageBgVideo(vid);
+                var vName = '', vSize = 0;
+                try {
+                    vName = localStorage.getItem('bg_video_name') || '';
+                    vSize = parseInt(localStorage.getItem('bg_video_size'), 10) || 0;
+                } catch(e) {}
+                updateBgVideoMeta(vName, vSize);
+            }
+        });
 
         // UI 配色主题: 渲染预设色卡并绑定选择
         initUiTheme();
@@ -1269,7 +1454,7 @@
             try { oldBg = localStorage.getItem('bg_image_data'); } catch(e) {}
             if (oldBg) {
                 // 旧版本将图片存 localStorage (仅小图可存), 迁移到 IndexedDB 后删除
-                _bgPutImage(oldBg).then(function() {
+                _bgPut('image', oldBg).then(function() {
                     try {
                         localStorage.removeItem('bg_image_data');
                         localStorage.setItem('bg_migrated_v2', '1');
@@ -1287,7 +1472,7 @@
                 });
                 return;
             }
-            _bgGetImage().then(function(dataUrl) {
+            _bgGet('image').then(function(dataUrl) {
                 if (dataUrl) {
                     applyPageBgImage(dataUrl);
                     var fname3 = null;

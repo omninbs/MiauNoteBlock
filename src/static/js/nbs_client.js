@@ -36,146 +36,147 @@ window.NBS_EXPORT_VERSION = 5;
 //   持续弦乐→Harp(0, 重复触发 + 包络淡出), 合唱/管乐→Flute(6), 铜管→CopperHorn(16),
 //   合成Pad→Harp/Bit/Flute/Bell(延音), 迪吉/风笛→Didgeridoo(12), 木鱼/音效→Click(4) 等。
 var GM_TIMBRE_MAP = [
-    // Piano (0-7): 钢琴族映射到电钢琴 Pling(15) — 音频特征匹配 (tools/analyze_nbs.py)
-    // 显示 Acoustic Grand Piano 的 rank1 主音色为 Pling; 羽管键琴/击弦键盘同为明亮拨弦
-    ["Acoustic Grand Piano", 15, 0, 7, 1, 0],
-    ["Bright Acoustic Piano", 15, 0, 7, 1, 0],
-    ["Electric Grand Piano", 15, 0, 7, 1, 0],
-    ["Honky-tonk Piano", 15, 0, 7, 1, 0],
-    ["Electric Piano 1", 15, 0, 7, 1, 0],
-    ["Electric Piano 2", 15, 0, 7, 1, 0],
-    // 羽管键琴/击弦古钢琴: 数据匹配显示 Harp 排名靠后 (rank 9~15), 明亮拨弦更贴近 Pling
-    ["Harpsichord", 15, 1, 7, 1, 0],
-    ["Clavinet", 15, 0, 7, 1, 0],
+    // Piano (0-7): 钢琴族 -> Harp(0) — NBS 的 harp 即 Minecraft 钢琴采样
+    //   15 Pling 为明亮电钢, 5 Guitar 为拨弦, 作为组合补充槽
+    //   (由 tools/analyze_nbs.py 的「语义先验 + 频谱细化」生成)
+    ["Acoustic Grand Piano", 0, 0, 15, 5, 0],
+    ["Bright Acoustic Piano", 0, 0, 15, 5, 0],
+    ["Electric Grand Piano", 0, 0, 15, 5, 0],
+    ["Honky-tonk Piano", 0, 0, 15, 5, 0],
+    ["Electric Piano 1", 0, 0, 15, 5, 0],
+    ["Electric Piano 2", 0, 0, 15, 5, 0],
+    // 羽管键琴/击弦古钢琴: 明亮拨弦, 主音色 Harp + Pling 高频补充
+    ["Harpsichord", 0, 1, 15, 5, 0],
+    ["Clavinet", 0, 0, 15, 5, 0],
     // Chromatic Percussion (8-15)
-    ["Celesta", 7, -2, -1, 0, 0],
-    ["Glockenspiel", 7, -2, -1, 0, 0],
-    ["Music Box", 8, -2, -1, 0, 0],
-    ["Vibraphone", 10, 0, 7, 1, 0],
-    ["Marimba", 9, 0, -1, 0, 0],
-    ["Xylophone", 9, -2, -1, 0, 0],
-    ["Tubular Bells", 8, -2, -1, 0, 0],
-    ["Dulcimer", 0, 1, 7, 1, 0],
+    ["Celesta", 8, -2, 7, 9, 0],
+    ["Glockenspiel", 7, -2, 8, -1, 0],
+    ["Music Box", 8, -2, 7, -1, 0],
+    ["Vibraphone", 10, 0, 7, -1, 0],
+    ["Marimba", 9, 0, 10, -1, 0],
+    ["Xylophone", 9, -2, 10, -1, 0],
+    ["Tubular Bells", 7, -2, 8, -1, 0],
+    ["Dulcimer", 0, 1, 14, 5, 0],
     // Organ (16-23)
-    ["Drawbar Organ", 13, -1, 7, 1, 1],
-    ["Percussive Organ", 13, 0, 7, 1, 1],
-    ["Rock Organ", 13, -1, 7, 1, 1],
-    ["Church Organ", 13, -1, 7, 1, 1],
-    ["Reed Organ", 13, -1, 7, 1, 1],
-    ["Accordion", 13, -1, 7, 1, 1],
-    ["Harmonica", 6, -1, 7, 1, 1],
-    ["Bandoneon", 13, -1, 7, 1, 1],
+    ["Drawbar Organ", 13, -1, 6, 0, 1],
+    ["Percussive Organ", 13, 0, 6, 0, 1],
+    ["Rock Organ", 13, -1, 6, 0, 1],
+    ["Church Organ", 13, -1, 6, 0, 1],
+    ["Reed Organ", 13, -1, 6, 0, 1],
+    ["Accordion", 13, -1, 6, 0, 1],
+    ["Harmonica", 6, -1, 16, 13, 1],
+    ["Bandoneon", 13, -1, 6, 16, 1],
     // Guitar (24-31)
-    ["Acoustic Guitar (nylon)", 5, 1, 0, 1, 0],
-    ["Acoustic Guitar (steel)", 5, 1, 0, 1, 0],
-    ["Electric Guitar (jazz)", 5, 0, 0, 1, 0],
-    ["Electric Guitar (clean)", 5, 1, 0, 1, 0],
-    ["Electric Guitar (muted)", 5, 2, 0, 1, 0],
-    ["Overdriven Guitar", 5, 2, 0, 1, 0],
-    ["Distortion Guitar", 5, 2, 0, 1, 0],
+    ["Acoustic Guitar (nylon)", 5, 1, 14, 0, 0],
+    ["Acoustic Guitar (steel)", 5, 1, 14, 0, 0],
+    ["Electric Guitar (jazz)", 5, 0, 14, 0, 0],
+    ["Electric Guitar (clean)", 5, 1, 14, 0, 0],
+    ["Electric Guitar (muted)", 5, 2, 14, 0, 0],
+    ["Overdriven Guitar", 5, 2, 14, 0, 0],
+    ["Distortion Guitar", 5, 2, 14, 0, 0],
     // 吉他泛音: 数据匹配 rank1 为 Bell (泛音铃音感); Bell 偏移 +24, oct 相应降 2
-    ["Guitar Harmonics", 7, 1, -1, 0, 0],
+    ["Guitar Harmonics", 5, 1, 14, 0, 0],
     // Bass (32-39)
-    ["Acoustic Bass", 1, 2, 0, -1, 0],
-    ["Electric Bass (finger)", 1, 2, 0, -1, 0],
-    ["Electric Bass (pick)", 1, 2, 0, -1, 0],
-    ["Fretless Bass", 1, 2, 0, -1, 0],
-    ["Slap Bass 1", 1, 1, 0, -1, 0],
-    ["Slap Bass 2", 1, 1, 0, -1, 0],
+    ["Acoustic Bass", 1, 2, 12, 5, 0],
+    ["Electric Bass (finger)", 1, 2, 12, 5, 0],
+    ["Electric Bass (pick)", 1, 2, 12, 5, 0],
+    ["Fretless Bass", 1, 2, 12, 5, 0],
+    ["Slap Bass 1", 1, 1, 12, 5, 0],
+    ["Slap Bass 2", 1, 1, 12, 5, 0],
     ["Synth Bass 1", 1, 2, 0, -1, 0],
-    ["Synth Bass 2", 1, 0, 0, -1, 0],
+    ["Synth Bass 2", 1, 0, 12, 5, 0],
     // Strings (40-47)
-    ["Violin", 0, -1, 6, 1, 1],
-    ["Viola", 0, -1, 6, 1, 1],
-    ["Cello", 0, -1, 6, 1, 1],
-    ["Contrabass", 1, -1, 0, -1, 1],
-    ["Tremolo Strings", 0, -1, 6, 1, 1],
-    ["Pizzicato Strings", 0, 2, 7, 1, 0],
-    ["Orchestral Harp", 0, 0, 7, 1, 0],
-    ["Timpani", 1, 0, 0, -1, 0],
+    ["Violin", 0, -1, 6, 16, 1],
+    ["Viola", 0, -1, 6, 16, 1],
+    ["Cello", 0, -1, 6, 16, 1],
+    ["Contrabass", 0, -1, 6, 16, 1],
+    ["Tremolo Strings", 0, -1, 6, 16, 1],
+    ["Pizzicato Strings", 0, 2, 6, 16, 0],
+    ["Orchestral Harp", 0, 0, 6, 16, 0],
+    ["Timpani", 0, 0, 6, 16, 0],
     // Ensemble (48-55)
-    ["String Ensemble 1", 0, -1, 6, 1, 1],
-    ["String Ensemble 2", 0, -1, 6, 1, 1],
-    ["Synth Strings 1", 0, -1, 6, 1, 1],
-    ["Synth Strings 2", 0, -1, 6, 1, 1],
-    ["Choir Aahs", 6, -1, 7, 1, 1],
-    ["Voice Oohs", 6, -1, 7, 1, 1],
-    ["Synth Voice", 6, -1, 7, 1, 1],
+    ["String Ensemble 1", 0, -1, 6, 13, 1],
+    ["String Ensemble 2", 0, -1, 6, 13, 1],
+    ["Synth Strings 1", 0, -1, 6, 13, 1],
+    ["Synth Strings 2", 0, -1, 6, 13, 1],
+    ["Choir Aahs", 6, -1, 13, 0, 1],
+    ["Voice Oohs", 6, -1, 13, 0, 1],
+    ["Synth Voice", 6, -1, 13, 0, 1],
     // 乐队强奏: 数据匹配 top3 均为铜号角族 (铜管刺音), 由低音鼓改为 Copper Horn
-    ["Orchestra Hit", 16, 0, 7, 1, 0],
+    ["Orchestra Hit", 16, 0, 17, 18, 0],
     // Brass (56-63)
-    ["Trumpet", 16, -1, 7, 1, 1],
-    ["Trombone", 16, -1, 7, 1, 1],
-    ["Tuba", 16, -1, 7, 1, 1],
-    ["Muted Trumpet", 16, 2, 7, 1, 1],
-    ["French Horn", 16, -1, 7, 1, 1],
-    ["Brass Section", 16, 2, 7, 1, 1],
-    ["Synth Brass 1", 16, 2, 7, 1, 1],
-    ["Synth Brass 2", 16, -1, 7, 1, 1],
+    ["Trumpet", 16, -1, 17, 18, 1],
+    ["Trombone", 16, -1, 17, 18, 1],
+    ["Tuba", 16, -1, 17, 18, 1],
+    ["Muted Trumpet", 16, 2, 17, 18, 1],
+    ["French Horn", 16, -1, 17, 18, 1],
+    ["Brass Section", 16, 2, 17, 18, 1],
+    ["Synth Brass 1", 16, 2, 17, 18, 1],
+    ["Synth Brass 2", 16, -1, 17, 18, 1],
     // Reed (64-71)
-    ["Soprano Sax", 6, -1, 7, 1, 1],
-    ["Alto Sax", 6, -1, 7, 1, 1],
-    ["Tenor Sax", 6, -1, 7, 1, 1],
-    ["Baritone Sax", 6, -1, 7, 1, 1],
-    ["Oboe", 6, -1, 7, 1, 1],
-    ["English Horn", 6, -1, 7, 1, 1],
-    ["Bassoon", 6, -1, 7, 1, 1],
-    ["Clarinet", 6, -1, 7, 1, 1],
+    ["Soprano Sax", 6, -1, 16, 13, 1],
+    ["Alto Sax", 6, -1, 16, 13, 1],
+    ["Tenor Sax", 6, -1, 16, 13, 1],
+    ["Baritone Sax", 6, -1, 16, 13, 1],
+    ["Oboe", 6, -1, 16, 13, 1],
+    ["English Horn", 6, -1, 16, 13, 1],
+    ["Bassoon", 6, -1, 16, 13, 1],
+    ["Clarinet", 6, -1, 16, 13, 1],
     // Pipe (72-79)
-    ["Piccolo", 6, -1, 7, 0, 1],
-    ["Flute", 6, -1, 7, 1, 1],
-    ["Recorder", 6, -1, 7, 1, 1],
-    ["Pan Flute", 6, -1, 7, 1, 1],
-    ["Blown Bottle", 6, -1, 7, 1, 1],
-    ["Shakuhachi", 6, -1, 7, 1, 1],
-    ["Whistle", 6, -1, 7, 1, 1],
-    ["Ocarina", 6, -1, 7, 1, 1],
+    ["Piccolo", 6, -1, 13, 7, 1],
+    ["Flute", 6, -1, 13, 7, 1],
+    ["Recorder", 6, -1, 13, 7, 1],
+    ["Pan Flute", 6, -1, 13, 7, 1],
+    ["Blown Bottle", 6, -1, 7, 13, 1],
+    ["Shakuhachi", 6, -1, 13, 7, 1],
+    ["Whistle", 6, -1, 13, 7, 1],
+    ["Ocarina", 6, -1, 7, 13, 1],
     // Synth Lead (80-87)
-    ["Lead 1 (square)", 13, 0, 7, 1, 1],
-    ["Lead 2 (sawtooth)", 13, -1, 7, 1, 1],
-    ["Lead 3 (calliope)", 7, -1, -1, 0, 1],
-    ["Lead 4 (chiff)", 13, -1, 7, 1, 1],
-    ["Lead 5 (charang)", 13, 1, 7, 1, 1],
-    ["Lead 6 (voice)", 6, -1, 7, 1, 1],
+    ["Lead 1 (square)", 13, 0, 15, 14, 1],
+    ["Lead 2 (sawtooth)", 13, -1, 15, 14, 1],
+    ["Lead 3 (calliope)", 13, -1, 15, 14, 1],
+    ["Lead 4 (chiff)", 13, -1, 15, 14, 1],
+    ["Lead 5 (charang)", 13, 1, 15, 14, 1],
+    ["Lead 6 (voice)", 13, -1, 15, 14, 1],
     ["Lead 7 (fifths)", 13, -1, 7, 1, 1],
-    ["Lead 8 (bass + lead)", 1, 2, 0, -1, 1],
+    ["Lead 8 (bass + lead)", 13, 2, 15, 14, 1],
     // Synth Pad (88-95)
-    ["Pad 1 (new age)", 0, -2, 6, 1, 1],
-    ["Pad 2 (warm)", 0, -1, 6, 1, 1],
-    ["Pad 3 (polysynth)", 13, -1, 7, 1, 1],
-    ["Pad 4 (choir)", 6, -1, 7, 1, 1],
-    ["Pad 5 (bowed)", 0, -1, 6, 1, 1],
-    ["Pad 6 (metallic)", 7, -1, -1, 0, 1],
-    ["Pad 7 (halo)", 0, -1, 6, 1, 1],
-    ["Pad 8 (sweep)", 0, -2, 6, 1, 1],
+    ["Pad 1 (new age)", 0, -2, 6, 13, 1],
+    ["Pad 2 (warm)", 0, -1, 6, 13, 1],
+    ["Pad 3 (polysynth)", 13, -1, 0, 6, 1],
+    ["Pad 4 (choir)", 0, -1, 6, 13, 1],
+    ["Pad 5 (bowed)", 0, -1, 6, 13, 1],
+    ["Pad 6 (metallic)", 0, -1, 6, 13, 1],
+    ["Pad 7 (halo)", 0, -1, 6, 13, 1],
+    ["Pad 8 (sweep)", 0, -2, 6, 13, 1],
     // Synth Effects (96-103)
-    ["FX 1 (rain)", 0, -2, 7, 1, 1],
-    ["FX 2 (soundtrack)", 0, -1, 6, 1, 1],
-    ["FX 3 (crystal)", 7, -2, -1, 0, 1],
-    ["FX 4 (atmosphere)", 0, 1, 6, 1, 1],
-    ["FX 5 (brightness)", 7, 0, -1, 0, 1],
-    ["FX 6 (goblins)", 13, -1, 7, 1, 1],
-    ["FX 7 (echoes)", 0, -1, 7, 1, 1],
-    ["FX 8 (sci-fi)", 13, 1, 7, 1, 1],
+    ["FX 1 (rain)", 0, -2, 7, 13, 1],
+    ["FX 2 (soundtrack)", 0, -1, 6, 13, 1],
+    ["FX 3 (crystal)", 8, -2, 7, 13, 1],
+    ["FX 4 (atmosphere)", 0, 1, 7, 13, 1],
+    ["FX 5 (brightness)", 7, 0, 8, 13, 1],
+    ["FX 6 (goblins)", 13, -1, 6, 16, 1],
+    ["FX 7 (echoes)", 0, -1, 7, 13, 1],
+    ["FX 8 (sci-fi)", 13, 1, 7, 0, 1],
     // Ethnic (104-111)
-    ["Sitar", 0, 0, 7, 1, 0],
-    ["Banjo", 14, 0, 7, 1, 0],
-    ["Shamisen", 14, 0, 7, 1, 0],
-    ["Koto", 0, 1, 7, 1, 0],
+    ["Sitar", 14, 0, 5, -1, 0],
+    ["Banjo", 14, 0, 5, -1, 0],
+    ["Shamisen", 14, 0, 5, -1, 0],
+    ["Koto", 0, 1, 14, -1, 0],
     // 卡林巴: 数据匹配 rank1 为 Pling (明亮拨击), Chime 偏移 +24 改 Pling 偏移 0, oct 相应降 2
-    ["Kalimba", 15, -2, -1, 0, 0],
-    ["Bag pipe", 12, -1, 0, -1, 1],
-    ["Fiddle", 0, -1, 6, 1, 1],
-    ["Shanai", 6, -1, 7, 1, 1],
+    ["Kalimba", 15, -2, 8, 7, 0],
+    ["Bag pipe", 12, -1, 6, 16, 1],
+    ["Fiddle", 0, -1, 6, -1, 1],
+    ["Shanai", 6, -1, 16, -1, 1],
     // Percussive (112-119)
-    ["Tinkle Bell", 7, -2, -1, 0, 0],
-    ["Agogo", 11, -1, 7, 0, 0],
-    ["Steel Drums", 10, 0, 7, 1, 0],
+    ["Tinkle Bell", 7, -2, 8, -1, 0],
+    ["Agogo", 11, -1, 7, -1, 0],
+    ["Steel Drums", 10, 0, 15, -1, 0],
     ["Woodblock", 4, -2, -1, -1, 0],
     ["Taiko Drum", 2, 0, -1, -1, 0],
-    ["Melodic Tom", 3, 0, -1, -1, 0],
-    ["Synth Drum", 3, 0, -1, -1, 0],
-    ["Reverse Cymbal", 8, -2, -1, 0, 0],
+    ["Melodic Tom", 9, 0, 2, -1, 0],
+    ["Synth Drum", 3, 0, 2, -1, 0],
+    ["Reverse Cymbal", 3, -2, 8, -1, 0],
     // Sound Effects (120-127)
     ["Guitar Fret Noise", 4, 1, -1, -1, 0],
     ["Breath Noise", 6, -1, 7, 0, 0],
@@ -184,8 +185,7 @@ var GM_TIMBRE_MAP = [
     ["Telephone Ring", 13, 2, -1, -1, 0],
     ["Helicopter", 2, 0, -1, -1, 0],
     ["Applause", 3, 0, -1, -1, 0],
-    ["Gunshot", 3, 0, -1, -1, 0]
-];
+    ["Gunshot", 3, 0, -1, -1, 0]];
 
 // 派生: 保留 [name, main, oct] 形状以兼容既有调用点 (_parseMidiInfo / 转换逻辑)
 var GM_PROGRAM_TABLE = GM_TIMBRE_MAP.map(function (e) { return [e[0], e[1], e[2]]; });
@@ -208,15 +208,17 @@ var SF2_DEFAULT_PROFILE = {
 };
 // 由 gm_sf2_profile.json 预计算 (同步兜底, fetch 完成后会用最新数据就地覆盖)
 var GM_SF2_OBVIOUS_SUSTAIN_IDS = [
-    4, 7, 8, 11, 16, 17, 18, 19, 20, 21, 22, 23, 30, 31, 33, 38, 39, 40, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 54, 56,
-    57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86,
-    87, 88, 89, 91, 92, 93, 95, 97, 98, 100, 101, 102, 106, 109, 110, 111, 122, 125, 126
+    4, 7, 8, 11, 16, 17, 18, 19, 20, 21, 22, 23, 30, 31, 33, 38, 39, 40, 41, 42,
+    43, 44, 48, 49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66,
+    67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87,
+    88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 100, 101, 102, 106, 109, 110, 111, 125, 126
 ];
 var GM_SF2_POSSIBLE_SUSTAIN_IDS = [
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 29, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40,
-    41, 42, 43, 44, 46, 48, 49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72,
-    73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 100, 101,
-    102, 103, 106, 109, 110, 111, 122, 124, 125, 126
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26,
+    27, 29, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 46, 48, 49, 50,
+    51, 52, 53, 54, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
+    72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87, 88, 89, 90, 91, 92,
+    93, 94, 95, 96, 97, 98, 100, 101, 102, 103, 106, 109, 110, 111, 122, 124, 125, 126
 ];
 function _makeProgramSet(ids) {
     var map = [];
@@ -2444,7 +2446,41 @@ function _convertMidiToNBS(arrayBuffer, settings) {
 
     // ---- 转换音符 ----
     var songNotes = [];
-    var layerCounters = {}; // "ch,nbsTick" -> used count
+
+    // ---- 轨道(layer)区间调度分配器 ----
+    // NBS 中同一 layer 同一 tick 只能放一个音符。旧实现按 tick 独立分配 layer,
+    // 导致长音符(延音)在后续 tick 因同 tick 冲突被分配到其它 layer,
+    // 视觉上轨道结构错乱(而播放听感正常)。
+    // 这里改为按「区间着色」为每个声部槽位分配固定 layer:
+    // 一个原始音符及其全部延音音符都落在同一个 layer, 只有当同 layer 上
+    // 已有其它音符占用该时间段时, 才换用下一个空闲 layer。
+    var _laneSpans = {};   // laneId -> { s: 起始tick, e: 结束tick(exclusive) }
+    var _laneSeq = 0;
+    var _groupLanes = {};  // groupKey -> [该 group 每个 layer 已占用到的 tick]
+    function _allocLaneRel(groupLanes, spanStart, spanEnd) {
+        // 选出结束 tick <= 起始 tick 的空闲 layer 中结束最早的一个; 没有则新增一层
+        var best = -1;
+        var bestEnd = Infinity;
+        for (var li = 0; li < groupLanes.length; li++) {
+            if (groupLanes[li] <= spanStart && groupLanes[li] < bestEnd) {
+                best = li;
+                bestEnd = groupLanes[li];
+            }
+        }
+        if (best >= 0) {
+            groupLanes[best] = spanEnd;
+            return best;
+        }
+        groupLanes.push(spanEnd);
+        return groupLanes.length - 1;
+    }
+    function _newLane(groupKey, spanStart, spanEnd) {
+        if (!_groupLanes[groupKey]) _groupLanes[groupKey] = [];
+        var rel = _allocLaneRel(_groupLanes[groupKey], spanStart, spanEnd);
+        var laneId = ++_laneSeq;
+        _laneSpans[laneId] = { s: spanStart, e: spanEnd };
+        return { rel: rel, id: laneId };
+    }
 
     // ---- 声部分析: 为每个 MIDI 音符标记所属声部 (0=低/1=高) ----
     // 仅当同一通道内确实混装多个声部时标记; 单声部乐器保持原样, 不会被拆分
@@ -2637,16 +2673,23 @@ function _convertMidiToNBS(arrayBuffer, settings) {
             instrument = inst;
         }
 
-        // 计算 layer (打击乐: 每族使用自己的连续层段, 计数器也按族隔离)
+        // 计算 layer (打击乐: 每族使用自己的连续层段, 调度器也按族隔离)
         var drumFam = (ch === 9) ? _drumFamilyIndex(midiNote) : -1;
         var layerGroupKey2 = (ch === 9) ? ('9f' + drumFam) : String(ch);
         var baseLayer = (ch === 9)
             ? ((drumFamilyOffset[drumFam] !== undefined) ? drumFamilyOffset[drumFam] : (channelLayerOffset[9] || 0))
             : (channelLayerOffset[ch] || 0);
-        var lKey = layerGroupKey2 + ',' + nbsTick;
-        var used = layerCounters[lKey] || 0;
-        var layer = baseLayer + used;
-        layerCounters[lKey] = used + 1;
+
+        // 预先计算该音符的持续时间区间, 供轨道调度与延音生成共用
+        var durationTicks = e.duration_ticks || 1;
+        var noteLength = Math.max(1, Math.floor(durationTicks / deltaPerTick));
+        var shouldSustain = (keepNoteLength === 'all')
+            || (keepNoteLength === 'sustain' && !!sustainTracksSet[trackIdx]);
+        var sustainSpanLen = shouldSustain ? Math.max(2, noteLength) : 1;
+
+        // 主音色槽位: 分配固定 layer, 延音期间保持不变
+        var mainLane = _newLane(layerGroupKey2, nbsTick, nbsTick + sustainSpanLen);
+        var layer = baseLayer + mainLane.rel;
 
         // velocity: MIDI 原音量 (0-100) -> 再乘槽位 1 (主音色) 的拟合音量
         var baseVelocity;
@@ -2660,24 +2703,13 @@ function _convertMidiToNBS(arrayBuffer, settings) {
             : _fitSlotVolume(channelVolumes, ch, 0);
         var velocity = _applyFitVolume(baseVelocity, mainSlotVol);
 
-        // note length
-        var durationTicks = e.duration_ticks || 1;
-        var noteLength = Math.max(1, Math.floor(durationTicks / deltaPerTick));
         // 注意: pitch 单位为音分(音高微调), 不能把音符长度写入 pitch, 否则播放时会整体升调
 
-        // 判断是否保持音符长度
-        var shouldSustain = false;
-        if (keepNoteLength === 'all') {
-            shouldSustain = true;
-        } else if (keepNoteLength === 'sustain') {
-            shouldSustain = !!sustainTracksSet[trackIdx];
-        }
-
-        // 延音包络: 仅在开关开启且该轨道被选入 sustain_tracks 时准备
-        // (keep_note_length='all' 时保持旧的等音量行为, 不套用包络; 打击乐无 GM 音色, 使用默认包络)
+        // 延音包络: 只要该音符需要保留长度且开关开启就套用 SF2 包络
+        // (keep_note_length='all' 与 'sustain' 两种模式统一, 打击乐无 GM 音色, 使用默认包络)
         var sustainProfile = null;
         var sustainMsPerTick = 0;
-        if (shouldSustain && sustainVolumeFade && keepNoteLength === 'sustain' && sustainTracksSet[trackIdx]) {
+        if (shouldSustain && sustainVolumeFade) {
             var sustainProgram = (ch === 9) ? -1 : (channelFirstProgram ? (channelFirstProgram[ch] || 0) : 0);
             sustainProfile = getSf2Profile(sustainProgram);
             sustainMsPerTick = 1000 / Math.max(1, songTempo);
@@ -2693,7 +2725,8 @@ function _convertMidiToNBS(arrayBuffer, settings) {
             pan: 50,
             pitch: 0,
             _ch: ch,
-            _voice: e._voice
+            _voice: e._voice,
+            _lane: mainLane.id
         });
 
         // ---- 音色拟合: slot2/slot3 ----
@@ -2772,9 +2805,9 @@ function _convertMidiToNBS(arrayBuffer, settings) {
                     if (slotNbsKey < 0) slotNbsKey = 0;
                     if (slotNbsKey > 87) slotNbsKey = 87;
 
-                    var used2 = layerCounters[lKey] || 0;
-                    var fitLayer = baseLayer + used2;
-                    layerCounters[lKey] = used2 + 1;
+                    // 拟合槽同样占用一个固定轨道, 延音期间保持不变
+                    var slotLane = _newLane(layerGroupKey2, nbsTick, nbsTick + sustainSpanLen);
+                    var fitLayer = baseLayer + slotLane.rel;
                     songNotes.push({
                         id: 'note_' + nbsTick + '_' + fitLayer,
                         tick: nbsTick,
@@ -2785,7 +2818,8 @@ function _convertMidiToNBS(arrayBuffer, settings) {
                         pan: 50,
                         pitch: 0,
                         _ch: ch,
-                        _voice: e._voice
+                        _voice: e._voice,
+                        _lane: slotLane.id
                     });
                     // 保持音符长度也应用于 slot2/slot3 (按同一包络衰减音量)
                     if (shouldSustain) {
@@ -2803,21 +2837,19 @@ function _convertMidiToNBS(arrayBuffer, settings) {
                                 // 音量过低时停止生成后续静音音符
                                 if (slotSustainVelocity <= 0) break;
                             }
-                            var sKey2 = ch + ',' + targetTick2;
-                            var usedS2 = layerCounters[sKey2] || 0;
-                            var sLayer2 = baseLayer + usedS2;
-                            layerCounters[sKey2] = usedS2 + 1;
+                            // 沿用该槽固定轨道 (fitLayer), 不因同 tick 冲突改道
                             songNotes.push({
-                                id: 'note_' + targetTick2 + '_' + sLayer2,
+                                id: 'note_' + targetTick2 + '_' + fitLayer,
                                 tick: targetTick2,
-                                layer: sLayer2,
+                                layer: fitLayer,
                                 instrument: slotInst,
                                 key: slotNbsKey,
                                 velocity: slotSustainVelocity,
                                 pan: 50,
                                 pitch: 0,
                                 _ch: ch,
-                                _voice: e._voice
+                                _voice: e._voice,
+                                _lane: slotLane.id
                             });
                         }
                     }
@@ -2832,9 +2864,8 @@ function _convertMidiToNBS(arrayBuffer, settings) {
                 var pSlotInst = pFittingSlots[pSlotIdx];
                 if (pSlotInst >= 0) {
                     var pSlotVelocity = _applyFitVolume(baseVelocity, _fitSlotVolume(drumVolumes, midiNote, pSlotIdx));
-                    var pUsed2 = layerCounters[lKey] || 0;
-                    var pFitLayer = baseLayer + pUsed2;
-                    layerCounters[lKey] = pUsed2 + 1;
+                    var pSlotLane = _newLane(layerGroupKey2, nbsTick, nbsTick + sustainSpanLen);
+                    var pFitLayer = baseLayer + pSlotLane.rel;
                     songNotes.push({
                         id: 'note_' + nbsTick + '_' + pFitLayer,
                         tick: nbsTick,
@@ -2844,7 +2875,8 @@ function _convertMidiToNBS(arrayBuffer, settings) {
                         velocity: pSlotVelocity,
                         pan: 50,
                         pitch: 0,
-                        _ch: ch
+                        _ch: ch,
+                        _lane: pSlotLane.id
                     });
                 }
             }
@@ -2867,21 +2899,19 @@ function _convertMidiToNBS(arrayBuffer, settings) {
                     // 音量过低时停止生成后续静音音符
                     if (sustainVelocity <= 0) break;
                 }
-                var sustainKey = layerGroupKey2 + ',' + targetTick;
-                var sustainUsed = layerCounters[sustainKey] || 0;
-                var sustainLayer = baseLayer + sustainUsed;
-                layerCounters[sustainKey] = sustainUsed + 1;
+                // 延续音符固定使用主音色槽位的轨道 (layer), 不做同 tick 改道
                 songNotes.push({
-                    id: 'note_' + targetTick + '_' + sustainLayer,
+                    id: 'note_' + targetTick + '_' + layer,
                     tick: targetTick,
-                    layer: sustainLayer,
+                    layer: layer,
                     instrument: instrument,
                     key: nbsKey,
                     velocity: sustainVelocity,
                     pan: 50,
                     pitch: 0, // 延续音符
                     _ch: ch,
-                    _voice: e._voice
+                    _voice: e._voice,
+                    _lane: mainLane.id
                 });
             }
         }
@@ -2977,26 +3007,44 @@ function _convertMidiToNBS(arrayBuffer, settings) {
                 vCursor += plainNeed;
                 continue;
             }
-            // 声部组: 组内按 tick 压紧, 保证同 tick 的音符不落在同一层
-            g.notes.sort(function (a, b) {
-                if (a.tick !== b.tick) return a.tick - b.tick;
-                return a.layer - b.layer;
-            });
-            var tickUsed = {};
-            var need = 0;
-            var rels = [];
+            // 声部组: 组内按「原始音符(lane)」的持续区间重新分配轨道,
+            // 保证同一音符及其全部延音始终落在同一层, 不再按 tick 压紧打散延音。
+            var laneBuckets = {};
+            var laneOrder = [];
             for (var gi = 0; gi < g.notes.length; gi++) {
                 var gn = g.notes[gi];
-                var usedCnt = tickUsed[gn.tick] || 0;
-                tickUsed[gn.tick] = usedCnt + 1;
-                rels.push(usedCnt);
-                if (usedCnt + 1 > need) need = usedCnt + 1;
+                var lid = gn._lane;
+                if (lid === undefined) {
+                    // 兜底: 无 lane 标记时将该音符视为独占一层的单 tick 区间
+                    lid = '__n' + gi;
+                    _laneSpans[lid] = { s: gn.tick, e: gn.tick + 1 };
+                }
+                if (!laneBuckets[lid]) {
+                    laneBuckets[lid] = {
+                        start: _laneSpans[lid].s,
+                        end: _laneSpans[lid].e,
+                        notes: []
+                    };
+                    laneOrder.push(lid);
+                }
+                laneBuckets[lid].notes.push(gn);
             }
-            g.need = need;
-            for (var gr = 0; gr < g.notes.length; gr++) {
-                g.notes[gr].layer = g.base + rels[gr];
+            laneOrder.sort(function (a, b) { return laneBuckets[a].start - laneBuckets[b].start; });
+            var groupLanes = [];
+            var laneRelOf = {};
+            for (var lo = 0; lo < laneOrder.length; lo++) {
+                var lb = laneBuckets[laneOrder[lo]];
+                laneRelOf[laneOrder[lo]] = _allocLaneRel(groupLanes, lb.start, lb.end);
             }
-            vCursor += need;
+            g.need = groupLanes.length;
+            for (var gr = 0; gr < laneOrder.length; gr++) {
+                var lnotes = laneBuckets[laneOrder[gr]].notes;
+                var lrel = laneRelOf[laneOrder[gr]];
+                for (var gn2 = 0; gn2 < lnotes.length; gn2++) {
+                    lnotes[gn2].layer = g.base + lrel;
+                }
+            }
+            vCursor += g.need;
         }
 
         // ---- 按组生成 layers / 映射 / 名称 ----
@@ -3090,6 +3138,7 @@ function _convertMidiToNBS(arrayBuffer, settings) {
     for (var _clr = 0; _clr < songNotes.length; _clr++) {
         if (songNotes[_clr]._ch !== undefined) delete songNotes[_clr]._ch;
         if (songNotes[_clr]._voice !== undefined) delete songNotes[_clr]._voice;
+        if (songNotes[_clr]._lane !== undefined) delete songNotes[_clr]._lane;
     }
 
     // ---- 音色拟合: 重命名对应图层 ----

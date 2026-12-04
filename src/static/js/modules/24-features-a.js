@@ -688,14 +688,19 @@
             + '<h4>延音填充</h4>'
             + '<button class="settings-close-btn" id="sustain-fill-close-x" title="关闭">&times;</button>'
             + '</div>'
-            + '<div class="settings-body">'
+            + '<div class="settings-body dlg-body">'
             + '<div class="dlg-hint" title="按行处理选中的多个音符，在每行中从选择区间开始点往后填充；填充的音符使用上一个原音符的音调与音色，最后一个音符延长 4 个 tick。'
             + '&#10;例子 (1XXX2X3XXXXX1XX6)：&#10;间隔 0 → 1111223333331116XXXX&#10;间隔 1 → 111X2X33333X11X666&#10;间隔 2 → 11XX2X3333XX1XX66">'
             + '<i class="fa-solid fa-circle-info"></i><span>按行补齐选中区间，用上一个音符的音调与音色填充空位</span></div>'
-            + '<div class="settings-row" style="flex-direction:column;align-items:stretch;margin-top:14px;">'
-            + '<label class="settings-label">间隔 (空位数量)：</label>'
-            + '<input type="number" id="sustain-fill-interval" min="0" max="16" value="0" class="timbre-select" style="padding:8px 12px;margin-top:6px;">'
-            + '<span style="font-size:11px;color:var(--text-tertiary, #888);margin-top:4px;">0 = 紧贴无空位；推荐 1-3</span>'
+            + '<div class="dlg-field">'
+            + '<span class="dlg-label">音符间隔</span>'
+            + '<div class="dlg-slider-row">'
+            + '<input type="range" id="sustain-fill-interval" class="dlg-slider" min="0" max="16" step="1" value="0">'
+            + '<span class="dlg-slider-value" id="sustain-fill-interval-value">0 空位</span>'
+            + '</div>'
+            + '<div class="dlg-meter" id="sustain-fill-meter"></div>'
+            + '<div class="dlg-preset-row" id="sustain-fill-presets"></div>'
+            + '<span class="dlg-footnote">0 = 音符紧贴无空位；数值越大，填充越稀疏</span>'
             + '</div>'
             + '</div>'
             + '<div class="popup-actions">'
@@ -711,6 +716,53 @@
         // 从音符右键「功能」子菜单触发: 改为鼠标处悬浮小窗 (无遮罩, 只能取消/确定)
         if (anchor && N.floatPopupContent) N.floatPopupContent(wrapper, anchor);
 
+        var intervalInput = wrapper.querySelector('#sustain-fill-interval');
+        var intervalValue = wrapper.querySelector('#sustain-fill-interval-value');
+        var meter = wrapper.querySelector('#sustain-fill-meter');
+        var presetRow = wrapper.querySelector('#sustain-fill-presets');
+
+        function renderFillPreview(v) {
+            intervalValue.textContent = v === 0 ? '0 空位' : (v + ' 空位');
+            meter.innerHTML = '';
+            for (var i = 0; i < 4; i++) {
+                var note = document.createElement('span');
+                note.className = 'm-note' + (i % 2 === 1 ? ' m-alt' : '');
+                meter.appendChild(note);
+                for (var g = 0; g < v; g++) {
+                    var gap = document.createElement('span');
+                    gap.className = 'm-gap';
+                    meter.appendChild(gap);
+                }
+            }
+            var last = document.createElement('span');
+            last.className = 'm-note';
+            meter.appendChild(last);
+            var presets = presetRow.querySelectorAll('.dlg-preset');
+            for (var j = 0; j < presets.length; j++) {
+                presets[j].classList.toggle('active', parseInt(presets[j].getAttribute('data-value'), 10) === v);
+            }
+        }
+
+        var fillPresets = [0, 1, 2, 3, 4];
+        for (var pi = 0; pi < fillPresets.length; pi++) {
+            (function(v) {
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'dlg-preset';
+                btn.setAttribute('data-value', String(v));
+                btn.textContent = v === 0 ? '紧贴' : ('留空 ' + v);
+                btn.addEventListener('click', function() {
+                    intervalInput.value = String(v);
+                    renderFillPreview(v);
+                });
+                presetRow.appendChild(btn);
+            })(fillPresets[pi]);
+        }
+        intervalInput.addEventListener('input', function() {
+            renderFillPreview(parseInt(this.value, 10) || 0);
+        });
+        renderFillPreview(parseInt(intervalInput.value, 10) || 0);
+
         function close() {
             var popup = $('sustain-fill-popup');
             if (popup) popup.remove();
@@ -719,7 +771,7 @@
         wrapper.querySelector('#sustain-fill-close-x').addEventListener('click', close);
         wrapper.querySelector('#sustain-cancel-btn').addEventListener('click', close);
         wrapper.querySelector('#sustain-ok-btn').addEventListener('click', function() {
-            var interval = parseInt(wrapper.querySelector('#sustain-fill-interval').value);
+            var interval = parseInt(intervalInput.value, 10);
             if (isNaN(interval) || interval < 0) interval = 0;
             if (interval > 16) interval = 16;
             applySustainFill(interval);

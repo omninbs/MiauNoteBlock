@@ -20,7 +20,7 @@
 
 <div align="center">
 
-### 🎹 [**打开 webnbs.com**](https://webnbs.com) · 🎹 [**B 站 Toy 版**](https://www.bilibili.com/toy/webnbs)
+### 🎹 [**打开 nbs.kemya.net/**](https://nbs.kemya.net/) · 🎹 [**B 站 Toy 版**](https://www.bilibili.com/toy/webnbs)
 
 </div>
 

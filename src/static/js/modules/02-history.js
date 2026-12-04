@@ -28,6 +28,16 @@
     window.showAppPrompt = showAppPrompt;
 
     // ============ 工具函数 ============
+    // 深拷贝纯数据: 优先用结构化克隆 (大对象比 JSON 往返快 2~3 倍, 撤销快照的主要开销),
+    // 不支持或遇到不可克隆值时退回 JSON。
+    function cloneData(obj) {
+        if (obj === null || obj === undefined) return obj;
+        try {
+            if (typeof structuredClone === 'function') return structuredClone(obj);
+        } catch (e) { /* 落到 JSON 分支 */ }
+        return JSON.parse(JSON.stringify(obj));
+    }
+
     function deepCloneNotes(notes) {
         return notes.map(function(n) {
             return {
@@ -40,52 +50,52 @@
     function takeSnapshot() {
         return {
             notes: deepCloneNotes(state.notes),
-            tracks: JSON.parse(JSON.stringify(state.tracks || [])),
-            layers: JSON.parse(JSON.stringify((state.song && state.song.layers) ? state.song.layers : [])),
+            tracks: cloneData(state.tracks || []),
+            layers: cloneData((state.song && state.song.layers) ? state.song.layers : []),
             tempo: state.tempo,
             maxTick: state.maxTick,
             // 歌词轨道与歌词块随快照一并记录, 使歌词编辑同样可撤销/重做
-            lyricLanes: JSON.parse(JSON.stringify(state.lyricLanes || [])),
-            lyrics: JSON.parse(JSON.stringify(state.lyrics || [])),
+            lyricLanes: cloneData(state.lyricLanes || []),
+            lyrics: cloneData(state.lyrics || []),
             // 音频轨道与音频块同样可撤销/重做 (音频缓冲不参与快照, 撤销不会释放已解码的音频)
-            audioLanes: JSON.parse(JSON.stringify(state.audioLanes || [])),
-            audioClips: JSON.parse(JSON.stringify(state.audioClips || [])),
+            audioLanes: cloneData(state.audioLanes || []),
+            audioClips: cloneData(state.audioClips || []),
             // 片段数据随快照记录, 使片段编辑同样可撤销/重做
-            segments: JSON.parse(JSON.stringify(state.segments || [])),
-            segmentLanes: JSON.parse(JSON.stringify(state.segmentLanes || [])),
+            segments: cloneData(state.segments || []),
+            segmentLanes: cloneData(state.segmentLanes || []),
             // 层 -> 通道 / 层 -> 声部 映射: 撤销后 layer 索引可能变化,
             // 若不同步恢复, 片段归位会失配, 音符会被丢弃(表现为区域性断层)
-            layerChannelMap: JSON.parse(JSON.stringify(state.layerChannelMap || {})),
-            layerVoiceMap: JSON.parse(JSON.stringify((state.song && state.song.layer_voice_map) || {}))
+            layerChannelMap: cloneData(state.layerChannelMap || {}),
+            layerVoiceMap: cloneData((state.song && state.song.layer_voice_map) || {})
         };
     }
 
     function restoreSnapshot(snapshot) {
         state.notes = deepCloneNotes(snapshot.notes || []);
-        state.tracks = JSON.parse(JSON.stringify(snapshot.tracks || []));
+        state.tracks = cloneData(snapshot.tracks || []);
         if (!state.song) state.song = {};
-        state.song.layers = JSON.parse(JSON.stringify(snapshot.layers || []));
+        state.song.layers = cloneData(snapshot.layers || []);
         state.tempo = snapshot.tempo;
         state.maxTick = snapshot.maxTick;
-        state.lyrics = JSON.parse(JSON.stringify(snapshot.lyrics || []));
+        state.lyrics = cloneData(snapshot.lyrics || []);
         // 旧快照没有歌词轨道字段时按歌词 lane 自动补轨 (ensureLyricLanes)
         state.lyricLanes = Array.isArray(snapshot.lyricLanes)
-            ? JSON.parse(JSON.stringify(snapshot.lyricLanes))
+            ? cloneData(snapshot.lyricLanes)
             : [];
         state.audioLanes = Array.isArray(snapshot.audioLanes)
-            ? JSON.parse(JSON.stringify(snapshot.audioLanes))
+            ? cloneData(snapshot.audioLanes)
             : [];
         state.audioClips = Array.isArray(snapshot.audioClips)
-            ? JSON.parse(JSON.stringify(snapshot.audioClips))
+            ? cloneData(snapshot.audioClips)
             : [];
-        state.segments = JSON.parse(JSON.stringify(snapshot.segments || []));
-        state.segmentLanes = JSON.parse(JSON.stringify(snapshot.segmentLanes || []));
+        state.segments = cloneData(snapshot.segments || []);
+        state.segmentLanes = cloneData(snapshot.segmentLanes || []);
         // 旧快照没有这两个字段时保持当前映射, 避免把映射清空导致归位失配
         if (snapshot.layerChannelMap) {
-            state.layerChannelMap = JSON.parse(JSON.stringify(snapshot.layerChannelMap));
+            state.layerChannelMap = cloneData(snapshot.layerChannelMap);
         }
         if (snapshot.layerVoiceMap) {
-            state.song.layer_voice_map = JSON.parse(JSON.stringify(snapshot.layerVoiceMap));
+            state.song.layer_voice_map = cloneData(snapshot.layerVoiceMap);
         }
         rebuildFromNotes();
         updateTrackPanelUI();

@@ -18,6 +18,7 @@
     function lockToMutedSolo() { return N.lockToMutedSolo.apply(this, arguments); }
     function markDirty() { return N.markDirty.apply(this, arguments); }
     function pushUndo() { return N.pushUndo.apply(this, arguments); }
+    function segmentRemapLayers() { return N.segmentRemapLayers.apply(this, arguments); }
     function showAppAlert() { return N.showAppAlert.apply(this, arguments); }
     function showAppPrompt() { return N.showAppPrompt.apply(this, arguments); }
     function updateNoteCount() { return N.updateNoteCount.apply(this, arguments); }
@@ -147,10 +148,15 @@
         layers[layerIndex] = layers[layerIndex - 1];
         layers[layerIndex - 1] = temp;
         // 交换音符的 layer 值
+        var swapMap = {};
+        swapMap[layerIndex] = layerIndex - 1;
+        swapMap[layerIndex - 1] = layerIndex;
         for (var i = 0; i < state.notes.length; i++) {
             if (state.notes[i].layer === layerIndex) state.notes[i].layer = layerIndex - 1;
             else if (state.notes[i].layer === layerIndex - 1) state.notes[i].layer = layerIndex;
         }
+        // 片段轨道记录的层归属同步交换, 否则再次进入片段模式会按旧层号归位
+        segmentRemapLayers(swapMap, null);
         buildNoteIndex(state.notes);
         if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
         updateTrackPanelUI();
@@ -164,10 +170,14 @@
         var temp = layers[layerIndex];
         layers[layerIndex] = layers[layerIndex + 1];
         layers[layerIndex + 1] = temp;
+        var swapMap2 = {};
+        swapMap2[layerIndex] = layerIndex + 1;
+        swapMap2[layerIndex + 1] = layerIndex;
         for (var i = 0; i < state.notes.length; i++) {
             if (state.notes[i].layer === layerIndex) state.notes[i].layer = layerIndex + 1;
             else if (state.notes[i].layer === layerIndex + 1) state.notes[i].layer = layerIndex;
         }
+        segmentRemapLayers(swapMap2, null);
         buildNoteIndex(state.notes);
         if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
         updateTrackPanelUI();
@@ -212,6 +222,8 @@
                 state.notes[i].layer = layerMap[oldLayer];
             }
         }
+        // 拖拽排序重排了层号: 片段轨道的层归属按同一映射迁移
+        segmentRemapLayers(layerMap, null);
         buildNoteIndex(state.notes);
         if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
         updateTrackPanelUI();
@@ -225,6 +237,7 @@
             return;
         }
         pushUndo();
+        var oldLayerCount = state.song.layers.length;
         state.song.layers.splice(layerIndex, 1);
         // 移除该层的音符
         state.notes = state.notes.filter(function(n) { return n.layer !== layerIndex; });
@@ -232,6 +245,11 @@
         for (var i = 0; i < state.notes.length; i++) {
             if (state.notes[i].layer > layerIndex) state.notes[i].layer--;
         }
+        // 被删层之后的所有层号前移: 片段轨道的层归属按同一映射迁移,
+        // 否则 lane 仍指向旧层号, 再次进入片段模式时整轨音符都会归错位置
+        var delMap = {};
+        for (var dl = layerIndex + 1; dl < oldLayerCount; dl++) delMap[dl] = dl - 1;
+        segmentRemapLayers(delMap, [layerIndex]);
         buildNoteIndex(state.notes);
         if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
         updateTrackPanelUI();
@@ -321,6 +339,7 @@
             html += '<div class="ctx-item" data-action="delete"><span class="ctx-icon"><i class="fa-solid fa-trash"></i></span> ' + t('删除') + '</div>';
             html += '<div class="ctx-item" data-action="change-instrument" id="ctx-change-instrument"><span class="ctx-icon"><i class="fa-solid fa-music"></i></span> ' + t('更改乐器') + ' <span class="ctx-arrow"><i class="fa-solid fa-caret-right"></i></span></div>';
             html += '<div class="ctx-item" data-action="change-volume"><span class="ctx-icon"><i class="fa-solid fa-volume-high"></i></span> ' + t('更改音量') + '</div>';
+            html += '<div class="ctx-item" data-action="note-functions"><span class="ctx-icon"><i class="fa-solid fa-sliders"></i></span> ' + t('功能') + ' <span class="ctx-arrow"><i class="fa-solid fa-caret-right"></i></span></div>';
         }
         html += '<div class="ctx-separator"></div>';
         html += '<div class="ctx-item" data-action="paste"><span class="ctx-icon"><i class="fa-solid fa-paste"></i></span> ' + t('粘贴') + '</div>';
@@ -339,6 +358,12 @@
                     e.stopPropagation();
                     return;
                 }
+                if (action === 'note-functions') {
+                    // 子菜单: 保持主菜单打开, 子菜单从指针右侧展开
+                    showNoteFunctionsSubMenu(x, y, noteIds);
+                    e.stopPropagation();
+                    return;
+                }
                 handleContextAction(action, x, y);
                 hideContextMenu();
                 e.stopPropagation();
@@ -352,8 +377,97 @@
         // 也隐藏子菜单
         var subMenu = $('instrument-submenu');
         if (subMenu) subMenu.remove();
+        var fnSub = $('note-functions-submenu');
+        if (fnSub) fnSub.remove();
         state.contextMenuTarget = null;
     }
+
+    // 把整屏模态弹窗转为「鼠标处悬浮小窗」:
+    // - 去掉遮罩, 点击空白不关闭 (只能点取消/确定)
+    // - 内容定位在鼠标指针附近, 自动避让视口边缘
+    function floatPopupContent(wrapper, anchor) {
+        if (!wrapper) return;
+        var popup = wrapper.querySelector('.popup');
+        var content = wrapper.querySelector('.popup-content');
+        if (!popup || !content) return;
+        wrapper.setAttribute('data-float', '1');
+        popup.classList.add('popup-float');
+        content.style.pointerEvents = 'auto';
+        var x = anchor && isFinite(anchor.x) ? anchor.x : (window.innerWidth / 2);
+        var y = anchor && isFinite(anchor.y) ? anchor.y : (window.innerHeight / 2);
+        if (window.WebNBSPositionFlyout) {
+            window.WebNBSPositionFlyout(content, { left: x, right: x, top: y, bottom: y });
+        }
+    }
+    N.floatPopupContent = floatPopupContent;
+
+    // 音符右键 → 「功能」子菜单: 只放需要选中音符才能用的功能
+    function showNoteFunctionsSubMenu(x, y, noteIds) {
+        var existing = $('note-functions-submenu');
+        if (existing) existing.remove();
+        var t = i18nText;
+        var items = [
+            { key: 'sustain-fill', label: t('延音填充'), icon: 'fa-solid fa-fill-drip' },
+            { key: 'clear-sustain', label: t('清除延音'), icon: 'fa-solid fa-eraser' },
+            { key: 'pitch-shift', label: t('音调偏移'), icon: 'fa-solid fa-music' },
+            { key: 'arpeggio-tracks', label: t('上下起伏'), icon: 'fa-solid fa-arrows-up-down' }
+        ];
+        var sub = document.createElement('div');
+        sub.id = 'note-functions-submenu';
+        sub.style.cssText = 'position:fixed;z-index:10000;background:rgba(22,33,62,0.98);'
+            + 'backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);'
+            + 'border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:4px 0;'
+            + 'min-width:150px;box-shadow:0 8px 32px rgba(0,0,0,0.5);color:#eaeaea;font-size:13px;';
+
+        var runAction = function(key) {
+            if (state.pianoRoll) {
+                // 确保右键时选中的音符仍是当前选区 (右键不会改变选择, 这里只做兜底)
+                var sel = state.pianoRoll.getSelectedNotes ? state.pianoRoll.getSelectedNotes() : [];
+                if ((!sel || sel.length === 0) && noteIds && noteIds.length) {
+                    state.pianoRoll.selectNotes(noteIds);
+                }
+            }
+            if (key === 'sustain-fill' && N.showSustainFillDialog) N.showSustainFillDialog({ x: x, y: y });
+            else if (key === 'clear-sustain' && N.showClearSustainDialog) N.showClearSustainDialog({ x: x, y: y });
+            else if (key === 'pitch-shift' && N.showPitchShiftDialog) N.showPitchShiftDialog({ x: x, y: y });
+            else if (key === 'arpeggio-tracks' && N.showArpeggioTracksDialog) N.showArpeggioTracksDialog({ x: x, y: y });
+        };
+
+        for (var i = 0; i < items.length; i++) {
+            (function(it) {
+                var row = document.createElement('div');
+                row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 12px;cursor:pointer;white-space:nowrap;';
+                row.innerHTML = '<i class="' + it.icon + '" style="width:16px;text-align:center;opacity:.8;"></i><span>' + it.label + '</span>';
+                row.addEventListener('mouseenter', function() { row.style.background = 'rgba(255,255,255,0.08)'; });
+                row.addEventListener('mouseleave', function() { row.style.background = 'transparent'; });
+                row.addEventListener('click', function(ev) {
+                    ev.stopPropagation();
+                    hideContextMenu();
+                    runAction(it.key);
+                });
+                sub.appendChild(row);
+            })(items[i]);
+        }
+
+        document.body.appendChild(sub);
+        var anchor = { left: x + 10, right: x + 10, top: y, bottom: y };
+        if (window.WebNBSPositionFlyout) {
+            window.WebNBSPositionFlyout(sub, anchor, { placement: 'right-start' });
+        }
+
+        var closeHandler = function(ev) {
+            if (!sub.contains(ev.target)) {
+                sub.remove();
+                document.removeEventListener('mousedown', closeHandler, true);
+                document.removeEventListener('touchstart', closeHandler, true);
+            }
+        };
+        setTimeout(function() {
+            document.addEventListener('mousedown', closeHandler, true);
+            document.addEventListener('touchstart', closeHandler, true);
+        }, 50);
+    }
+
 
     // ============ 时间栏右键菜单 (播放跟随 / 区间) ============
     function persistBool(key, value) {
@@ -516,6 +630,9 @@
                 break;
             case 'change-volume':
                 showVolumeDialog(noteIds);
+                break;
+            case 'note-functions':
+                showNoteFunctionsSubMenu(x, y, noteIds);
                 break;
         }
     }

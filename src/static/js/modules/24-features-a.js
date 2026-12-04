@@ -22,6 +22,7 @@
     function findTrackByLayer() { return N.findTrackByLayer.apply(this, arguments); }
     function i18nText() { return N.i18nText.apply(this, arguments); }
     function pushUndo() { return N.pushUndo.apply(this, arguments); }
+    function segmentRemapLayers() { return N.segmentRemapLayers.apply(this, arguments); }
     function showAppAlert() { return N.showAppAlert.apply(this, arguments); }
     function showAppConfirm() { return N.showAppConfirm.apply(this, arguments); }
     function showSustainFillAlert() { return N.showSustainFillAlert.apply(this, arguments); }
@@ -636,6 +637,14 @@
             }
             if (state.song) state.song.layers = newLayers;
 
+            // 清除空轨会让所有后续层号前移: 片段轨道的层归属必须按同一映射迁移,
+            // 否则再次进入片段模式时 lane 仍指向旧层号, 整轨音符会归错片段
+            var removedLayers = [];
+            for (var rl = 0; rl < layers.length; rl++) {
+                if (nonEmptyLayers.indexOf(rl) < 0) removedLayers.push(rl);
+            }
+            segmentRemapLayers(layerMap, removedLayers);
+
             // 同步到 piano roll
             state.pianoRoll.setNotes(notes);
             state.pianoRoll.trackCount = newLayers.length;
@@ -655,7 +664,7 @@
     // 弹窗让用户选择"间隔"参数 (在原音符之间插入多少个空位)
     // 同一行内从选中区间的开始 tick 开始, 按顺序用 "上一个音符的音调和音色" 填充
     // 结尾的最后一个音符会延长 4 个 tick 位置
-    function showSustainFillDialog() {
+    function showSustainFillDialog(anchor) {
         if (!state.pianoRoll) return;
         var selected = state.pianoRoll.getSelectedNotes();
         if (!selected || selected.length < 2) {
@@ -699,6 +708,8 @@
         var wrapper = document.createElement('div');
         wrapper.innerHTML = html;
         document.body.appendChild(wrapper);
+        // 从音符右键「功能」子菜单触发: 改为鼠标处悬浮小窗 (无遮罩, 只能取消/确定)
+        if (anchor && N.floatPopupContent) N.floatPopupContent(wrapper, anchor);
 
         function close() {
             var popup = $('sustain-fill-popup');

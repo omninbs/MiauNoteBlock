@@ -455,7 +455,7 @@
         return true;
     }
 
-    function showPitchShiftDialog() {
+    function showPitchShiftDialog(anchor) {
         var selectedNotes = state.pianoRoll ? state.pianoRoll.getSelectedNotes() : [];
         if (selectedNotes.length === 0) {
             showSustainFillAlert('请先选择要偏移的音符', '音调偏移');
@@ -499,6 +499,7 @@
         var wrapper = document.createElement('div');
         wrapper.innerHTML = html;
         document.body.appendChild(wrapper);
+        if (anchor && N.floatPopupContent) N.floatPopupContent(wrapper, anchor);
 
         function close() {
             var p = $('pitch-shift-popup'); if (p) p.remove();

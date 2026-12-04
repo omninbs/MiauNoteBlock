@@ -411,6 +411,158 @@
         return mergedCount;
     }
 
+    // ============ NBS 轨道结构变更后的片段映射迁移 ============
+    // 片段轨道与 NBS 层的对应关系全部存在 lane 上 (layerKey / layerKeys / layerChannels 的键),
+    // 而 NBS 的层号是「数组下标」, 删除/上移/下移/拖拽排序都会整体重排。
+    // 若不跟着迁移, 再次进入片段模式时 segmentCaptureFromSong 会用旧层号归位,
+    // 音符被塞进错误的片段轨道, 表现为「片段模式全乱了」。
+    // map: { 旧层号: 新层号 } (只列发生变化项, 其余层保持不变)
+    // removed: 被删除的旧层号数组
+    function segmentRemapLayers(map, removed) {
+        map = map || {};
+        removed = removed || [];
+        var removedSet = {};
+        for (var ri = 0; ri < removed.length; ri++) removedSet[removed[ri]] = true;
+
+        // 返回新层号; null 表示该层已不存在
+        function mapLayer(v) {
+            if (!isFinite(v)) return v;
+            var n = Number(v);
+            if (removedSet[n]) return null;
+            if (Object.prototype.hasOwnProperty.call(map, n)) return map[n];
+            return n;
+        }
+        // 把「以层号为键」的对象整体迁移 (先按旧键读, 避免 3->2 与 2->1 互相覆盖)
+        function mapKeyedObject(obj) {
+            var out = {};
+            for (var k in obj) {
+                if (!obj.hasOwnProperty(k)) continue;
+                var nk = mapLayer(k);
+                if (nk === null) continue;
+                out[nk] = obj[k];
+            }
+            return out;
+        }
+
+        var lanes = state.segmentLanes || [];
+        for (var i = 0; i < lanes.length; i++) {
+            var ln = lanes[i];
+            if (!ln) continue;
+            if (ln.layerKey !== undefined && ln.layerKey !== null && isFinite(ln.layerKey)) {
+                var nk1 = mapLayer(ln.layerKey);
+                if (nk1 === null) delete ln.layerKey;
+                else ln.layerKey = nk1;
+            }
+            if (Array.isArray(ln.layerKeys)) {
+                var nks = [];
+                for (var k2 = 0; k2 < ln.layerKeys.length; k2++) {
+                    var nk2 = mapLayer(ln.layerKeys[k2]);
+                    if (nk2 === null) continue;
+                    if (nks.indexOf(nk2) < 0) nks.push(nk2);
+                }
+                ln.layerKeys = nks;
+            }
+            if (ln.layerChannels && typeof ln.layerChannels === 'object') {
+                ln.layerChannels = mapKeyedObject(ln.layerChannels);
+            }
+        }
+
+        // 片段音符副本里的 layer 也是全局层号: 被删层的音符随之移除
+        var segs = state.segments || [];
+        for (var s = 0; s < segs.length; s++) {
+            var sn = segs[s].notes || [];
+            if (!sn.length) continue;
+            var keptNotes = [];
+            for (var n = 0; n < sn.length; n++) {
+                var nl = mapLayer(sn[n].layer);
+                if (nl === null) continue;
+                sn[n].layer = nl;
+                keptNotes.push(sn[n]);
+            }
+            segs[s].notes = keptNotes;
+        }
+
+        if (state.layerChannelMap) state.layerChannelMap = mapKeyedObject(state.layerChannelMap);
+        if (state.song && state.song.layer_voice_map) {
+            state.song.layer_voice_map = mapKeyedObject(state.song.layer_voice_map);
+        }
+        // 其他「以层号为索引」的状态: 独奏层列表、选轨列表, 不同步会出现
+        // 移动轨道后独奏/选中错误轨道的现象
+        function remapLayerList(list) {
+            var out2 = [];
+            for (var q = 0; q < list.length; q++) {
+                var m3 = mapLayer(list[q]);
+                if (m3 !== null && out2.indexOf(m3) < 0) out2.push(m3);
+            }
+            return out2;
+        }
+        if (state.song && Array.isArray(state.song.solo_layers)) {
+            state.song.solo_layers = remapLayerList(state.song.solo_layers);
+        }
+        var pr = state.pianoRoll;
+        if (pr) {
+            if (Array.isArray(pr.compressionSelectedLayers)) {
+                pr.compressionSelectedLayers = remapLayerList(pr.compressionSelectedLayers);
+            }
+            if (Array.isArray(pr.performanceSelectedLayers)) {
+                pr.performanceSelectedLayers = remapLayerList(pr.performanceSelectedLayers);
+            }
+        }
+        // 侧栏电平缓存按层号索引, 结构已变, 交给下次 compose 重算
+        state.segmentLaneLayerRanges = null;
+        return true;
+    }
+
+    // 进入片段模式前的兜底校验: 清理指向已不存在 NBS 层的归属信息。
+    // (结构变更都走 segmentRemapLayers, 这里只防御未覆盖的入口/旧工程数据)
+    function segmentValidateLaneMaps() {
+        var layerCount = (state.song && Array.isArray(state.song.layers)) ? state.song.layers.length : 0;
+        if (!layerCount) return false;
+        var changed = false;
+        function inRange(n) { return isFinite(n) && n >= 0 && n < layerCount; }
+
+        var lanes = state.segmentLanes || [];
+        for (var i = 0; i < lanes.length; i++) {
+            var ln = lanes[i];
+            if (!ln) continue;
+            if (ln.layerKey !== undefined && ln.layerKey !== null && !inRange(ln.layerKey)) {
+                delete ln.layerKey;
+                changed = true;
+            }
+            if (Array.isArray(ln.layerKeys)) {
+                var nks = ln.layerKeys.filter(inRange);
+                if (nks.length !== ln.layerKeys.length) changed = true;
+                ln.layerKeys = nks;
+            }
+            if (ln.layerChannels && typeof ln.layerChannels === 'object') {
+                var nc = {}, cRemoved = false;
+                for (var ck in ln.layerChannels) {
+                    if (!ln.layerChannels.hasOwnProperty(ck)) continue;
+                    if (inRange(Number(ck))) nc[ck] = ln.layerChannels[ck];
+                    else cRemoved = true;
+                }
+                if (cRemoved) { ln.layerChannels = nc; changed = true; }
+            }
+        }
+
+        function prune(obj) {
+            var out = {}, removed = false;
+            for (var k in obj) {
+                if (!obj.hasOwnProperty(k)) continue;
+                if (inRange(Number(k))) out[k] = obj[k];
+                else removed = true;
+            }
+            return removed ? out : obj;
+        }
+        var prunedCh = prune(state.layerChannelMap || {});
+        if (prunedCh !== state.layerChannelMap) { state.layerChannelMap = prunedCh; changed = true; }
+        if (state.song && state.song.layer_voice_map) {
+            var prunedV = prune(state.song.layer_voice_map);
+            if (prunedV !== state.song.layer_voice_map) { state.song.layer_voice_map = prunedV; changed = true; }
+        }
+        return changed;
+    }
+
     // ============ MIDI 后处理: 查找并分割重复片段 (v2) ============
     // 分析在 MIDI 原始事件层完成 (算法见 repeat_split.js):
     //   - 长音符天然只有一个 note-on, 不会出现 NBS sustain 展开的重复音符;
@@ -527,6 +679,8 @@
     N.segmentBuildNbsSplit = segmentBuildNbsSplit;
     N.addMergedLayer = addMergedLayer;
     N.mergeIdenticalSegmentTracks = mergeIdenticalSegmentTracks;
+    N.segmentRemapLayers = segmentRemapLayers;
+    N.segmentValidateLaneMaps = segmentValidateLaneMaps;
     N.collectSplitLanes = collectSplitLanes;
     N.applyRepeatRanges = applyRepeatRanges;
     N.applyMidiRepeatSplit = applyMidiRepeatSplit;

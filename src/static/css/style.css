@@ -3119,6 +3119,27 @@ body.knob-pointer-locked * {
     to { opacity: 1; }
 }
 
+/* 悬浮小弹窗 (右键菜单 → 功能): 无全屏遮罩, 点击空白不关闭, 只能取消/确定 */
+.popup.popup-float {
+    display: block;
+    background: transparent;
+    pointer-events: none;
+    z-index: 100050;
+    animation: none;
+}
+.popup.popup-float .popup-content {
+    position: fixed;
+    pointer-events: auto;
+    animation: floatPanelIn 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes floatPanelIn {
+    from { opacity: 0; transform: translateY(4px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .popup.popup-float .popup-content { animation: none; }
+}
+
 .popup-content {
     /* WinUI 3 Acrylic 表面: 半透明 + 背景模糊 */
     background: rgba(26, 26, 40, 0.86);
@@ -7141,7 +7162,6 @@ textarea:disabled {
     .track-context-menu,
     .timbre-slot-menu,
     #track-more-menu,
-#track-volume-popup,
 #numpad-range-popover,
 #instrument-submenu,
 #instrument-popup,
@@ -7164,7 +7184,6 @@ textarea:disabled {
     .track-context-menu,
     .timbre-slot-menu,
     #track-more-menu,
-#track-volume-popup,
 #numpad-range-popover,
 #instrument-submenu,
 #instrument-popup,
@@ -10825,4 +10844,51 @@ body.spw-fullscreen-open {
 }
 .context-menu.add-track-dropdown .context-menu-item:hover i {
     color: #8ff0e8;
+}
+
+/* ==================================================================
+   触屏体验: 去掉「粘滞 hover」
+   ------------------------------------------------------------------
+   触屏没有真正的悬浮态, 手指点过之后 :hover 会一直留在该元素上,
+   界面看起来像被选中。这里在无悬浮能力的设备上把常用控件还原为静息态,
+   交互反馈继续由 :active (按下) 承担。
+   ================================================================== */
+@media (hover: none) {
+    .toolbar-btn:hover,
+    .toolbar-more-btn:hover,
+    .functions-menu-item:hover,
+    .drawer-item:hover,
+    .file-menu-item:hover,
+    .editor-tab:hover,
+    .editor-tab-close:hover,
+    .seg-lane-add:hover,
+    .seg-lane-btn:hover {
+        background: transparent;
+    }
+    .seg-lane-row .seg-lane-color:hover {
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+    }
+    .editor-tab-close:hover {
+        background: transparent;
+        color: inherit;
+    }
+    .toolbar-btn.primary:hover,
+    .toolbar-btn.toolbar-tempo-btn:hover,
+    .toolbar-btn.filled:hover {
+        background: var(--ctrl-fill-default);
+    }
+    .context-menu .context-menu-item:hover,
+    .context-menu.add-track-dropdown .context-menu-item:hover {
+        background: transparent;
+        color: inherit;
+    }
+    .context-menu.add-track-dropdown .context-menu-item:hover i {
+        color: #5fd3c9;
+    }
+    /* 旋钮只保留静息描边, 避免「点过就一直亮」 */
+    .seg-lane-knob:hover {
+        box-shadow:
+            inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+            0 1px 3px rgba(0, 0, 0, 0.5);
+    }
 }

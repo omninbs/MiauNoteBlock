@@ -139,7 +139,7 @@
     }
 
     // ============ 清除延音 ============
-    function showClearSustainDialog() {
+    function showClearSustainDialog(anchor) {
         if (!state.pianoRoll) return;
         var selected = state.pianoRoll.getSelectedNotes();
         if (!selected || selected.length === 0) {
@@ -177,6 +177,7 @@
         var wrapper = document.createElement('div');
         wrapper.innerHTML = html;
         document.body.appendChild(wrapper);
+        if (anchor && N.floatPopupContent) N.floatPopupContent(wrapper, anchor);
 
         function close() {
             var popup = $('clear-sustain-popup');
@@ -285,7 +286,7 @@
     }
 
     // ============ 上下起伏（跨音轨规律分布） ============
-    function showArpeggioTracksDialog() {
+    function showArpeggioTracksDialog(anchor) {
         if (!state.pianoRoll) return;
         var selected = state.pianoRoll.getSelectedNotes();
         if (!selected || selected.length === 0) {
@@ -323,6 +324,7 @@
         var wrapper = document.createElement('div');
         wrapper.innerHTML = html;
         document.body.appendChild(wrapper);
+        if (anchor && N.floatPopupContent) N.floatPopupContent(wrapper, anchor);
 
         function close() {
             var popup = $('arpeggio-tracks-popup');

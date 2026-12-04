@@ -580,11 +580,13 @@
 
         // 轨道排序平滑动画 (拖动让位 / 松手归位): off=当前偏移, target=目标偏移
         this._trackAnim = { off: {}, target: {}, raf: null, active: false };
-        this._trackAnimPendingReorder = null;  // { from, to } 动画收敛后只提交一次
+        this._trackAnimPendingReorder = null;  // { from, to, kind } 动画收敛后只提交一次
 
         // 音轨信息栏按钮悬浮/按下状态 (用于 hover/点击动画)
         this._trackPanelHover = null;
         this._trackPanelPressed = null;
+        // 系统「减少动态效果」: 跳过 canvas 内的小动画, 直接呈现最终状态
+        this._reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
         // 拖动缓动动画状态
         this._dragAnimRAF = null;
@@ -1206,7 +1208,11 @@
             self._onContextMenu(e);
         });
         // 歌词临时轨道: 双击片段编辑文本 / 双击空白新建片段
-        this.canvas.addEventListener('dblclick', function(e) { self._onLyricLaneDblClick(e); });
+        this.canvas.addEventListener('dblclick', function(e) {
+            // 音量旋钮双击: 复位到 100%
+            if (self._tryVolumeKnobDoubleClick(e)) return;
+            self._onLyricLaneDblClick(e);
+        });
 
         this.canvas.addEventListener('touchstart', function(e) { self._onTouchStart(e); }, { passive: false });
         this.canvas.addEventListener('touchmove', function(e) { self._onTouchMove(e); }, { passive: false });
@@ -3565,7 +3571,7 @@
             case 'selectall': return translate('选择这一轨的全部音符');
             case 'drag': return translate('拖动调整音轨顺序');
             case 'delete': return translate('删除这一条音轨');
-            case 'volume': return info ? (translate('设置音量') + ' (' + (info.volume !== undefined ? info.volume : 100) + '%)') : translate('设置音量');
+            case 'volume': return info ? (translate('拖动调节音量，双击复位') + ' (' + (info.volume !== undefined ? info.volume : 100) + '%)') : translate('拖动调节音量，双击复位');
             case 'mute': return translate(info && info.muted ? '取消静音' : '静音这一条音轨');
             case 'solo': return translate(info && info.solo ? '取消独奏' : '只试听这一条音轨');
             case 'addtrack': return translate('添加新音轨');
@@ -4245,6 +4251,23 @@
         this._trackAnimPendingReorder = null;
     };
 
+    // 拖动手柄命中 → 行号 + 拖拽类型 (NBS / 歌词 / 音频共用同一套状态机)
+    // 返回值 < 0 表示该手柄已失效, 调用方回退到第 0 行
+    PianoRoll.prototype._dragRowOfHit = function(hit) {
+        var row = -1;
+        if (hit.type === 'lyric-drag') {
+            this._trackDragKind = 'lyric';
+            row = this._rowIndexOfLyric(hit.lane);
+        } else if (hit.type === 'audio-drag') {
+            this._trackDragKind = 'audio';
+            row = this._rowIndexOfAudio(hit.lane);
+        } else {
+            this._trackDragKind = 'track';
+            row = this._rowIndexOfTrack(hit.layer);
+        }
+        return row >= 0 ? row : 0;
+    };
+
     // 拖动中统一处理 (桌面鼠标 + 触屏共用): 更新落点行 + 跟手/让位偏移动画
     //   _trackDragKind: 'track' 在 NBS 轨道行内排序; 'lyric'/'audio' 可落到任意行 (据此换算插入位置)
     PianoRoll.prototype._updateTrackDrag = function(screenYAbsolute) {
@@ -4313,7 +4336,7 @@
         var cellH = this._cfg.cellH * this._zoomY();
         this._isDraggingTrack = false;
         if (from >= 0 && to >= 0 && from !== to) {
-            // 记录本次重排的类型 (行号 + NBS/歌词), 与提交时机无关
+            // 记录本次重排的类型 (行号 + NBS/歌词/音频), 与提交时机无关
             this._trackAnimPendingReorder = { from: from, to: to, kind: this._trackDragKind };
             this._trackAnim.target[from] = (to - from) * cellH;
         } else {
@@ -4338,47 +4361,39 @@
         this._trackAnim.target = {};
         this._trackAnim.active = false;
         if (pending) {
-            if (pending.kind === 'lyric') {
-                // 歌词轨道: 行号 → 插入位置 after (第几条 NBS 轨道下方, -1 = 最上方)
-                var fromLane = this._rowLayout().rows[pending.from]
-                    ? this._rowLayout().rows[pending.from].lane : -1;
-                var after = -1;
-                var layout = this._rowLayout();
+            // 三类轨道共用同一套「行号 → 目标」换算, 只是提交入口不同:
+            //   track → 目标 NBS 轨道层号;  lyric / audio → 插入位置 after
+            var layout = this._rowLayout();
+            var fromRow = layout.rows[pending.from];
+            var toRow = layout.rows[pending.to];
+            // 目标行(含)之前有多少条 NBS 轨道 → after (第几条 NBS 轨道下方, -1 = 最上方)
+            // 歌词/音频拖动时已在拖动阶段算好插入槽, 优先使用 (行号经过视觉吸附, 反推会有偏差)
+            var after = -1;
+            if (typeof pending.after === 'number') {
+                after = pending.after;
+            } else {
                 var limit = Math.min(pending.to, layout.rows.length - 1);
                 for (var r = 0; r <= limit; r++) {
                     if (layout.rows[r] && layout.rows[r].type === 'track') after++;
                 }
-                if (this.onReorderLyricLane && fromLane >= 0) {
-                    this.onReorderLyricLane(fromLane, after);
+            }
+            if (pending.kind === 'lyric') {
+                if (this.onReorderLyricLane && fromRow && fromRow.lane >= 0) {
+                    this.onReorderLyricLane(fromRow.lane, after);
                 }
             } else if (pending.kind === 'audio') {
-                // 音频轨道: 行号 → 插入位置 after (与歌词轨道同一套换算)
-                var aFromLane = this._rowLayout().rows[pending.from]
-                    ? this._rowLayout().rows[pending.from].lane : -1;
-                var aAfter = -1;
-                var aLayout = this._rowLayout();
-                var aLimit = Math.min(pending.to, aLayout.rows.length - 1);
-                for (var ar = 0; ar <= aLimit; ar++) {
-                    if (aLayout.rows[ar] && aLayout.rows[ar].type === 'track') aAfter++;
+                if (this.onReorderAudioLane && fromRow && fromRow.lane >= 0) {
+                    this.onReorderAudioLane(fromRow.lane, after);
                 }
-                if (this.onReorderAudioLane && aFromLane >= 0) {
-                    this.onReorderAudioLane(aFromLane, aAfter);
-                }
-            } else if (this.onReorderTrack) {
-                var fromLayer = this._rowLayout().rows[pending.from]
-                    ? this._rowLayout().rows[pending.from].layer : -1;
-                var toLayer = this._rowLayout().rows[pending.to]
-                    ? this._rowLayout().rows[pending.to].layer : -1;
-                if (fromLayer >= 0 && toLayer >= 0) this.onReorderTrack(fromLayer, toLayer);
-            } else if (this.onMoveTrack) {
-                var movedFrom = this._rowLayout().rows[pending.from];
-                var movedTo = this._rowLayout().rows[pending.to];
-                if (!movedFrom || !movedTo) { /* 行已变化, 放弃本次重排 */ }
-                else {
-                    var dir = (movedTo.layer > movedFrom.layer) ? 1 : -1;
-                    var steps = Math.abs(movedTo.layer - movedFrom.layer);
+            } else if (fromRow && toRow) {
+                if (this.onReorderTrack) {
+                    if (fromRow.layer >= 0 && toRow.layer >= 0) this.onReorderTrack(fromRow.layer, toRow.layer);
+                } else if (this.onMoveTrack) {
+                    // 无拖拽排序回调时退化为逐格移动
+                    var dir = (toRow.layer > fromRow.layer) ? 1 : -1;
+                    var steps = Math.abs(toRow.layer - fromRow.layer);
                     for (var s = 0; s < steps; s++) {
-                        this.onMoveTrack(movedFrom.layer + s * dir, dir);
+                        this.onMoveTrack(fromRow.layer + s * dir, dir);
                     }
                 }
             }
@@ -4554,6 +4569,7 @@
     PianoRoll.prototype._handleTrackPanelHit = function(hit, e) {
         if (hit.type === 'addentry') {
             // 「添加」下拉按钮: 展开/收起轨道类型菜单 (NBS 音轨 / 歌词轨道 / 音频轨道)
+            this._addEntryToggleAt = performance.now();
             if (this.onAddTrackMenu) this.onAddTrackMenu(e.clientX, e.clientY);
             return;
         }
@@ -4563,8 +4579,10 @@
             return;
         }
         if (hit.type === 'lyric-name') {
+            // 阻止 mousedown 的默认聚焦行为: 否则刚创建并 focus 的输入框会立刻 blur 提交
+            if (e && e.preventDefault) e.preventDefault();
             var lyLayout = this._getLyricLaneButtonLayout(this._cfg.cellH * this._zoomY());
-            var lyY = this._rowY(this._lyricRow(hit.lane));
+            var lyY = this._rowScreenY(this._lyricRow(hit.lane));
             this._showLyricLaneNameEditor(hit.lane, lyLayout.nameStart, lyY, lyLayout.nameEnd - lyLayout.nameStart);
             return;
         }
@@ -4578,8 +4596,9 @@
             return;
         }
         if (hit.type === 'audio-name') {
+            if (e && e.preventDefault) e.preventDefault();
             var auLayout = this._getLyricLaneButtonLayout(this._cfg.cellH * this._zoomY());
-            var auY = this._rowY(this._rowIndexOfAudio(hit.lane));
+            var auY = this._rowScreenY(this._rowIndexOfAudio(hit.lane));
             this._showAudioLaneNameEditor(hit.lane, auLayout.nameStart, auY, auLayout.nameEnd - auLayout.nameStart);
             return;
         }
@@ -4588,6 +4607,8 @@
             return;
         }
         if (hit.type === 'name') {
+            // 阻止 mousedown 默认行为 (导致输入框刚获得焦点就被浏览器移走 → 立即 blur 提交并消失)
+            if (e && e.preventDefault) e.preventDefault();
             var layout = this._getTrackButtonLayout(this._cfg.cellH * this._zoomY());
             var nameY = this._layerBaseY(hit.layer);
             this._showTrackNameEditor(hit.layer, layout.nameStart, nameY, layout.nameEnd - layout.nameStart);
@@ -4606,11 +4627,6 @@
         if (hit.type === 'more') {
             // 更多按钮: 显示 M/S/音量/删除 菜单
             this._showTrackMoreMenu(hit.layer, e.clientX, e.clientY);
-            return;
-        }
-        if (hit.type === 'volume') {
-            // 音量按钮: 只显示滑块+输入框
-            this._showVolumePopup(hit.layer, e.clientX, e.clientY);
             return;
         }
         if (hit.type === 'delete') {
@@ -4673,9 +4689,53 @@
             self._fullRedrawNeeded = true;
             self.render();
         });
-        addItem(translate('音量:') + ' ' + (trackInfo.volume !== undefined ? trackInfo.volume : 100), function() {
-            self._showVolumePopup(layer, clientX, clientY);
-        });
+        // 音量旋钮 (与片段模式侧栏一致: 垂直拖动 / 双击复位)
+        var volInit = (trackInfo.volume !== undefined ? trackInfo.volume : 100);
+        var volRow = document.createElement('div');
+        volRow.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 12px;';
+        volRow.innerHTML = '<span style="flex:1;">' + translate('音量') + '</span>'
+            + '<div class="seg-lane-knob" style="width:24px;height:24px;--seg-v:' + volInit + ';">'
+            + '<div class="seg-lane-knob-dial" style="transform:rotate(' + (volInit * 2.7 - 135) + 'deg)"></div></div>'
+            + '<span class="seg-lane-knob-val" style="min-width:26px;text-align:right;">' + volInit + '</span>';
+        (function() {
+            var knobEl = volRow.querySelector('.seg-lane-knob');
+            var dialEl = volRow.querySelector('.seg-lane-knob-dial');
+            var valEl = volRow.querySelector('.seg-lane-knob-val');
+            var cur = volInit;
+            var drag = null;
+            var applyKnob = function(v) {
+                cur = Math.max(0, Math.min(100, Math.round(v)));
+                knobEl.style.setProperty('--seg-v', cur);
+                knobEl.classList.toggle('zero', cur <= 0);
+                dialEl.style.transform = 'rotate(' + (cur * 2.7 - 135) + 'deg)';
+                valEl.textContent = cur;
+            };
+            knobEl.addEventListener('pointerdown', function(ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                drag = { y: ev.clientY, v: cur };
+                if (self.onVolumeChangeStart) self.onVolumeChangeStart(layer);
+                try { knobEl.setPointerCapture(ev.pointerId); } catch (er) {}
+            });
+            knobEl.addEventListener('pointermove', function(ev) {
+                if (!drag) return;
+                ev.preventDefault();
+                applyKnob(drag.v + (drag.y - ev.clientY) * 0.4);
+                self._previewTrackVolume(layer, cur);
+            });
+            var endDrag = function() {
+                if (!drag) return;
+                drag = null;
+                self._commitTrackVolume(layer, cur);
+            };
+            knobEl.addEventListener('pointerup', endDrag);
+            knobEl.addEventListener('pointercancel', endDrag);
+            knobEl.addEventListener('dblclick', function() {
+                applyKnob(100);
+                self._commitTrackVolume(layer, 100);
+            });
+        })();
+        menu.appendChild(volRow);
         addItem(translate('删除音轨'), function() {
             if (self.onDeleteTrack) self.onDeleteTrack(layer);
             self._fullRedrawNeeded = true;
@@ -4701,92 +4761,36 @@
         }, 50);
     };
 
-    // 音量设置弹窗 (仅滑块 + 输入框, 单位 %)
-    PianoRoll.prototype._showVolumePopup = function(layer, clientX, clientY) {
-        // 移除已有弹窗
-        var existing = document.getElementById('track-volume-popup');
-        if (existing) existing.remove();
+    // 音量旋钮: 拖动时只更新本地显示 (不写回存储, 避免每帧重建轨道), 松手时再提交
+    PianoRoll.prototype._previewTrackVolume = function(layer, val) {
+        val = Math.max(0, Math.min(100, Math.round(val)));
+        var info = this.getTrackInfo(layer);
+        if (info.volume === val) return val;
+        this.setTrackInfo(layer, { name: info.name, muted: info.muted, solo: info.solo, volume: val });
+        this._fullRedrawNeeded = true;
+        this.render();
+        return val;
+    };
 
-        var self = this;
-        var trackInfo = this.getTrackInfo(layer);
-        var currentVol = trackInfo.volume !== undefined ? trackInfo.volume : 100;
+    // 提交最终音量 (持久化 + 通知外部)
+    PianoRoll.prototype._commitTrackVolume = function(layer, val) {
+        val = Math.max(0, Math.min(100, Math.round(val)));
+        this._previewTrackVolume(layer, val);
+        if (this.onSetTrackVolume) this.onSetTrackVolume(layer, val);
+    };
 
-        var popup = document.createElement('div');
-        popup.id = 'track-volume-popup';
-        popup.style.cssText = 'position:fixed;z-index:10001;background:rgba(22,33,62,0.98);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:12px 16px;box-shadow:0 8px 32px rgba(0,0,0,0.5);color:#eaeaea;font-size:13px;';
-
-        var row = document.createElement('div');
-        row.style.cssText = 'display:flex;align-items:center;gap:10px;';
-
-        var slider = document.createElement('input');
-        slider.type = 'range';
-        slider.min = '0';
-        slider.max = '100';
-        slider.value = String(currentVol);
-        slider.style.cssText = 'width:140px;accent-color:#4ecdc4;';
-
-        var input = document.createElement('input');
-        input.type = 'number';
-        input.min = '0';
-        input.max = '100';
-        input.value = String(currentVol);
-        input.style.cssText = 'width:50px;background:#1a1a2e;color:#d0d0d0;border:1px solid rgba(255,255,255,0.2);border-radius:4px;padding:2px 4px;font-size:12px;text-align:center;';
-
-        var unit = document.createElement('span');
-        unit.textContent = '%';
-        unit.style.cssText = 'color:#888;font-size:12px;';
-
-        row.appendChild(slider);
-        row.appendChild(input);
-        row.appendChild(unit);
-        popup.appendChild(row);
-        document.body.appendChild(popup);
-
-        // 定位 (避免超出屏幕)
-        if (window.WebNBSPositionFlyout) {
-            window.WebNBSPositionFlyout(popup, { left: clientX, right: clientX, top: clientY, bottom: clientY });
-        }
-
-        var updateVolume = function(val) {
-            val = Math.max(0, Math.min(100, parseInt(val) || 0));
-            slider.value = String(val);
-            input.value = String(val);
-            var info = self.getTrackInfo(layer);
-            var updated = { name: info.name, muted: info.muted, solo: info.solo, volume: val };
-            self.setTrackInfo(layer, updated);
-            if (self.onTrackChanged) self.onTrackChanged(layer, updated);
-            if (self.onSetTrackVolume) self.onSetTrackVolume(layer, val);
-            if (self.onNotesChanged) self.onNotesChanged([]);
-            // 回调内部可能通过 syncPianoRollTrackInfo 把 trackInfo.volume 重置为默认 100,
-            // 这里在所有回调之后重新写回正确音量, 保证显示与持久化一致
-            var infoAfter = self.getTrackInfo(layer);
-            self.setTrackInfo(layer, { name: infoAfter.name, muted: infoAfter.muted, solo: infoAfter.solo, volume: val });
-            self._fullRedrawNeeded = true;
-            self.render();
-        };
-
-        slider.addEventListener('input', function() { updateVolume(this.value); });
-        slider.addEventListener('mousedown', function() {
-            if (self.onVolumeChangeStart) self.onVolumeChangeStart(layer);
-        });
-        input.addEventListener('input', function() { updateVolume(this.value); });
-        input.addEventListener('change', function() { updateVolume(this.value); });
-        input.addEventListener('focus', function() {
-            if (self.onVolumeChangeStart) self.onVolumeChangeStart(layer);
-        });
-
-        // 点击外部关闭
-        var closeHandler = function(ev) {
-            if (!popup.contains(ev.target)) {
-                popup.remove();
-                document.removeEventListener('mousedown', closeHandler, true);
-                document.removeEventListener('touchstart', closeHandler, true);
-            }
-        };
-        setTimeout(function() {
-            document.addEventListener('mousedown', closeHandler, true);
-            document.addEventListener('touchstart', closeHandler, true);
-        }, 50);
+    // 双击音量旋钮 → 复位 100%
+    PianoRoll.prototype._tryVolumeKnobDoubleClick = function(e) {
+        if (this.segmentsEditMode) return false;
+        var rect = this.canvas.getBoundingClientRect();
+        var x = e.clientX - rect.left;
+        var y = e.clientY - rect.top;
+        if (x >= this._currentPanelWidth || y < this._cfg.timelineHeight) return false;
+        var hit = this._hitTestTrackPanel(x, y);
+        if (!hit || hit.type !== 'volume') return false;
+        if (this.onVolumeChangeStart) this.onVolumeChangeStart(hit.layer);
+        this._commitTrackVolume(hit.layer, 100);
+        return true;
     };
 
     // 显示音轨名称编辑器 (HTML input 覆盖)
@@ -4798,21 +4802,38 @@
             this._trackNameInput = null;
         }
         var trackInfo = this.getTrackInfo(layer);
+        var touchUI = !this._isDesktop || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
         var input = document.createElement('input');
         input.type = 'text';
         input.value = trackInfo.name || ('Layer ' + (layer + 1));
-        input.style.cssText = 'position:fixed;z-index:10000;background:#1a1a2e;color:#d0d0d0;border:1px solid #4ecdc4;border-radius:3px;padding:2px 4px;font-size:11px;font-family:inherit;width:' + width + 'px;';
+        // 触屏 16px: 防止 iOS 聚焦输入框时自动放大页面
+        var fs = touchUI ? 16 : 11;
+        var w = Math.max(60, width || 60);
+        input.style.cssText = 'position:fixed;z-index:10000;background:#1a1a2e;color:#d0d0d0;border:1px solid #4ecdc4;'
+            + 'border-radius:3px;padding:2px 4px;font-size:' + fs + 'px;font-family:inherit;width:' + w + 'px;'
+            + 'box-sizing:border-box;outline:none;-webkit-user-select:text;user-select:text;';
         var rect = this.canvas.getBoundingClientRect();
         input.style.left = (rect.left + x) + 'px';
-        input.style.top = (rect.top + y) + 'px';
+        input.style.top = (rect.top + y + Math.max(0, (this._cfg.cellH * this._zoomY() - (fs + 8)) / 2)) + 'px';
         document.body.appendChild(input);
         this._trackNameInput = input;
-        input.focus();
-        input.select();
+        // 输入框内的按下不应冒泡回画布, 避免再次触发音轨面板命中/失焦
+        var stopEvt = function(ev) { ev.stopPropagation(); };
+        input.addEventListener('mousedown', stopEvt);
+        input.addEventListener('touchstart', stopEvt, { passive: true });
+        // 下一帧再聚焦: mousedown/touchstart 的默认行为结束后再获取焦点, 否则会被立刻 blur
+        requestAnimationFrame(function() {
+            if (self._trackNameInput !== input) return;
+            input.focus();
+            input.select();
+        });
 
+        var committed = false;
         var commit = function() {
+            if (committed) return;
+            committed = true;
             var newName = input.value.trim();
-            if (newName && self.onTrackRename) {
+            if (newName && newName !== trackInfo.name && self.onTrackRename) {
                 self.onTrackRename(layer, newName);
             }
             input.remove();
@@ -4824,6 +4845,7 @@
             if (e.key === 'Escape') { input.value = trackInfo.name || ''; input.blur(); }
         });
     };
+
 
     // 歌词轨道名称编辑浮层 (与 NBS 轨道重命名同一交互)
     PianoRoll.prototype._showLyricLaneNameEditor = function(lane, x, y, width) {
@@ -5038,12 +5060,7 @@
             if (hit) {
                 // 拖动手柄: 桌面端直接进入拖拽模式 (NBS/歌词/音频轨道共用同一状态机)
                 if (hit.type === 'drag' || hit.type === 'lyric-drag' || hit.type === 'audio-drag') {
-                    this._trackDragKind = (hit.type === 'lyric-drag') ? 'lyric'
-                        : (hit.type === 'audio-drag') ? 'audio' : 'track';
-                    var dragRow = (hit.type === 'lyric-drag') ? this._lyricRow(hit.lane)
-                        : (hit.type === 'audio-drag') ? this._rowIndexOfAudio(hit.lane)
-                        : this._rowIndexOfTrack(hit.layer);
-                    if (!(dragRow >= 0)) dragRow = 0;
+                    var dragRow = this._dragRowOfHit(hit);
                     this._isDraggingTrack = true;
                     this._draggedTrackLayer = dragRow;
                     this._dragTargetLayer = dragRow;
@@ -5056,6 +5073,21 @@
                     this._dragStartY = y;
                     this._fullRedrawNeeded = true;
                     this.render();
+                    return;
+                }
+                // 音量旋钮: 按下即进入垂直拖动 (与片段模式侧栏旋钮手感一致)
+                if (hit.type === 'volume') {
+                    var vInfo = this.getTrackInfo(hit.layer);
+                    this._volumeKnobDrag = {
+                        layer: hit.layer,
+                        startY: y,
+                        startVal: (vInfo.volume !== undefined ? vInfo.volume : 100)
+                    };
+                    if (this.onVolumeChangeStart) this.onVolumeChangeStart(hit.layer);
+                    this._mouseDown = true;
+                    this._dragStartX = x;
+                    this._dragStartY = y;
+                    this.canvas.style.cursor = 'ns-resize';
                     return;
                 }
                 // 按下视觉反馈 (名称区域除外)
@@ -5285,6 +5317,12 @@
         var rect = this.canvas.getBoundingClientRect();
         var x = e.clientX - rect.left;
         var y = e.clientY - rect.top;
+        // 音量旋钮拖动: 垂直位移换算音量 (向上增大), 0.4%/px 与片段模式侧栏一致
+        if (this._volumeKnobDrag) {
+            var vd = this._volumeKnobDrag;
+            vd.lastVal = this._previewTrackVolume(vd.layer, vd.startVal + (vd.startY - y) * 0.4);
+            return;
+        }
         // 片段编辑模式: 片段区内的移动, 或片段拖拽进行中 (允许拖出区域继续), 交给片段时间线。
         // 必须排除时间栏与正在进行的其它拖拽 (进度条/标尺/播放头/平移),
         // 否则片段拖拽逻辑会吞掉这些交互 (底部进度条拖不动的根因)。
@@ -5501,6 +5539,18 @@
     };
 
     PianoRoll.prototype._onMouseUp = function(e) {
+        // 音量旋钮拖动收口: 提交最终音量并清理状态
+        if (this._volumeKnobDrag) {
+            var vd = this._volumeKnobDrag;
+            this._volumeKnobDrag = null;
+            this._mouseDown = false;
+            this.canvas.style.cursor = '';
+            var vInfo = this.getTrackInfo(vd.layer);
+            var vFinal = (vd.lastVal !== undefined) ? vd.lastVal
+                : (vInfo.volume !== undefined ? vInfo.volume : 100);
+            this._commitTrackVolume(vd.layer, vFinal);
+            return;
+        }
         // 右键释放不参与拖动收口 (右键只走 contextmenu): 不改 _mouseDown,
         // 不 seek, 也不结束/开始 playback view hold
         if (e.button === 2) {
@@ -5517,6 +5567,9 @@
         } catch (err) {}
         // 音轨信息栏按钮按下状态复位 (点击动画结束)
         if (this._trackPanelPressed) {
+            if (this._trackPanelPressed.type === 'addentry') {
+                this._addEntryReleaseAt = performance.now();
+            }
             this._trackPanelPressed = null;
             this._fullRedrawNeeded = true;
             this.render();
@@ -5704,6 +5757,17 @@
         else if (e.deltaMode === 2) { dy *= 100; dx *= 100; }
         // 空滚动事件 (部分设备会发出 delta 全为 0 的事件): 直接忽略
         if (!dy && !dx) return;
+        // 音轨信息栏音量旋钮: 滚轮微调 (±2)
+        if (!this.segmentsEditMode) {
+            var wHit = this._hitTestTrackPanel(e.offsetX, e.offsetY);
+            if (wHit && wHit.type === 'volume') {
+                var wInfo = this.getTrackInfo(wHit.layer);
+                var wVal = (wInfo.volume !== undefined ? wInfo.volume : 100) + (dy > 0 ? -2 : 2);
+                if (this.onVolumeChangeStart) this.onVolumeChangeStart(wHit.layer);
+                this._commitTrackVolume(wHit.layer, wVal);
+                return;
+            }
+        }
         var factor = Math.max(0.2, Math.min(5, 1 - dy * 0.0025));
         // 缩放锚点: 优先鼠标位置, 缺失时退回编辑区中心
         var ax = isFinite(e.offsetX) ? e.offsetX : (this._currentPanelWidth + (this.displayWidth - this._currentPanelWidth) / 2);
@@ -5972,16 +6036,26 @@
             if (!this.segmentsEditMode && x < pw && y >= this._cfg.timelineHeight) {
                 var hitResult = this._hitTestTrackPanel(x, y);
                 if (hitResult) {
+                    // 音量旋钮: 按下即进入垂直拖动 (无需长按), 与桌面/片段模式手感一致
+                    if (hitResult.type === 'volume') {
+                        var tvInfo = this.getTrackInfo(hitResult.layer);
+                        this._volumeKnobDrag = {
+                            layer: hitResult.layer,
+                            startY: touch.clientY,
+                            startVal: (tvInfo.volume !== undefined ? tvInfo.volume : 100),
+                            touch: true
+                        };
+                        if (this.onVolumeChangeStart) this.onVolumeChangeStart(hitResult.layer);
+                        this._touchMode = 'volume-knob';
+                        this._touchStartX = x;
+                        this._touchStartY = y;
+                        this._lastTouchX = x;
+                        this._lastTouchY = y;
+                        return;
+                    }
                     // 拖动手柄: 长按后进入拖拽模式 (NBS/歌词/音频轨道同一套流程)
                     if (hitResult.type === 'drag' || hitResult.type === 'lyric-drag' || hitResult.type === 'audio-drag') {
-                        this._trackDragKind = (hitResult.type === 'lyric-drag') ? 'lyric'
-                            : (hitResult.type === 'audio-drag') ? 'audio' : 'track';
-                        var touchDragRow = (hitResult.type === 'lyric-drag')
-                            ? this._lyricRow(hitResult.lane)
-                            : (hitResult.type === 'audio-drag')
-                            ? this._rowIndexOfAudio(hitResult.lane)
-                            : this._rowIndexOfTrack(hitResult.layer);
-                        if (!(touchDragRow >= 0)) touchDragRow = 0;
+                        var touchDragRow = this._dragRowOfHit(hitResult);
                         this._touchMode = 'track-drag-pending';
                         this._touchStartX = x;
                         this._touchStartY = y;
@@ -6155,6 +6229,14 @@
             var y = touch.clientY - rect.top;
             // 长按已打开全屏窗口: 剩余手指移动不再参与画布操作
             if (this._touchMode === 'seg-open') {
+                this._lastTouchX = x;
+                this._lastTouchY = y;
+                return;
+            }
+            // 音量旋钮拖动: 垂直位移换算音量
+            if (this._touchMode === 'volume-knob' && this._volumeKnobDrag) {
+                var vk = this._volumeKnobDrag;
+                vk.lastVal = this._previewTrackVolume(vk.layer, vk.startVal + (vk.startY - touch.clientY) * 0.4);
                 this._lastTouchX = x;
                 this._lastTouchY = y;
                 return;
@@ -6427,6 +6509,17 @@
     };
 
     PianoRoll.prototype._onTouchEnd = function(e) {
+        // 音量旋钮拖动收口: 松手时提交最终音量
+        if (this._volumeKnobDrag) {
+            var vd = this._volumeKnobDrag;
+            this._volumeKnobDrag = null;
+            this._touchMode = 'none';
+            var vInfo = this.getTrackInfo(vd.layer);
+            var vFinal = (vd.lastVal !== undefined) ? vd.lastVal
+                : (vInfo.volume !== undefined ? vInfo.volume : 100);
+            this._commitTrackVolume(vd.layer, vFinal);
+            return;
+        }
         // 片段模式空白区: 未滑动就抬手 → seek 到按下位置
         if (this._touchMode === 'seg-blank') {
             if (!this._touchMoved && !this._segBlankAxis) {
@@ -6769,7 +6862,7 @@
         if (lyricCount > 0) {
             var lyLayout = this._getLyricLaneButtonLayout(cellH);
             for (var ll = 0; ll < lyricCount; ll++) {
-                var lyY = this._rowY(this._lyricRow(ll));
+                var lyY = this._rowScreenY(this._lyricRow(ll));
                 if (y < lyY || y >= lyY + cellH) continue;
                 var lyMid = lyY + cellH / 2;
                 var lyBtnTop = lyMid - lyLayout.btnSize / 2;
@@ -6794,7 +6887,7 @@
         if (audioCount > 0) {
             var auLayout = this._getLyricLaneButtonLayout(cellH);
             for (var al = 0; al < audioCount; al++) {
-                var auRowY = this._rowY(this._rowIndexOfAudio(al));
+                var auRowY = this._rowScreenY(this._rowIndexOfAudio(al));
                 if (y < auRowY || y >= auRowY + cellH) continue;
                 var auMid = auRowY + cellH / 2;
                 var auBtnTop = auMid - auLayout.btnSize / 2;
@@ -9082,7 +9175,10 @@
     // 按钮布局计算 (draw 和 hit-test 共用)
     PianoRoll.prototype._getTrackButtonLayout = function(cellH) {
         var pw = this._currentPanelWidth;
-        var btnSize = Math.min(14, cellH * 0.55);
+        // 触控端按钮放大到 ≥16px, 保证手指能稳定点中 (桌面保持紧凑样式)
+        var btnSize = this._isDesktop
+            ? Math.min(14, cellH * 0.55)
+            : Math.max(16, Math.min(22, cellH * 0.66));
 
         if (this._isDesktop && pw >= 220) {
             var rightMargin = 4;
@@ -9090,19 +9186,21 @@
             var btnW = 16;
             var btnH = Math.min(20, cellH * 0.7);
             var dragW = 14;
-            var volumeW = Math.max(40, pw - 170);
+            // 音量区: 旋钮 + 数值, 宽度固定并紧贴 M 按钮左侧 (含 2px 间隙)
+            var volAreaW = 48;
 
             var x = pw - rightMargin;
             var dragX = x - dragW; x -= dragW + btnGap;
             var deleteX = x - btnW; x -= btnW + btnGap;
             var selectX = x - btnW; x -= btnW + btnGap;
             var soloX = x - btnW; x -= btnW + btnGap;
-            var muteX = x - btnW; x -= btnGap + 2;
-            var volEnd = x;
-            var volStart = Math.max(88, pw - 150);
+            var muteX = x - btnW;
+            var volEnd = muteX - 2;
+            // 名称区至少保留 44px, 避免窄面板下音量区把名称挤没
+            var volStart = Math.max(8 + 44, volEnd - volAreaW);
 
             var nameStart = 8;
-            var nameEnd = volStart - 2;
+            var nameEnd = volStart - 4;
 
             return {
                 btnSize: btnH,
@@ -9228,6 +9326,49 @@
         return 0;
     };
 
+    // 音量旋钮 (canvas 版, 视觉与片段模式侧栏 .seg-lane-knob 一致):
+    // 270° 弧 + 中心圆盘 + 指针; x 为左边界, cy 为垂直中心, d 为直径
+    PianoRoll.prototype._drawVolumeKnob = function(x, cy, d, val, muted, hover) {
+        var ctx = this.ctx;
+        var r = Math.max(5, d / 2);
+        var cx = x + r;
+        var start = Math.PI * 0.75;          // 左下 (对应 CSS conic 225deg)
+        var sweep = Math.PI * 1.5;           // 顺时针 270°
+        var ratio = Math.max(0, Math.min(1, (val || 0) / 100));
+        // 轨道弧
+        ctx.beginPath();
+        ctx.arc(cx, cy, r - 1, start, start + sweep);
+        ctx.strokeStyle = muted ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        // 数值弧
+        if (ratio > 0) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, r - 1, start, start + sweep * ratio);
+            ctx.strokeStyle = muted ? 'rgba(255,255,255,0.25)'
+                : (val <= 0 ? '#e94560' : (hover ? '#8ff0e8' : '#4ecdc4'));
+            ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+        }
+        // 中心圆盘
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(2.5, r - 3.6), 0, Math.PI * 2);
+        ctx.fillStyle = '#22272d';
+        ctx.fill();
+        // 指针
+        var ang = start + sweep * ratio;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * (r * 0.35), cy + Math.sin(ang) * (r * 0.35));
+        ctx.lineTo(cx + Math.cos(ang) * (r - 2.4), cy + Math.sin(ang) * (r - 2.4));
+        ctx.strokeStyle = muted ? 'rgba(255,255,255,0.35)' : '#eaf7ff';
+        ctx.lineWidth = 1.4;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.lineCap = 'butt';
+    };
+
     PianoRoll.prototype._drawTrackPanel = function() {
         if (this._currentPanelWidth <= 0) return;  // 面板折叠时不绘制
 
@@ -9254,6 +9395,20 @@
         var layerEnd = Math.ceil((this.scrollY + h - cfg.timelineHeight) / cellH);
         var layout = this._getTrackButtonLayout(cellH);
         var btnSize = layout.btnSize;
+
+        // NBS 层 -> 片段轨道组: 用于在侧边音轨信息栏画出分组分割线,
+        // 让用户一眼看出哪些 NBS 轨道会归入同一个片段轨道
+        var layerGroupMap = {};
+        var _segLanes = (window.WebNBS && WebNBS.state && WebNBS.state.segmentLanes) || [];
+        for (var lgi = 0; lgi < _segLanes.length; lgi++) {
+            var _ln = _segLanes[lgi];
+            if (!_ln || _ln.special) continue;
+            if (Array.isArray(_ln.layerKeys)) {
+                for (var lk = 0; lk < _ln.layerKeys.length; lk++) layerGroupMap[_ln.layerKeys[lk]] = lgi;
+            } else if (_ln.layerKey !== undefined && _ln.layerKey !== null) {
+                layerGroupMap[_ln.layerKey] = lgi;
+            }
+        }
 
         // 按钮悬浮/按下高亮辅助 (覆盖在按钮底色上, 不遮挡文字/图标)
         var self = this;
@@ -9286,6 +9441,21 @@
                 ctx.fillStyle = (this._trackRowOrEdge(layer) % 2 === 0) ? 'rgba(255,255,255,0.03)' : 'rgba(255,255,255,0.01)';
             }
             ctx.fillRect(0, y, pw, cellH);
+
+            // 片段分组分割线: 相邻两条 NBS 轨道属于不同片段组时, 在上边界画一条线
+            // (只在侧边音轨信息栏内绘制, 不影响主网格区域)
+            if (layer > 0) {
+                var grpPrev = layerGroupMap[layer - 1];
+                var grpCur = layerGroupMap[layer];
+                if (grpPrev !== grpCur) {
+                    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(0, Math.round(y) + 0.5);
+                    ctx.lineTo(pw, Math.round(y) + 0.5);
+                    ctx.stroke();
+                }
+            }
 
             // 音符触发时轨道高亮: 播放中被触发的轨道显示横向光带
             // - 同一轨道可同时存在多个高亮实例 (密集音符叠加显示, 形成彩色闪烁)
@@ -9350,22 +9520,33 @@
             ctx.fillText(displayName, layout.nameStart, textY);
 
             if (layout.isDesktop) {
-                // 桌面端：音量文本按钮 (点击弹出音量设置, 不再绘制比例条)
+                // 桌面端：音量旋钮 (270° 弧 + 指针 + 数值), 按下垂直拖动/滚轮微调/双击复位
                 var volW = layout.volEnd - layout.volStart;
                 var volY = textY - btnSize / 2;
                 var volH = btnSize;
                 var volVal = (trackInfo.volume !== undefined ? trackInfo.volume : 100);
-                ctx.fillStyle = 'rgba(255,255,255,0.06)';
+                ctx.fillStyle = 'rgba(255,255,255,0.04)';
                 ctx.fillRect(layout.volStart, volY, volW, volH);
                 btnOverlay(layer, 'volume', layout.volStart, volY, volW, volH);
-                ctx.strokeStyle = trackInfo.muted ? 'rgba(255,255,255,0.12)' : 'rgba(78,205,196,0.35)';
-                ctx.lineWidth = 0.5;
-                ctx.strokeRect(layout.volStart, volY, volW, volH);
-                ctx.fillStyle = trackInfo.muted ? '#666' : (volVal === 0 ? '#e94560' : '#4ecdc4');
-                ctx.font = 'bold 10px "Segoe UI", sans-serif';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText('[' + volVal + '%]', layout.volStart + volW / 2, textY);
+                // 旋钮贴左, 直径不超过行高; 数值只占用旋钮右侧的剩余空间, 与 M 按钮互不侵占
+                var knobD = Math.max(8, Math.min(volH - 2, 18));
+                var knobX = layout.volStart + 1;
+                this._drawVolumeKnob(knobX, textY, knobD, volVal,
+                    !!trackInfo.muted, this._trackBtnState(layer, 'volume') > 0);
+                var numLeft = knobX + knobD + 3;
+                var numRight = layout.volEnd - 1;
+                if (numRight - numLeft >= 12) {
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.rect(numLeft, volY, numRight - numLeft, volH);
+                    ctx.clip();
+                    ctx.fillStyle = trackInfo.muted ? '#666' : (volVal === 0 ? '#e94560' : '#9fe9e2');
+                    ctx.font = 'bold 9px "Segoe UI", sans-serif';
+                    ctx.textAlign = 'right';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(volVal + '%', numRight, textY);
+                    ctx.restore();
+                }
 
                 // 静音按钮 (M)
                 var muteBg = trackInfo.muted ? 'rgba(233,69,96,0.3)' : 'rgba(255,255,255,0.06)';
@@ -9616,6 +9797,37 @@
 
             var addOpenDir = this._addEntryMenuOpen || null;
             var addBtnState = this._trackBtnState(-3, 'addentry');
+            // 交互动画: 按下轻微缩小 / 松手回弹; 展开时 chevron 平滑翻转
+            var scaleTarget = (addBtnState === 2) ? 0.94 : 1;
+            var curScale = (this._addEntryScale === undefined) ? 1 : this._addEntryScale;
+            if (this._reduceMotion) {
+                curScale = scaleTarget;
+                this._addEntryScale = curScale;
+            } else if (Math.abs(scaleTarget - curScale) > 0.003) {
+                curScale += (scaleTarget - curScale) * 0.3;
+                this._addEntryScale = curScale;
+                this.requestRender();
+            } else {
+                this._addEntryScale = scaleTarget;
+                curScale = scaleTarget;
+            }
+            var angTarget = addOpenDir ? Math.PI : 0;
+            var curAng = this._addEntryChevAngle || 0;
+            if (this._reduceMotion) {
+                curAng = angTarget;
+                this._addEntryChevAngle = curAng;
+            } else if (Math.abs(angTarget - curAng) > 0.02) {
+                curAng += (angTarget - curAng) * 0.3;
+                this._addEntryChevAngle = curAng;
+                this.requestRender();
+            } else {
+                this._addEntryChevAngle = angTarget;
+                curAng = angTarget;
+            }
+            ctx.save();
+            ctx.translate(addBtnX + addBtnW / 2, btnY + addBtnH / 2);
+            ctx.scale(curScale, curScale);
+            ctx.translate(-(addBtnX + addBtnW / 2), -(btnY + addBtnH / 2));
             var addRadius = Math.min(6, addBtnH / 2);
             var addTl = (addOpenDir === 'up') ? 0 : addRadius;
             var addTr = (addOpenDir === 'up') ? 0 : addRadius;
@@ -9669,17 +9881,20 @@
             ctx.fillText(addEntryLabel, addStartX, addMidY);
 
             var chevX = addStartX + addTextW + addArrowGap + addArrowW / 2;
-            var chevDir = addOpenDir === 'down' ? -1 : 1;  // 向下展开 → 箭头朝上
             ctx.save();
+            ctx.translate(chevX, addMidY);
+            ctx.rotate(curAng);
             ctx.beginPath();
-            ctx.moveTo(chevX - 4, addMidY - 2 * chevDir);
-            ctx.lineTo(chevX, addMidY + 2 * chevDir);
-            ctx.lineTo(chevX + 4, addMidY - 2 * chevDir);
+            ctx.moveTo(-4, -2);
+            ctx.lineTo(0, 2);
+            ctx.lineTo(4, -2);
             ctx.strokeStyle = ctx.fillStyle;
             ctx.lineWidth = 1.6;
             ctx.lineJoin = 'round';
             ctx.lineCap = 'round';
             ctx.stroke();
+            ctx.restore();
+            // 结束按下缩放变换
             ctx.restore();
         }
 

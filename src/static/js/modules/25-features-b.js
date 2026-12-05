@@ -37,10 +37,57 @@
         showAppAlert(message, {title: title || '延音填充', icon: 'fa-solid fa-circle-info', okText: '知道了'});
     }
 
+    // ---- 带音量延音: 两条取音量路径 ----
+    // 按音色 SF2 包络取「距起音 elapsedMs 毫秒」处的音量。
+    // 音色映射与 MIDI 导入一致 (getSustainProfileForInstrument), 按绝对时间取包络,
+    // 避免把不同长度的延音组统一拉伸到整段包络造成衰减偏差。
+    function timbreSustainVelocity(inst, startVel, elapsedMs) {
+        var C = window.NBSClient;
+        if (!C || !C.getSustainProfileForInstrument || !C.sf2SustainGainAt) return startVel;
+        var prof = C.getSustainProfileForInstrument(inst);
+        var gain = C.sf2SustainGainAt(prof, Math.max(0, elapsedMs || 0));
+        return Math.max(1, Math.min(100, Math.round(startVel * Math.max(0, Math.min(1, gain)))));
+    }
+
+    // 自定义淡出曲线
+    function easeValue(type, p) {
+        p = Math.max(0, Math.min(1, p));
+        if (type === 'easeIn') return p * p;
+        if (type === 'easeOut') return 1 - (1 - p) * (1 - p);
+        if (type === 'quadIn') return p * p * p;
+        if (type === 'quadOut') return 1 - Math.pow(1 - p, 3);
+        return p;
+    }
+
+    // 第 idx 个延音音符 (共 total 个) 的音量
+    // elapsedMs: 该延音音符距本组起音音符的时间 (毫秒), 音色模式据此取包络
+    function sustainFillVelocity(baseVel, idx, total, mode, minVel, easeType, instrument, elapsedMs) {
+        if (mode === 'timbre') {
+            return timbreSustainVelocity(instrument, baseVel, elapsedMs);
+        }
+        if (mode === 'custom') {
+            var r = total > 1 ? idx / (total - 1) : 1;
+            var v = Math.round(baseVel - (baseVel - minVel) * easeValue(easeType, r));
+            return Math.max(1, Math.min(100, v));
+        }
+        return baseVel;
+    }
+
     // 实际执行延音填充
-    // 按行处理选中音符：在相邻原音符之间的空隙内，用前一个音符的音调/音色/音量填充，
-    // 最后一个音符向后延长 4 个 tick。
-    function applySustainFill(interval) {
+    // opts: { interval 音符间隔, gap 延音间隔, volumeMode off/custom/timbre, minVelocity 最小音量, ease 淡出曲线 }
+    // 每行在相邻原音符之间用前一个音符的音调/音色填充, 末尾与下一个音符之间留 gap 个空位。
+    function applySustainFill(opts) {
+        if (typeof opts === 'number') opts = { interval: opts };
+        opts = opts || {};
+        var interval = Math.max(0, parseInt(opts.interval, 10) || 0);
+        var gap = Math.max(0, parseInt(opts.gap, 10) || 0);
+        // 兼容旧的 fade 开关: 没有 volumeMode 时按 fade 推导
+        var volumeMode = (opts.volumeMode === 'custom' || opts.volumeMode === 'timbre')
+            ? opts.volumeMode : (opts.fade ? 'custom' : 'off');
+        var easeType = opts.ease || 'linear';
+        var minVel = Math.max(0, Math.min(100,
+            opts.minVelocity === undefined ? 30 : (parseInt(opts.minVelocity, 10) || 0)));
+
         if (!state.pianoRoll) return;
         var notes = state.pianoRoll.getNotes();
         var selected = state.pianoRoll.getSelectedNotes();
@@ -70,40 +117,51 @@
         }
 
         var addedCount = 0;
-        var step = 1 + Math.max(0, interval);
+        var step = 1 + interval;
+        // 1 tick 的毫秒数 (NBS tempo 单位: tick/秒), 用于按绝对时间取音色包络
+        var msPerTick = 1000 / Math.max(1, Number(state.tempo) || 20);
 
         for (var layerId in byLayer) {
             var list = byLayer[layerId];
             var layerNum = parseInt(layerId);
 
-            // 在相邻原音符之间填充
+            // 在相邻原音符之间填充, 末尾留出 gap
             for (var idx = 0; idx < list.length - 1; idx++) {
                 var a = list[idx];
                 var b = list[idx + 1];
-                var t = a.tick + step;
-                while (t < b.tick) {
+                var start = a.tick + step;
+                var limit = b.tick - gap;
+                if (limit <= start) continue;
+                var count = Math.ceil((limit - start) / step);
+                var vi = 0;
+                for (var t = start; t < limit; t += step) {
                     var k = mapKey(t, layerNum);
                     if (!noteMap[k]) {
+                        var baseVel = a.velocity === undefined ? 100 : a.velocity;
+                        var vel = sustainFillVelocity(baseVel, vi, count, volumeMode, minVel, easeType,
+                            a.instrument, (t - a.tick) * msPerTick);
                         notes.push({
                             tick: t,
                             layer: layerNum,
                             instrument: a.instrument,
                             key: a.key,
-                            velocity: a.velocity,
+                            velocity: vel,
                             pan: a.pan,
                             pitch: a.pitch
                         });
                         noteMap[k] = true;
                         addedCount++;
                     }
-                    t += step;
+                    vi++;
                 }
             }
 
-            // 最后一个音符向后延长 4 个 tick
+            // 最后一个音符向后延长 4 个 tick (同样按音量模式收尾)
             var last = list[list.length - 1];
             var t = last.tick + step;
             var endTick = last.tick + 4;
+            var extendIdx = 0;
+            var lastBaseVel = last.velocity === undefined ? 100 : last.velocity;
             while (t <= endTick) {
                 var k = mapKey(t, layerNum);
                 if (!noteMap[k]) {
@@ -112,13 +170,15 @@
                         layer: layerNum,
                         instrument: last.instrument,
                         key: last.key,
-                        velocity: last.velocity,
+                        velocity: sustainFillVelocity(lastBaseVel, extendIdx, Math.max(1, count || 1),
+                            volumeMode, minVel, easeType, last.instrument, (t - last.tick) * msPerTick),
                         pan: last.pan,
                         pitch: last.pitch
                     });
                     noteMap[k] = true;
                     addedCount++;
                 }
+                extendIdx++;
                 t += step;
             }
         }
@@ -151,26 +211,26 @@
         if (existing) existing.remove();
 
         var html = '<div class="popup active" id="clear-sustain-popup">'
-            + '<div class="popup-content" style="max-width:420px;">'
+            + '<div class="popup-content">'
             + '<div class="settings-header">'
             + '<i class="fa-solid fa-eraser"></i>'
             + '<h4>清除延音</h4>'
             + '<button class="settings-close-btn" id="clear-sustain-close-x" title="关闭">&times;</button>'
             + '</div>'
             + '<div class="settings-body dlg-body">'
-            + '<div class="dlg-hint" title="按音轨处理选中的音符：把同一音轨里连续重复的音符截短，并在每组音符之间保留固定空 tick。'
-            + '&#10;例子 (留空长度 = 2)：&#10;11111O2222OOO333444666 → 1111OO2222OOO3OO4OO6OO&#10;11OOO2223333 → 11OOO2OO33OO">'
-            + '<i class="fa-solid fa-circle-info"></i><span>截短同轨连续重复的音符，每组之间保留固定空位</span></div>'
+            + '<div class="dlg-hint" title="按音轨处理选中的音符：把同一音轨里连续重复的音符截短，每组只保留指定长度的延音。">'
+            + '<i class="fa-solid fa-circle-info"></i><span>截短同轨连续重复的音符，每组保留固定长度</span></div>'
             + '<div class="dlg-field">'
-            + '<span class="dlg-label">留空长度</span>'
+            + '<span class="dlg-label">保留长度</span>'
             + '<div class="dlg-slider-row">'
-            + '<input type="range" id="clear-sustain-gap" class="dlg-slider" min="0" max="16" step="1" value="2">'
-            + '<span class="dlg-slider-value" id="clear-sustain-gap-value">2 空位</span>'
+            + '<input type="range" id="clear-sustain-keep" class="dlg-slider" min="1" max="64" step="1" value="2">'
+            + '<input type="number" id="clear-sustain-keep-num" class="dlg-input dlg-num" min="1" max="512" step="1" value="2">'
+            + '<span class="dlg-unit">个</span>'
+            + '</div>'
+            + '<div class="dlg-preset-row" id="clear-sustain-presets"></div>'
+            + '<span class="dlg-footnote">每组连续延音只保留前 N 个音符，其余删除</span>'
             + '</div>'
             + '<div class="dlg-meter" id="clear-sustain-meter"></div>'
-            + '<div class="dlg-preset-row" id="clear-sustain-presets"></div>'
-            + '<span class="dlg-footnote">0 = 只删除同 tick 的完全重复音符；推荐 1-3</span>'
-            + '</div>'
             + '</div>'
             + '<div class="popup-actions">'
             + '<button class="popup-btn popup-btn-cancel" id="clear-sustain-cancel-btn">取消</button>'
@@ -184,28 +244,31 @@
         document.body.appendChild(wrapper);
         if (anchor && N.floatPopupContent) N.floatPopupContent(wrapper, anchor);
 
-        var gapInput = wrapper.querySelector('#clear-sustain-gap');
-        var gapValue = wrapper.querySelector('#clear-sustain-gap-value');
+        var keepInput = wrapper.querySelector('#clear-sustain-keep');
+        var keepNum = wrapper.querySelector('#clear-sustain-keep-num');
         var meter = wrapper.querySelector('#clear-sustain-meter');
         var presetRow = wrapper.querySelector('#clear-sustain-presets');
 
-        function renderGapPreview(v) {
-            gapValue.textContent = v + ' 空位';
+        // 每组画保留的音符, 末尾用虚框表示被删掉的部分
+        function renderKeepPreview(v) {
             meter.innerHTML = '';
-            // 3 组「音符 + 留空」示意
             for (var i = 0; i < 3; i++) {
-                var notes = document.createElement('span');
-                notes.className = 'm-note' + (i % 2 === 1 ? ' m-alt' : '');
-                meter.appendChild(notes);
-                var second = document.createElement('span');
-                second.className = 'm-note' + (i % 2 === 1 ? ' m-alt' : '');
-                meter.appendChild(second);
+                var shown = Math.min(v, 3);
+                for (var n = 0; n < shown; n++) {
+                    var note = document.createElement('span');
+                    note.className = 'm-note' + (i % 2 === 1 ? ' m-alt' : '');
+                    meter.appendChild(note);
+                }
+                if (v >= 4) {
+                    var more = document.createElement('span');
+                    more.className = 'm-gap-more';
+                    more.textContent = '×' + v;
+                    meter.appendChild(more);
+                }
                 if (i < 2) {
-                    for (var g = 0; g < Math.max(0, v); g++) {
-                        var gap = document.createElement('span');
-                        gap.className = 'm-gap';
-                        meter.appendChild(gap);
-                    }
+                    var cut = document.createElement('span');
+                    cut.className = 'm-gap m-gap-cut';
+                    meter.appendChild(cut);
                 }
             }
             var presets = presetRow.querySelectorAll('.dlg-preset');
@@ -214,25 +277,35 @@
             }
         }
 
-        var gapPresets = [0, 1, 2, 3, 4];
-        for (var pi = 0; pi < gapPresets.length; pi++) {
+        keepInput.addEventListener('input', function() {
+            keepNum.value = keepInput.value;
+            renderKeepPreview(parseInt(keepInput.value, 10) || 1);
+        });
+        keepNum.addEventListener('input', function() {
+            var v = parseInt(keepNum.value, 10);
+            if (isNaN(v) || v < 1) v = 1;
+            if (v > 512) v = 512;
+            keepInput.value = String(Math.min(v, parseInt(keepInput.max, 10)));
+            renderKeepPreview(v);
+        });
+
+        var keepPresets = [1, 2, 3, 4, 6];
+        for (var pi = 0; pi < keepPresets.length; pi++) {
             (function(v) {
                 var btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'dlg-preset';
                 btn.setAttribute('data-value', String(v));
-                btn.textContent = v === 0 ? '不留空' : ('留空 ' + v);
+                btn.textContent = '保留 ' + v;
                 btn.addEventListener('click', function() {
-                    gapInput.value = String(v);
-                    renderGapPreview(v);
+                    keepInput.value = String(v);
+                    keepNum.value = String(v);
+                    renderKeepPreview(v);
                 });
                 presetRow.appendChild(btn);
-            })(gapPresets[pi]);
+            })(keepPresets[pi]);
         }
-        gapInput.addEventListener('input', function() {
-            renderGapPreview(parseInt(this.value, 10) || 0);
-        });
-        renderGapPreview(parseInt(gapInput.value, 10) || 0);
+        renderKeepPreview(parseInt(keepInput.value, 10) || 2);
 
         function close() {
             var popup = $('clear-sustain-popup');
@@ -242,10 +315,10 @@
         wrapper.querySelector('#clear-sustain-close-x').addEventListener('click', close);
         wrapper.querySelector('#clear-sustain-cancel-btn').addEventListener('click', close);
         wrapper.querySelector('#clear-sustain-ok-btn').addEventListener('click', function() {
-            var gap = parseInt(gapInput.value, 10);
-            if (isNaN(gap) || gap < 0) gap = 0;
-            if (gap > 16) gap = 16;
-            applyClearSustain(gap);
+            var keep = parseInt(keepNum.value, 10);
+            if (isNaN(keep) || keep < 1) keep = 1;
+            if (keep > 512) keep = 512;
+            applyClearSustain(keep);
             close();
         });
 
@@ -318,8 +391,49 @@
         return { notes: out, removed: Object.keys(removeIds).length };
     }
 
+    // 按「保留长度」截短: 每组连续重复音符只保留前 keep 个
+    function trimSustainNotesByKeep(allNotes, targetNotes, keep) {
+        var byLayer = {};
+        for (var i = 0; i < targetNotes.length; i++) {
+            var n = targetNotes[i];
+            if (!byLayer[n.layer]) byLayer[n.layer] = [];
+            byLayer[n.layer].push(n);
+        }
+        for (var L in byLayer) {
+            if (byLayer.hasOwnProperty(L)) {
+                byLayer[L].sort(function(a, b) { return a.tick - b.tick; });
+            }
+        }
+
+        var removeIds = {};
+        for (var layerId in byLayer) {
+            if (!byLayer.hasOwnProperty(layerId)) continue;
+            var list = byLayer[layerId];
+            var runStart = 0;
+            while (runStart < list.length) {
+                var runEnd = runStart + 1;
+                while (runEnd < list.length &&
+                       list[runEnd].tick === list[runEnd - 1].tick + 1 &&
+                       list[runEnd].key === list[runStart].key &&
+                       list[runEnd].instrument === list[runStart].instrument) {
+                    runEnd++;
+                }
+                for (var idx = runStart + keep; idx < runEnd; idx++) {
+                    removeIds[list[idx].id] = true;
+                }
+                runStart = runEnd;
+            }
+        }
+
+        var out = [];
+        for (var j = 0; j < allNotes.length; j++) {
+            if (!removeIds[allNotes[j].id]) out.push(allNotes[j]);
+        }
+        return { notes: out, removed: Object.keys(removeIds).length };
+    }
+
     // 实际执行清除延音 (仅处理选中音符)
-    function applyClearSustain(gap) {
+    function applyClearSustain(keep) {
         if (!state.pianoRoll) return;
         var notes = state.pianoRoll.getNotes();
         var selected = state.pianoRoll.getSelectedNotes();
@@ -327,7 +441,7 @@
 
         pushUndo();
 
-        var res = trimSustainNotes(notes, selected, gap);
+        var res = trimSustainNotesByKeep(notes, selected, Math.max(1, keep));
         var newNotes = res.notes;
 
         state.pianoRoll.setNotes(newNotes);
@@ -337,7 +451,7 @@
         updateNoteCount();
         state.pianoRoll.render();
 
-        console.log('[Clear Sustain] 留空=' + gap + ', 删除了 ' + res.removed + ' 个音符');
+        console.log('[Clear Sustain] 保留=' + keep + ', 删除了 ' + res.removed + ' 个音符');
     }
 
     // ============ 上下起伏（跨音轨规律分布） ============
@@ -353,7 +467,7 @@
         if (existing) existing.remove();
 
         var html = '<div class="popup active" id="arpeggio-tracks-popup">'
-            + '<div class="popup-content" style="max-width:460px;">'
+            + '<div class="popup-content arp-dialog">'
             + '<div class="settings-header">'
             + '<i class="fa-solid fa-arrow-up-right-dots"></i>'
             + '<h4>上下起伏</h4>'

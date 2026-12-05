@@ -1,13 +1,13 @@
 <div align="center">
 
 <!-- LOGO为AI生成 -->
-<img src="/docs/logo.jpg" alt="MiauNoteBlock" width="1280" />
+<img src="docs/logo.jpg" alt="MiauNoteBlock" width="1280" />
 
-# MiauNoteBlock
+# MiauNoteBlock - 新一代NBS编辑器
 
 **一款完全在浏览器中运行的跨平台我的世界音符盒（NBS）音乐编辑器。**
 
-*编曲、编辑、试听、导出，全程无需安装，功能丰富，让自动化辅助你快速编曲！*
+*编曲、编辑、试听、导出，全程无需安装，功能强大、丰富，让自动化辅助你快速编曲！*
 
 ![Version](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fomninbs%2FMiauNoteBlock%2Fmain%2Fconfig.yaml&query=$.release.version&label=Version&color=4a90d9&style=for-the-badge)
 [![Stars](https://img.shields.io/github/stars/omninbs/MiauNoteBlock?style=for-the-badge&logo=github&color=f2b705)](https://github.com/omninbs/MiauNoteBlock/stargazers)
@@ -36,65 +36,64 @@
 
 ## ✨ 功能特性
 
-<table>
-<tr><td width="50%" valign="top">
+### 🎼 编辑
 
-**🎼 编辑**
-- Canvas 实现的完整**钢琴卷帘**编辑器
-- 标准 `.nbs` 导入 / 导出
-- 画笔、橡皮、选择、演奏等多种工具
-- 框选多选、复制粘贴、撤销重做
-- 音符查找 / 替换（Ctrl+F）
-- 音轨管理、音量与音色控制
-- 音符点击次数 / 方块名叠加显示
+- **多种功能**：音符查找 / 替换（Ctrl+F）、延音填充、延音消除、歌曲有损压缩。
+- **片段模式**：使用FL Studio的方式去编辑你的歌曲，允许分割、组合、编辑片段。
+- **支持多端**：针对 手机端横屏 / 竖屏 和 平板 等触控屏设备进行了优化，你完全可以使用任意设备完成NBS的试听和编辑。
+- **音调偏移**：选择了音符，使用滚轮即可快速偏移，按住Shift+滚轮可以偏移八度。
+- **自由视图**：允许自由缩放、移动编辑区。
+- **视觉特效**：可以开启视觉特效，以提高在播放时的视觉效果。
 
-</td><td width="50%" valign="top">
+### 🎧 MIDI转NBS
 
-**🎧 音频与 MIDI**
-- **MIDI 导入 / 导出**，完全离线
-- **八度转换算法**：在尽量不损失听感的前提下把音乐塞进音符盒音域
-- **GM 音色拟合**：把 MIDI 的 General MIDI 音色映射到 NBS 音色，并按乐器自动配置高 / 低替代音色
-- **延音轨道自动识别**：风琴、弦乐、Pad 等持续型音色自动启用延音
-- 支持 **SoundFont（SF3 / SF2）**，基于 SpessaSynth，失败时回退内置合成器
-- 在浏览器内直接渲染导出 **MP3 / WAV**
+- **MIDI导入**：领先的MIDI转NBS生成器。
+- **八度转换算法**：在尽量不损失听感的前提下，把音符通过音色替代来转换到八度范围内。
+- **延音轨道**：智能检测延音，并通过智能音量淡出实现极佳听感。
+- **处理音域**：在保证八度范围内，通过智能替换音色以达到最大听感体验。
+- **音色拟合**：使用多种NBS音色去尽可能还原MIDI音色，默认自动检测并选择最优选项。
+- **声部分离**：分离旋律的声部到不同轨道，让工程更加标准化。
+- **片段分割**：自动寻找重复旋律和音符，将其分割为多个片段。
 
-</td></tr>
-<tr><td width="50%" valign="top">
+### 🐈 更多
 
-**🐈 更多**
 - **自定义音色**：导入自己的采样，本地保存（元数据存 `localStorage`，音频存 `IndexedDB`）
-- **歌曲压缩**：基于感知模型的音符精简，从「仅去重」到强力压缩，并实时预估体积
-- **QWERTY 演奏模式**：把网格当成乐器来弹
-- 创作辅助工具，让编排更顺手
-- 完全**离线构建**（`file://`），音频内嵌可直接双击打开
+- **歌曲压缩**：通过物理声音判断，在不大幅度降低听感的情况下，通过算法删除存在感低的音符，来减少歌曲总音符数量。
+- **创作辅助工具**：提高编曲效率，可一键实现填充延音等高效创作辅助。
+- **个性化设置**：最重要的是一个好心情，所以本软件支持自定义背景图片，且提供了一些个性化选项。
 
-</td><td width="50%" valign="top">
+## 🖼️ 截图
 
-**🌍 平台**
-- 任何现代浏览器都能跑，**免安装**就是我们的特点；原生桌面 / 移动客户端已在计划中，用来摆脱浏览器的多余界面。
-- **触控优化**：画笔 / 橡皮连续涂抹、双指平移、横屏抽屉
-- **10 种界面语言**（AI 翻译）
-- 仿 WinUI 3 / Fluent Design 的自适应主题，含 Mica / Acrylic 半透明材质
-
-</td></tr>
+<table>
+<tr>
+<td align="center" width="50%"><img src="docs/pics1.png" alt="音色拟合" style="width:100%;height:100%;aspect-ratio: 945 / 593;overflow:hidden;"></td>
+<td align="center" width="50%"><img src="docs/pics2.png" alt="后处理" style="width:100%;height:100%;aspect-ratio: 945 / 593;overflow:hidden;"></td>
+</tr>
+<tr>
+<td align="center" width="50%"><img src="docs/pics3.png" alt="脚本设置" ></td>
+<td align="center" width="50%"><img src="docs/pics4.png" alt="轨道查看" ></td>
+</tr>
+<tr>
+<td align="center" width="50%"><img src="docs/pics7.png" alt="右键菜单" ></td>
+<td align="center" width="50%"><img src="docs/pics8.png" alt="功能展示" ></td>
+</tr>
+<tr>
+<td align="center" width="50%"><img src="docs/pics5.png" alt="NBS模式" ></td>
+<td align="center" width="50%"><img src="docs/pics6.png" alt="片段模式" ></td>
+</tr>
 </table>
 
 ## 🌍 支持的界面语言
 
-| 语言 | Locale |
-| --- | --- |
-| English (United States) | `en-US` |
-| 简体中文 | `zh-CN` |
-| Español | `es-ES` |
-| Português (Brasil) | `pt-BR` |
-| Русский | `ru-RU` |
-| Deutsch | `de-DE` |
-| Français | `fr-FR` |
-| 日本語 | `ja-JP` |
-| 한국어 | `ko-KR` |
-| Bahasa Indonesia | `id-ID` |
+| 语言 | Locale | 语言 | Locale |
+| --- | --- | --- | --- |
+| English (United States) | `en-US` | 简体中文 | `zh-CN` |
+| Español | `es-ES` | Português (Brasil) | `pt-BR` |
+| Русский | `ru-RU` | Deutsch | `de-DE` |
+| Français | `fr-FR` | 日本語 | `ja-JP` |
+| 한국어 | `ko-KR` | Bahasa Indonesia | `id-ID` |
 
-翻译由 AI 生成，可能并不完全准确。
+> 翻译由 AI 生成，可能并不完全准确。
 
 ## 🚀 本地运行
 
@@ -103,10 +102,21 @@
 ```bash
 # 安装 Python 依赖
 pip install fastapi uvicorn pyyaml
+```
 
+正常启动服务：
+```bash
 # 启动服务（读取 config.yaml，默认端口 8000）
 python app.py
 ```
+
+启动带自动更新的服务（不推荐）：
+```bash
+# 自动服务仓库Release检查更新，配置文件可配置间隔
+python app.py --auto-update
+```
+> [!WARNING]
+> 处于安全考虑，**不要开启自动更新功能！**除非你的服务器不重要！
 
 访问 `http://127.0.0.1:8000`。首次启动会自动生成 `config.yaml`，用于配置监听地址与端口、隐私声明、应用内更新日志、SoundFont 下载地址以及 SEO 元数据。
 
@@ -143,7 +153,7 @@ node build_local.js    # Windows 下也可直接双击 build_local.bat
 
 ## 🤖 关于 AI 生成的代码
 
-**本项目约 70% 的代码由 AI 编写。**
+**本项目约 80% 的代码由 AI 编写。**
 
 > 虽然它不能保证代码质量完美，但事实证明 AI 确实令人印象深刻。由于个人习惯，有些代码缺乏完美的注释，并充斥着 AI 生成的无关备注。阅读代码时，你可以让 AI 提供协助。
 

@@ -24,6 +24,94 @@
         return SEG_LANE_COLORS[idx % SEG_LANE_COLORS.length];
     }
 
+    // 给每条 NBS 轨道分配唯一标识: 片段轨道据 uid 定位自己的 NBS 轨道,
+    // 即使 NBS 轨道被上移/下移/拖拽排序, 层号变化也不会丢失归属。
+    function ensureLayerUids() {
+        var layers = (state.song && state.song.layers) ? state.song.layers : null;
+        if (!Array.isArray(layers)) return;
+        if (typeof state._layerUidSeq !== 'number') state._layerUidSeq = 0;
+        var used = {};
+        for (var i = 0; i < layers.length; i++) {
+            if (layers[i] && layers[i].uid) used[layers[i].uid] = true;
+        }
+        for (var j = 0; j < layers.length; j++) {
+            var l = layers[j];
+            if (!l) continue;
+            if (l.uid && used[l.uid]) continue;
+            var uid;
+            do {
+                uid = 'ly_' + Date.now().toString(36) + '_' + (++state._layerUidSeq);
+            } while (used[uid]);
+            l.uid = uid;
+            used[uid] = true;
+        }
+    }
+
+    // 按 uid 解析片段轨道当前对应的 NBS 层号 (返回升序数组)
+    function segmentResolveLayerUids(lane) {
+        if (!lane || !Array.isArray(lane.layerUids) || !lane.layerUids.length) return null;
+        var layers = (state.song && state.song.layers) || [];
+        var out = [];
+        for (var i = 0; i < lane.layerUids.length; i++) {
+            for (var j = 0; j < layers.length; j++) {
+                if (layers[j] && layers[j].uid === lane.layerUids[i]) {
+                    if (out.indexOf(j) < 0) out.push(j);
+                    break;
+                }
+            }
+        }
+        out.sort(function(a, b) { return a - b; });
+        return out.length ? out : null;
+    }
+
+    // 层号 -> 所属片段轨道颜色 (供 NBS 音轨栏/音符面板标注使用)
+    // 三层兜底: uid 解析 → lane.layerKeys → 片段音符所在层
+    function buildNbsLayerColorMap() {
+        ensureLayerUids();
+        var lanes = state.segmentLanes || [];
+        var segs = state.segments || [];
+        var map = {};
+        for (var i = 0; i < lanes.length; i++) {
+            var ln = lanes[i];
+            if (!ln || ln.special) continue;
+            var color = (typeof ln.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(ln.color))
+                ? ln.color : laneColorAt(ln, i);
+            if (!color) continue;
+            var idxs = segmentResolveLayerUids(ln);
+            if (!idxs) {
+                if (Array.isArray(ln.layerKeys)) idxs = ln.layerKeys.slice();
+                else if (isFinite(ln.layerKey)) idxs = [ln.layerKey];
+            }
+            if (!idxs || !idxs.length) {
+                // 没有 uid / layerKeys (旧工程首次打开): 用片段音符所在层推断,
+                // 并按连续区间补齐, 让没有音符的空层也能显示同一片段轨道的颜色
+                var seen = {};
+                var minL = Infinity, maxL = -Infinity;
+                idxs = [];
+                for (var s = 0; s < segs.length; s++) {
+                    if (segs[s].lane !== i) continue;
+                    var ns = segs[s].notes || [];
+                    for (var n = 0; n < ns.length; n++) {
+                        var L = ns[n].layer;
+                        if (!isFinite(L)) continue;
+                        if (!seen[L]) { seen[L] = true; idxs.push(L); }
+                        if (L < minL) minL = L;
+                        if (L > maxL) maxL = L;
+                    }
+                }
+                if (idxs.length) {
+                    idxs = [];
+                    for (var rl = minL; rl <= maxL; rl++) idxs.push(rl);
+                }
+            }
+            for (var k = 0; k < idxs.length; k++) {
+                var lay = idxs[k];
+                if (isFinite(lay) && map[lay] === undefined) map[lay] = color;
+            }
+        }
+        return map;
+    }
+
     function segmentEnsureLanes() {
         if (!Array.isArray(state.segmentLanes)) state.segmentLanes = [];
         if (state.segmentLanes.length === 0) {
@@ -672,6 +760,9 @@
     N.SEG_LANE_COLORS = SEG_LANE_COLORS;
     N.laneColorAt = laneColorAt;
     N.segmentEnsureLanes = segmentEnsureLanes;
+    N.ensureLayerUids = ensureLayerUids;
+    N.segmentResolveLayerUids = segmentResolveLayerUids;
+    N.buildNbsLayerColorMap = buildNbsLayerColorMap;
     N.segmentEnsureEmptyLane = segmentEnsureEmptyLane;
     N.buildSegmentTracks = buildSegmentTracks;
     N.segmentBuildChannelSplit = segmentBuildChannelSplit;

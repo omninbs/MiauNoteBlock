@@ -1,0 +1,1007 @@
+/* 09-mobile.css — 移动端顶栏、抽屉与触控适配 */
+/* ==================================================================
+   24. 移动端顶栏: 进度信息 + 侧边抽屉
+   ------------------------------------------------------------------
+   竖屏 / 窄屏 (max-width: 768px):
+     顶栏左侧保留 文件 / 保存 / 撤销 / 重做, 右侧改为进度信息
+     (实际秒数 · 速度 · 节拍进度); 原右侧按钮全部收进抽屉, 只留一个按钮打开。
+   手机横屏 (orientation: landscape + max-height: 500px + 触屏):
+     视口高度紧张, 顶栏按钮按从左到右顺序全部收进抽屉, 顶栏只剩
+     抽屉按钮 + 速度 + 节拍; 实际秒数移到底部状态栏 (状态栏略微加高)。
+   顶栏原有的绝对 tick 进度 (状态栏 #progress-time) 不变。
+   ================================================================== */
+
+/* ---------- 进度信息 (全端可见) ----------
+   桌面端: 时间 + 节拍 (速度由顶栏原有的速度输入框承担)
+   移动端: 时间 + 速度芯片 + 节拍 (速度输入框收进抽屉) */
+.mobile-bar-progress {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 var(--space-1) 0 var(--space-2);
+    overflow: hidden;
+}
+.mbp-group {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+}
+/* 抽屉按钮与速度芯片只在移动端出现 (带父选择器提高特异性, 否则会被 .mbp-chip 的 display 覆盖) */
+.mobile-bar-progress .mbp-drawer-btn,
+.mobile-bar-progress .mbp-tempo {
+    display: none;
+}
+
+/* 实际秒数: 当前时间为主, 全长弱一档 (两级文字色承载层级) */
+.mbp-time {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    font-family: var(--font-family-mono);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+    white-space: nowrap;
+}
+.mbp-time-current {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+.mbp-time-total {
+    font-size: 10px;
+    font-weight: 400;
+    color: var(--text-tertiary);
+}
+
+/* 速度 / 节拍: 同一套小方框 */
+.mbp-chip {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    box-sizing: border-box;
+    height: 26px;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: var(--radius-sm);
+    background: var(--ctrl-fill-default);
+    color: var(--text-primary);
+    font-family: var(--font-family-mono);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+/* ==========================================================================
+   MIDI 导入弹窗 · v2 布局 (侧边导航 + 信息胶囊 + 卡片式设置)
+   ========================================================================== */
+#midi-popup .midi-import-dialog {
+    width: min(900px, calc(100vw - 24px));
+    max-width: min(900px, calc(100vw - 24px));
+    height: min(560px, calc(100svh - 28px));
+    max-height: calc(100svh - 28px);
+    overflow: hidden;
+}
+
+/* 标题栏: 圆形图标 + 标题/文件名两行 */
+#midi-popup .midi-header {
+    gap: 10px;
+    padding: 12px 16px 10px;
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+}
+#midi-popup .midi-header-glyph {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9px;
+    background: rgba(76, 194, 255, 0.14);
+    color: var(--accent);
+    font-size: 15px;
+}
+#midi-popup .midi-header-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+#midi-popup .midi-header-copy h4 {
+    flex: none;
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+#midi-popup .midi-header-file {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--text-tertiary);
+}
+
+/* 文件信息胶囊 */
+#midi-popup .midi-file-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 16px;
+    background: transparent;
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+}
+#midi-popup .midi-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--ctrl-fill-default);
+    border: 1px solid var(--ctrl-stroke-default);
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+#midi-popup .midi-meta-chip i {
+    font-size: 10px;
+    color: var(--accent);
+}
+
+/* 主体: 左侧导航 + 右侧内容 */
+#midi-popup .midi-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+}
+#midi-popup .midi-tabs {
+    flex: 0 0 150px;
+    width: 150px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 10px 8px;
+    border-bottom: none;
+    border-right: 1px solid var(--ctrl-stroke-default);
+    background: rgba(255, 255, 255, 0.015);
+    overflow-y: auto;
+}
+#midi-popup .midi-tab {
+    flex: 0 0 auto;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 9px;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+    transition: background var(--anim-fast), color var(--anim-fast);
+}
+#midi-popup .midi-tab i {
+    width: 16px;
+    text-align: center;
+    font-size: 13px;
+    opacity: 0.85;
+}
+#midi-popup .midi-tab:hover {
+    background: var(--ctrl-fill-hover);
+    color: var(--text-primary);
+}
+#midi-popup .midi-tab.active {
+    background: rgba(76, 194, 255, 0.16);
+    color: var(--accent);
+    border-bottom-color: transparent;
+}
+#midi-popup .midi-tab-content {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* 设置卡片 */
+#midi-popup .midi-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 14px 16px 18px;
+    border-top: none;
+}
+#midi-popup .midi-group {
+    display: flex;
+    flex-direction: column;
+}
+#midi-popup .midi-group-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 6px;
+}
+#midi-popup .midi-group-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-primary);
+}
+#midi-popup .midi-group-title i {
+    font-size: 11px;
+    color: var(--accent);
+    opacity: 0.9;
+}
+#midi-popup .midi-group-desc {
+    margin: 0 0 0 18px;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--text-tertiary);
+}
+#midi-popup .midi-card {
+    display: flex;
+    flex-direction: column;
+    padding: 2px 12px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.025);
+}
+#midi-popup .midi-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    min-height: 36px;
+    padding: 4px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+    font-size: 12.5px;
+    color: var(--text-secondary);
+}
+#midi-popup .midi-card > .midi-row:last-child {
+    border-bottom: none;
+}
+#midi-popup .midi-row-sub {
+    padding-left: 2px;
+}
+#midi-popup .midi-note-bar {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--ctrl-fill-tertiary);
+    color: var(--text-tertiary);
+    font-size: 11px;
+    line-height: 1.55;
+}
+#midi-popup .midi-note-bar i {
+    margin-top: 2px;
+    font-size: 10px;
+}
+
+/* 音轨 / 音色面板留白 */
+#midi-popup #midi-tab-tracks,
+#midi-popup #midi-tab-timbre {
+    padding: 12px 16px 16px;
+}
+
+/* 底部操作栏 */
+#midi-popup .popup-actions {
+    margin-top: 0;
+    padding: 10px 16px;
+    gap: 8px;
+    border-top: 1px solid var(--ctrl-stroke-default);
+    background: rgba(255, 255, 255, 0.015);
+}
+
+@media (max-width: 768px) {
+    #midi-popup .midi-body {
+        flex-direction: column;
+    }
+    #midi-popup .midi-tabs {
+        flex: 0 0 auto;
+        width: auto;
+        flex-direction: row;
+        align-items: center;
+        gap: 2px;
+        padding: 0 8px;
+        border-right: none;
+        border-bottom: 1px solid var(--ctrl-stroke-default);
+        overflow-x: auto;
+        overflow-y: hidden;
+    }
+    #midi-popup .midi-tab {
+        flex: 0 0 auto;
+        width: auto;
+        gap: 6px;
+        padding: 9px 10px;
+    }
+    #midi-popup .midi-settings {
+        padding: 12px 12px 16px;
+        gap: 12px;
+    }
+}
+.mbp-beat-sep {
+    margin: 0 1px;
+    color: var(--text-tertiary);
+}
+
+/* ---------- 抽屉条目 (竖屏 / 横屏共用, 抽屉面板本身只在移动端显示) ---------- */
+.drawer-group + .drawer-group {
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--ctrl-stroke-default);
+}
+.drawer-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 40px;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.2;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--anim-fast);
+}
+/* 图标覆盖面积大于文字, 用更浅的一档颜色与文字配平 */
+.drawer-item .drawer-icon {
+    flex: 0 0 auto;
+    width: 18px;
+    font-size: 15px;
+    text-align: center;
+    color: var(--text-secondary);
+}
+.drawer-item:hover {
+    background: var(--ctrl-fill-secondary);
+}
+.drawer-item:active {
+    background: var(--ctrl-fill-pressed);
+}
+.drawer-item:disabled {
+    color: var(--text-disabled);
+    pointer-events: none;
+}
+.drawer-item:disabled .drawer-icon {
+    color: var(--text-disabled);
+}
+
+/* ==================================================================
+   24a. 移动端共用样式 (竖屏 + 手机横屏)
+   ================================================================== */
+@media (max-width: 768px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+    /* 速度输入框与右侧按钮组收进抽屉 (抽屉内容由 20-mobile.js 生成) */
+    .toolbar-tempo-section,
+    .toolbar-right {
+        display: none !important;
+    }
+
+    /* 顶栏左侧按钮: 紧凑一档, 把宽度让给进度信息 */
+    .toolbar .toolbar-section .toolbar-btn {
+        min-width: 28px;
+        min-height: 28px;
+        padding: 7px;
+        font-size: 13px;
+    }
+    .toolbar .toolbar-section .toolbar-btn .icon {
+        font-size: 15px;
+    }
+
+    /* 进度信息: 占满剩余宽度并靠右 (样式主体在基础层, 这里只覆盖布局与移动端专属控件) */
+    .mobile-bar-progress {
+        flex: 1 1 auto;
+        gap: var(--space-1);
+        padding-left: var(--space-1);
+        justify-content: flex-end;
+    }
+
+    /* 移动端顶栏的竖分隔线在窄屏是噪声 (标题已隐藏, 线后面没有内容), 同时让出宽度 */
+    .toolbar > .toolbar-section > .toolbar-divider {
+        display: none;
+    }
+
+    .mobile-bar-progress .mbp-drawer-btn {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-primary);
+        font-size: 14px;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .mobile-bar-progress .mbp-drawer-btn:active {
+        background: var(--ctrl-fill-secondary);
+    }
+
+    /* 速度控件: 上下拖动调整, 点击就地在框内输入 */
+    .mobile-bar-progress .mbp-tempo {
+        display: inline-flex;
+        padding: 0;
+        cursor: ns-resize;
+        touch-action: none;
+        transition: border-color var(--anim-fast);
+    }
+    .mbp-tempo.is-dragging,
+    .mbp-tempo.is-editing {
+        border-color: var(--accent);
+    }
+    .mbp-tempo-readout {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        box-sizing: border-box;
+        width: 100%;
+        height: 100%;
+        padding: 0 var(--space-2);
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-variant-numeric: inherit;
+        line-height: 1;
+        cursor: ns-resize;
+        touch-action: none;
+    }
+    .mbp-tempo-unit {
+        font-size: 10px;
+        color: var(--text-secondary);
+    }
+    .mbp-tempo.is-editing .mbp-tempo-readout {
+        display: none;
+    }
+    .mbp-tempo-input {
+        display: none;
+        box-sizing: border-box;
+        width: 100%;
+        height: 100%;
+        padding: 0 6px;
+        border: 0;
+        background: transparent;
+        color: var(--text-primary);
+        font-family: var(--font-family-mono);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        text-align: center;
+        outline: none;
+        -moz-appearance: textfield;
+    }
+    .mbp-tempo.is-editing .mbp-tempo-input {
+        display: block;
+    }
+    .mbp-tempo-input::-webkit-outer-spin-button,
+    .mbp-tempo-input::-webkit-inner-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+    }
+
+    /* ---------- 侧边抽屉 ---------- */
+    .landscape-drawer {
+        display: flex;
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 10005;
+        flex-direction: column;
+        box-sizing: border-box;
+        width: min(320px, 82vw);
+        background: var(--mica-base);
+        backdrop-filter: var(--surface-blur);
+        -webkit-backdrop-filter: var(--surface-blur);
+        border-left: 1px solid var(--ctrl-stroke-default);
+        box-shadow: -12px 0 32px rgba(0, 0, 0, 0.36);
+        transform: translateX(101%);
+        transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+        pointer-events: none;
+    }
+    .landscape-drawer.visible {
+        transform: translateX(0);
+        pointer-events: auto;
+    }
+    .landscape-drawer-mask {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 10004;
+        background: rgba(0, 0, 0, 0.45);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.22s ease;
+    }
+    .landscape-drawer-mask.visible {
+        opacity: 1;
+        pointer-events: auto;
+    }
+    .landscape-drawer-header {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: space-between;
+        padding: var(--space-2) var(--space-3);
+        border-bottom: 1px solid var(--ctrl-stroke-default);
+    }
+    .landscape-drawer-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text-primary);
+    }
+    .landscape-drawer-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 18px;
+        line-height: 1;
+        cursor: pointer;
+    }
+    .landscape-drawer-close:active {
+        background: var(--ctrl-fill-secondary);
+    }
+    .landscape-drawer-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: var(--space-2);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    /* ---------- 抽屉子页: 带菜单的按钮 (文件 / 功能) 在这里展开 ---------- */
+    .drawer-subpage {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: var(--space-2);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+    }
+    .drawer-subpage[hidden] {
+        display: none;
+    }
+    /* 从抽屉返回: header 左侧, 只在子页时出现 */
+    .landscape-drawer-back {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        margin-right: var(--space-2);
+        padding: 0;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-primary);
+        font-size: 14px;
+        cursor: pointer;
+    }
+    .landscape-drawer.is-subpage .landscape-drawer-back {
+        display: inline-flex;
+    }
+    .landscape-drawer.is-subpage .landscape-drawer-body {
+        display: none;
+    }
+    .landscape-drawer-back:active {
+        background: var(--ctrl-fill-secondary);
+    }
+    /* 搬进抽屉的菜单: 取消浮层定位与阴影, 按列表铺满 */
+    .drawer-subpage .file-menu,
+    .drawer-subpage .functions-menu,
+    .drawer-subpage .toolbar-more-menu {
+        position: static !important;
+        left: auto !important;
+        top: auto !important;
+        right: auto !important;
+        bottom: auto !important;
+        width: 100% !important;
+        max-width: none !important;
+        max-height: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        overflow: visible !important;
+    }
+    .drawer-subpage .file-menu-item,
+    .drawer-subpage .functions-menu-item {
+        border-radius: var(--radius-sm);
+        padding: 10px var(--space-2);
+        font-size: 13px;
+    }
+    .drawer-subpage .file-menu-item:active,
+    .drawer-subpage .functions-menu-item:active {
+        background: var(--ctrl-fill-secondary);
+    }
+    .drawer-subpage .file-menu-divider {
+        margin: var(--space-1) 0;
+        background: var(--ctrl-stroke-default);
+    }
+}
+
+/* ==================================================================
+   24b. 手机竖屏 / 窄屏: 顶栏左侧保留按钮, 进度信息靠右
+   ================================================================== */
+@media (max-width: 768px) {
+    .mobile-bar-progress {
+        justify-content: flex-end;
+    }
+}
+
+/* ==================================================================
+   24c. 手机横屏: 隐藏顶栏, 进度信息移到底部工具栏, 抽屉按钮悬浮右上角
+   ================================================================== */
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+    /* 顶栏整条隐藏 (按钮全在抽屉里, 没有常驻按钮需要留在顶栏) */
+    .toolbar {
+        display: none !important;
+    }
+    /* 进度信息此时被 20-mobile.js 移入底部状态栏, 这里只控制排布 */
+    .mobile-bar-progress {
+        flex: 0 1 auto;
+        justify-content: flex-end;
+        padding: 0;
+        gap: 6px;
+        overflow: visible;
+    }
+    /* 抽屉按钮: 横屏时被 JS 移到 body, 悬浮在右上角 */
+    .mbp-drawer-floating {
+        display: inline-flex !important;
+        position: fixed;
+        top: 6px;
+        right: 8px;
+        z-index: 9996;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 30px;
+        padding: 0;
+        border: 1px solid var(--ctrl-stroke-default);
+        border-radius: var(--radius-sm);
+        background: rgba(32, 32, 32, 0.82);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+        color: var(--text-primary);
+        font-size: 14px;
+        cursor: pointer;
+    }
+    /* 抽屉打开时隐藏悬浮按钮 (避免压在抽屉上) */
+    .mbp-drawer-floating.is-hidden {
+        display: none !important;
+    }
+    /* 时间/速度/节拍都在底栏, 保持可见 */
+    .mbp-time {
+        display: flex;
+    }
+    .mbp-chip {
+        height: 24px;
+    }
+    .mbp-chip,
+    .mbp-tempo-input {
+        font-size: 11px;
+    }
+
+    /* 抽屉在矮视口里要能一屏放下全部条目 (10 项), 因此比竖屏更紧凑 */
+    .landscape-drawer-header {
+        padding: 6px var(--space-3);
+    }
+    .landscape-drawer-body {
+        padding: 6px;
+    }
+    .drawer-group + .drawer-group {
+        margin-top: var(--space-1);
+        padding-top: var(--space-1);
+    }
+    .drawer-item {
+        min-height: 32px;
+        font-size: 12.5px;
+    }
+    .drawer-item .drawer-icon {
+        font-size: 14px;
+    }
+
+    /* 底部状态栏: 略微加高, 容纳进度信息的两行时间 (原 28px) */
+    :root {
+        --status-height: 38px;
+    }
+    .status-bar,
+    #status-bar {
+        height: 38px !important;
+    }
+}
+
+/* 极窄屏: 再压一档, 保证三块进度信息不换行 */
+@media (max-width: 360px) {
+    .mbp-time-current {
+        font-size: 12px;
+    }
+    .mbp-time-total {
+        font-size: 9px;
+    }
+    .mbp-chip {
+        font-size: 11px;
+        padding: 0 6px;
+    }
+    .mbp-tempo-unit {
+        display: none;
+    }
+    .mbp-tempo-readout {
+        padding: 0 6px;
+    }
+}
+
+/* ==================================================================
+   24d. 顶栏溢出逐级压缩
+   由 20-mobile.js 的 refreshMobileProgressLayout() 按实际测量结果切换,
+   与项目既有的 .toolbar-compact 同一套思路: 先牺牲装饰 (单位/内边距),
+   再牺牲字号, 最后才是左侧按钮的触控尺寸。两级都不够时才会真的溢出。
+   ================================================================== */
+/* 第一级: 只压进度信息自身, 桌面/移动都适用 */
+.toolbar.mp-compact .mbp-group {
+    gap: 4px;
+}
+.toolbar.mp-compact .mbp-chip {
+    padding: 0 6px;
+    font-size: 11px;
+}
+.toolbar.mp-compact .mbp-tempo-readout {
+    padding: 0 6px;
+}
+.toolbar.mp-compact .mbp-tempo-unit {
+    display: none;
+}
+.toolbar.mp-compact .mbp-time-current {
+    font-size: 12px;
+}
+.toolbar.mp-compact .mbp-time-total {
+    font-size: 9px;
+}
+
+/* 第二级: 连顶栏按钮一起压 (仅移动端, 不干扰桌面顶栏) */
+@media (max-width: 768px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+    .toolbar.mp-ultra .mbp-time-current {
+        font-size: 11px;
+    }
+    .toolbar.mp-ultra .mbp-chip {
+        padding: 0 5px;
+        font-size: 10px;
+    }
+    .toolbar.mp-ultra .toolbar-section .toolbar-btn {
+        min-width: 24px;
+        min-height: 24px;
+        padding: 4px;
+    }
+    .toolbar.mp-ultra .toolbar-section .toolbar-btn .icon {
+        font-size: 13px;
+    }
+}
+
+/* ==================================================================
+   「添加」下拉按钮的菜单 —— 与 canvas 按钮拼合成一个完整下拉框
+   (按钮由 canvas 绘制, 菜单是 HTML; 同宽/同色/相接侧直角/无接缝边框)
+   ================================================================== */
+.context-menu.add-track-dropdown {
+    min-width: 0 !important;
+    padding: 3px 0 !important;
+    border-radius: 0 0 6px 6px !important;
+    border: 1px solid rgba(78, 205, 196, 0.42) !important;
+    border-top: 0 !important;
+    background-color: rgba(18, 18, 42, 0.98) !important;
+    background-image: linear-gradient(rgba(78, 205, 196, 0.08), rgba(78, 205, 196, 0.08)) !important;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45) !important;
+    animation: none;
+    overflow: hidden;
+}
+.context-menu.add-track-dropdown.open-up {
+    border-radius: 6px 6px 0 0 !important;
+    border-top: 1px solid rgba(78, 205, 196, 0.42) !important;
+    border-bottom: 0 !important;
+}
+.context-menu.add-track-dropdown .context-menu-item {
+    padding: 7px 11px;
+    font-size: 12px;
+    color: #d6e8ea;
+}
+.context-menu.add-track-dropdown .context-menu-item i {
+    color: #5fd3c9;
+}
+.context-menu.add-track-dropdown .context-menu-item:hover {
+    background: rgba(78, 205, 196, 0.16);
+    color: #ffffff;
+}
+.context-menu.add-track-dropdown .context-menu-item:hover i {
+    color: #8ff0e8;
+}
+
+/* ==================================================================
+   触屏体验: 去掉「粘滞 hover」
+   ------------------------------------------------------------------
+   触屏没有真正的悬浮态, 手指点过之后 :hover 会一直留在该元素上,
+   界面看起来像被选中。这里在无悬浮能力的设备上把常用控件还原为静息态,
+   交互反馈继续由 :active (按下) 承担。
+   ================================================================== */
+@media (hover: none) {
+    .toolbar-btn:hover,
+    .toolbar-more-btn:hover,
+    .functions-menu-item:hover,
+    .drawer-item:hover,
+    .file-menu-item:hover,
+    .editor-tab:hover,
+    .editor-tab-close:hover,
+    .seg-lane-add:hover {
+        background: transparent;
+    }
+    .seg-lane-row .seg-lane-color:hover {
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+    }
+    .editor-tab-close:hover {
+        background: transparent;
+        color: inherit;
+    }
+    .toolbar-btn.primary:hover,
+    .toolbar-btn.toolbar-tempo-btn:hover,
+    .toolbar-btn.filled:hover {
+        background: var(--ctrl-fill-default);
+    }
+    .context-menu .context-menu-item:hover,
+    .context-menu.add-track-dropdown .context-menu-item:hover {
+        background: transparent;
+        color: inherit;
+    }
+    .context-menu.add-track-dropdown .context-menu-item:hover i {
+        color: #5fd3c9;
+    }
+    /* 旋钮只保留静息描边, 避免「点过就一直亮」 */
+    .seg-lane-knob:hover {
+        box-shadow:
+            inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+            0 1px 3px rgba(0, 0, 0, 0.5);
+    }
+}
+
+
+/* ==================================================================
+   个性化背景: 填充方式 / 底色 / 视频 (新增)
+   ================================================================== */
+.settings-color-input {
+    width: 44px;
+    height: 26px;
+    padding: 2px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: var(--radius-sm);
+    background: var(--ctrl-fill-default);
+    cursor: pointer;
+}
+.popup-content .settings-row.bg-fill-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+}
+.bg-fill-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+}
+.bg-fill-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 4px 5px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: 8px;
+    background: var(--ctrl-fill-tertiary);
+    color: var(--text-secondary);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: border-color var(--anim-fast), background var(--anim-fast), color var(--anim-fast);
+}
+.bg-fill-card:hover {
+    background: var(--ctrl-fill-hover);
+    border-color: var(--ctrl-stroke-hover);
+}
+.bg-fill-card.active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--text-primary);
+}
+.bg-fill-preview {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 34px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.35);
+}
+.bg-fill-preview::before {
+    content: '';
+    position: absolute;
+    border-radius: 3px;
+    background: linear-gradient(135deg, rgba(140, 190, 255, 0.85), rgba(110, 220, 190, 0.75));
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+.fill-cover::before { inset: 4px; }
+.fill-contain::before { top: 9px; bottom: 9px; left: 4px; right: 4px; }
+.fill-stretch::before { inset: 4px; }
+.fill-tile::before {
+    inset: 5px;
+    background:
+        linear-gradient(135deg, rgba(140, 190, 255, 0.85), rgba(110, 220, 190, 0.75)) 0 0 / 9px 9px,
+        linear-gradient(135deg, rgba(140, 190, 255, 0.85), rgba(110, 220, 190, 0.75)) 11px 11px / 9px 9px;
+    background-color: rgba(140, 190, 255, 0.35);
+    box-shadow: none;
+}
+.fill-center::before { width: 18px; height: 12px; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.fill-stretch::before { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25), 0 0 0 1px rgba(255, 150, 90, 0.5); }
+.bg-fill-preview i {
+    position: absolute;
+    right: 3px;
+    bottom: 2px;
+    font-size: 9px;
+    color: rgba(255, 255, 255, 0.7);
+    z-index: 2;
+}
+.bg-fill-name {
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.settings-bg-video-meta-row .settings-hint {
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--text-tertiary);
+}
+
+/* 片段模式侧边板: 有背景时半透明, 与整体背景融合 */
+body.bg-active .segment-side-panel,
+body.bg-video-active .segment-side-panel {
+    background: rgba(16, 19, 23, var(--surface-bg-alpha, 0.82));
+    backdrop-filter: var(--surface-blur);
+    -webkit-backdrop-filter: var(--surface-blur);
+}

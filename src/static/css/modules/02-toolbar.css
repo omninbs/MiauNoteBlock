@@ -1,0 +1,1443 @@
+/* 02-toolbar.css — 顶部工具栏、文件标签页与片段编辑条 */
+/* ==================================================================
+   1. 顶部工具栏 —— WinUI 3 Mica 命令栏
+   ================================================================== */
+.toolbar {
+    height: var(--toolbar-height);
+    background: var(--toolbar-glass-bg);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+    display: flex;
+    align-items: center;
+    /* WinUI 命令栏: padding 0 8px */
+    padding: 0 var(--space-2);
+    gap: var(--space-1);
+    flex-shrink: 0;
+    z-index: 100;
+    position: relative;
+}
+
+.toolbar-section {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.toolbar-right {
+    margin-left: auto;
+}
+
+/* WinUI 命令栏分隔条: 浅色竖线, 高度 16-20px */
+.toolbar-divider {
+    width: 1px;
+    height: 16px;
+    background: var(--ctrl-stroke-default);
+    margin: 0 var(--space-1);
+}
+
+/* WinUI 3 IconButton (Fluent Standard) */
+.toolbar-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    /* WinUI 小型按钮: 32x32 触控目标, 实际内容 24x24 */
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: background var(--anim-fast), transform var(--anim-fast);
+    min-width: 32px;
+    min-height: 32px;
+    font-size: var(--font-size-body);
+    font-weight: 400;
+    white-space: nowrap;
+    line-height: 1;
+    position: relative;
+}
+
+/* WinUI 3 标准按钮悬浮: ctrl-fill-secondary 浅色填充 */
+.toolbar-btn:hover {
+    background: var(--ctrl-fill-secondary);
+}
+
+/* WinUI 3 按下态: ctrl-fill-tertiary + 轻微缩放 */
+.toolbar-btn:active {
+    background: var(--ctrl-fill-tertiary);
+    transform: scale(0.96);
+}
+
+/* WinUI 3 焦点环 */
+.toolbar-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+/* WinUI 3 主操作按钮 (AccentButton) */
+.toolbar-btn.primary,
+.toolbar-btn.toolbar-tempo-btn {
+    background: var(--ctrl-fill-default);
+}
+.toolbar-btn.primary:hover,
+.toolbar-btn.toolbar-tempo-btn:hover {
+    background: var(--ctrl-fill-hover);
+}
+
+/* WinUI 3 Filled 主按钮 */
+.toolbar-btn.filled {
+    background: var(--accent);
+    color: var(--accent-on-accent);
+}
+.toolbar-btn.filled:hover {
+    background: var(--accent-hover);
+}
+.toolbar-btn.filled:active {
+    background: var(--accent-pressed);
+}
+
+/* 选中态 */
+.toolbar-btn.selected,
+.toolbar-btn.active {
+    background: var(--ctrl-fill-tertiary);
+    color: var(--accent);
+}
+
+/* 键盘钢琴激活态 */
+#btn-keyboard-piano.active {
+    background: var(--accent);
+    color: var(--accent-on-accent);
+}
+
+/* 禁用态 */
+.toolbar-btn:disabled,
+.toolbar-btn.disabled {
+    color: var(--text-disabled);
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
+/* 移动端紧凑模式 */
+.toolbar.toolbar-compact .toolbar-btn {
+    min-width: 28px;
+    min-height: 28px;
+    font-size: 13px;
+}
+.toolbar.toolbar-compact .toolbar-tempo-btn {
+    padding: 0 var(--space-2);
+    min-width: 50px;
+}
+.toolbar.toolbar-compact .toolbar-tempo-btn #tempo-value {
+    font-size: 11px;
+}
+.toolbar.toolbar-compact .toolbar-section {
+    gap: 2px;
+}
+.toolbar.toolbar-compact {
+    padding: 0 var(--space-1);
+}
+
+.toolbar-btn .icon {
+    font-size: 16px;
+}
+
+.toolbar-undo-btn {
+    font-size: 14px;
+}
+
+.play-btn {
+    background: var(--accent);
+    border-color: var(--accent);
+}
+
+.play-btn.playing {
+    background: var(--accent-teal);
+    border-color: var(--accent-teal);
+}
+
+/* 工具栏的速度按钮 (打开设置弹窗) - 始终显示, 不进"更多" */
+.toolbar-tempo-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 10px;
+    min-width: 64px;
+    justify-content: center;
+}
+.toolbar-tempo-btn #tempo-value {
+    font-variant-numeric: tabular-nums;
+    font-family: 'Consolas', 'Monaco', monospace;
+    font-size: 12px;
+}
+
+/* 工具栏/更多菜单中的速度调节区 */
+.toolbar-tempo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.04);
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--glass-border);
+}
+
+.toolbar-tempo label {
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+#tempo-slider {
+    width: 80px;
+    height: 5px;
+    -webkit-appearance: none;
+    appearance: none;
+    background: var(--border);
+    border-radius: 3px;
+    outline: none;
+    cursor: pointer;
+}
+
+#tempo-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    background: var(--accent);
+    border-radius: 50%;
+    cursor: pointer;
+    border: 2px solid var(--bg-secondary);
+    box-shadow: 0 0 6px rgba(233, 69, 96, 0.4);
+}
+
+#tempo-slider::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    background: var(--accent);
+    border-radius: 50%;
+    cursor: pointer;
+    border: 2px solid var(--bg-secondary);
+}
+
+#tempo-value {
+    font-size: 12px;
+    min-width: 50px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-family: 'Consolas', 'Monaco', monospace;
+}
+
+/* ========== 工具栏响应式：溢出项收进"更多"菜单 ========== */
+.toolbar-more-btn {
+    display: none;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--glass-border);
+    color: var(--text-primary);
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: 14px;
+    transition: background 0.15s, transform 0.15s;
+}
+.toolbar-more-btn:hover { background: rgba(255, 255, 255, 0.08); }
+.toolbar-more-btn:active { transform: scale(0.95); }
+
+.toolbar-more-menu {
+    position: fixed;
+    z-index: 9998;
+    min-width: 180px;
+    background: rgba(22, 33, 62, 0.96);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-sm);
+    padding: 6px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    color: var(--text-primary);
+    font-size: 13px;
+}
+
+.toolbar-more-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.12s;
+    font-size: 13px;
+    color: var(--text-primary);
+}
+.toolbar-more-item:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+.toolbar-more-item .icon {
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+.toolbar-more-item .toolbar-tempo,
+.toolbar-more-item > input[type="range"] {
+    width: 100%;
+}
+
+/* 功能菜单 (缩放精度 / 清除空轨 等) */
+.functions-menu {
+    position: fixed;
+    z-index: 9998;
+    min-width: 180px;
+    background: rgba(22, 33, 62, 0.96);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-sm);
+    padding: 6px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    color: var(--text-primary);
+    font-size: 13px;
+}
+.functions-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.12s;
+    font-size: 13px;
+    color: var(--text-primary);
+}
+.functions-menu-item:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+.functions-menu-item i {
+    font-size: 13px;
+    color: var(--text-secondary);
+    width: 16px;
+    text-align: center;
+}
+
+
+/* ============ 歌词功能 ============ */
+/* 播放时屏幕中间偏下的歌词浮层: 背景透明度跟随面板透明度 (--surface-bg-alpha) */
+.lyrics-overlay {
+    position: fixed;
+    left: 50%;
+    bottom: 13%;
+    transform: translateX(-50%);
+    max-width: 82vw;
+    padding: 10px 22px;
+    border-radius: 12px;
+    background: rgba(18, 18, 42, var(--surface-bg-alpha, 1));
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.38);
+    color: #fff;
+    font-size: clamp(20px, 3.4vw, 34px);
+    font-weight: 600;
+    line-height: 1.35;
+    text-align: center;
+    white-space: pre-wrap;
+    word-break: break-word;
+    pointer-events: none;
+    z-index: 9990;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+.lyrics-overlay-text {
+    display: inline-block;
+}
+/* 多轨歌词同时触发时, 每条歌词独占一行 */
+.lyrics-overlay-line {
+    display: block;
+}
+
+/* ===== 多文件标签页 ===== */
+.editor-tabs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 30px;
+    padding: 0 6px;
+    background: rgba(12, 16, 28, 0.92);
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+    flex-shrink: 0;
+    overflow: hidden;
+    position: relative;
+    z-index: 99;
+}
+.editor-tabs-list {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+}
+.editor-tabs-list::-webkit-scrollbar { height: 3px; }
+.editor-tab {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    max-width: 190px;
+    padding: 0 4px 0 9px;
+    border-radius: 5px 5px 0 0;
+    border: 1px solid transparent;
+    border-bottom: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+    flex-shrink: 0;
+}
+.editor-tab:hover { background: rgba(255,255,255,0.06); }
+.editor-tab.active {
+    background: rgba(76, 194, 255, 0.14);
+    border-color: rgba(76, 194, 255, 0.35);
+    color: var(--text-primary);
+}
+.editor-tab-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 140px;
+}
+.editor-tab-dirty {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #ffb43c;
+    flex-shrink: 0;
+    display: none;
+}
+.editor-tab.is-dirty .editor-tab-dirty { display: block; }
+.editor-tab-close {
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text-tertiary);
+    font-size: 10px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.editor-tab-close:hover {
+    background: rgba(233, 69, 96, 0.3);
+    color: #fff;
+}
+.editor-tab-add,
+.editor-tab-all {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: 4px;
+    background: var(--ctrl-fill-default);
+    color: var(--text-secondary);
+    font-size: 10px;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.editor-tab-add { margin-left: 4px; }
+.editor-tab-add:hover,
+.editor-tab-all:hover { color: var(--text-primary); border-color: var(--accent); }
+.editor-tab-all { display: none; }
+
+/* 手机端: 标签栏只留一个下拉按钮, 减少横向占位 */
+@media (max-width: 768px) {
+    .editor-tabs { height: 28px; }
+    .editor-tabs-list { display: none; }
+    .editor-tab-add { display: none; }
+    .editor-tab-all { display: flex; margin-left: auto; }
+    .editor-tabs::before {
+        content: attr(data-count-label);
+        font-size: 11px;
+        color: var(--text-secondary);
+        white-space: nowrap;
+    }
+}
+
+/* ===== 片段编辑模式: 隐藏 NBS 专属的画布内控件 ===== */
+/* 用 ID 提高优先级, 覆盖下方 #track-panel-toggle 的 display:flex !important */
+body.segment-edit-mode #track-panel-toggle,
+body.segment-edit-mode .tool-bar {
+    display: none !important;
+}
+
+/* ===== 片段编辑工具栏 (画布内顶部居中) ===== */
+.segment-toolbar {
+    position: absolute;
+    left: 8px;              /* 靠左显示 (时间栏下方) */
+    top: 64px;              /* JS 按时间栏布局动态调整 */
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    /* 无容器: 工具栏直接"长"在时间栏与绘画区之间的空间里, 去掉边框/底色/阴影 */
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    z-index: 30;
+}
+.segment-toolbar .seg-tool-btn {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 6px;
+    color: #98a2ac;
+}
+.segment-toolbar .seg-tool-btn:hover {
+    background: rgba(255, 255, 255, 0.10);
+    color: #e4e8ec;
+}
+.segment-toolbar .toolbar-divider {
+    width: 1px;
+    height: 16px;
+    margin: 0 4px;
+    background: rgba(255, 255, 255, 0.14);
+}
+.segment-toolbar .seg-tool-count {
+    font-size: 11px;
+    color: #98a2ac;
+    padding: 0 4px;
+    font-variant-numeric: tabular-nums;
+}
+/* 缩放按钮: 方向图标 + 小号 +/- 标记 */
+.segment-toolbar .seg-zoom-btn {
+    position: relative;
+}
+.segment-toolbar .seg-zoom-sign {
+    position: absolute;
+    right: 1px;
+    bottom: 0;
+    font-size: 10px;
+    line-height: 1;
+    font-weight: 700;
+    color: #eaf7ff;
+}
+/* 片段模式专用退出按钮: 仅在手机端显示 */
+.segment-toolbar .seg-mobile-only {
+    display: none !important;
+}
+/* 手机端: 沿用桌面端顶部工具栏 (横向可滚动), 不再使用悬浮按钮栏 */
+@media (max-width: 768px) {
+    .segment-toolbar {
+        display: flex;
+        max-width: calc(100vw - 16px);
+        overflow-x: auto;
+        overflow-y: hidden;
+        gap: 2px;
+        padding: 0 4px;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+    .segment-toolbar::-webkit-scrollbar { display: none; }
+    .segment-toolbar .seg-tool-btn {
+        width: 32px;
+        min-width: 32px;
+        height: 32px;
+        font-size: 13px;
+    }
+    .segment-toolbar .seg-mobile-only {
+        display: inline-flex !important;
+        margin-left: auto;
+        width: auto !important;
+        min-width: 44px !important;
+        padding: 0 10px !important;
+        font-size: 12px !important;
+        color: #eaf7ff;
+        background: rgba(76, 194, 255, 0.16);
+    }
+    /* 片段模式下隐藏 NBS 专属的悬浮按钮栏 / 工具切换器 */
+    body.segment-edit-mode #mobile-fab-single,
+    body.segment-edit-mode #mobile-fab-deselect,
+    body.segment-edit-mode .fab-context-menu,
+    body.segment-edit-mode #mobile-tool-switcher {
+        display: none !important;
+    }
+    /* 底部提示条在新工具栏下不再需要, 避免与桌面端重复 */
+    .segment-edit-bar { display: none !important; }
+}
+@media (min-width: 769px) {
+    .segment-edit-bar { display: none !important; }
+}
+
+/* ===== 编辑模式切换滑块 (状态栏左下角) ===== */
+.edit-mode-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 1px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid var(--ctrl-stroke-default);
+    cursor: pointer;
+    user-select: none;
+    flex-shrink: 0;
+}
+.edit-mode-switch .ems-opt {
+    position: relative;
+    z-index: 2;
+    width: 40px;
+    text-align: center;
+    font-size: 10px;
+    line-height: 16px;
+    color: var(--text-tertiary);
+    transition: color 0.18s ease;
+}
+.edit-mode-switch .ems-opt.active { color: #eaf7ff; }
+.edit-mode-switch .ems-knob {
+    position: absolute;
+    top: 1px;
+    left: 1px;
+    width: 40px;
+    height: 16px;
+    border-radius: 8px;
+    background: rgba(76, 194, 255, 0.32);
+    border: 1px solid rgba(76, 194, 255, 0.58);
+    transition: transform 0.2s ease;
+    z-index: 1;
+}
+.edit-mode-switch[data-mode="segment"] .ems-knob { transform: translateX(40px); }
+@media (max-width: 768px) {
+    .edit-mode-switch { display: none; }
+}
+
+/* ===== 片段编辑: 右侧侧边板 (轨道头) ===== */
+.segment-side-panel {
+    position: absolute;
+    left: 0;
+    width: 120px;
+    z-index: 20;
+    /* 实底而非毛玻璃: 大画布上的 backdrop-filter 在窗口切换/缩放时会触发整层重建, 造成卡顿 */
+    background: rgba(16, 19, 23, 0.97);
+    border-right: 1px solid rgba(255, 255, 255, 0.10);
+    overflow: hidden;
+    font-size: 11px;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+/* 侧栏底部固定「添加音轨」入口 */
+.seg-lane-add {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 0;
+    border: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.10);
+    background: rgba(22, 27, 32, 0.98);
+    color: var(--text-secondary, #9aa7b2);
+    font-size: 11px;
+    font-family: inherit;
+    cursor: pointer;
+}
+.seg-lane-add i { font-size: 10px; }
+.seg-lane-add:hover { background: rgba(76, 194, 255, 0.14); color: #cfe9ff; }
+.seg-lane-add:active { background: rgba(76, 194, 255, 0.22); }
+.seg-lane-row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    padding: 4px 6px;
+    box-sizing: border-box;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    overflow: hidden;
+}
+.seg-lane-row .seg-lane-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+.seg-lane-row .seg-lane-name {
+    font-weight: 600;
+    color: #e4e8ec;
+    /* 自动分割片段后轨道名可能是音色名, 超长时省略 (前面有色点占位, 宽度相应收窄) */
+    max-width: 52px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* 轨道行内重命名输入框 (双击轨道名进入) */
+.seg-lane-name-input {
+    width: 100%;
+    max-width: 72px;
+    height: 18px;
+    padding: 0 4px;
+    font-size: 10px;
+    font-weight: 600;
+    color: #e4e8ec;
+    background: var(--ctrl-fill-default, rgba(255, 255, 255, 0.06));
+    border: 1px solid var(--accent, #4cc2ff);
+    border-radius: 3px;
+    outline: none;
+}
+
+/* 静音/独奏合并圆形开关: 亮 = 发声, 暗 = 静音, 虚线描边 = 部分静音 */
+.seg-lane-mute {
+    width: 15px;
+    height: 15px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: #3ecf72;
+    box-shadow: 0 0 4px rgba(62, 207, 114, 0.45);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.seg-lane-mute.is-muted {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(233, 69, 96, 0.8);
+    box-shadow: none;
+}
+.seg-lane-mute.is-partial {
+    background: #3ecf72;
+    border: 2px dashed rgba(255, 255, 255, 0.85);
+}
+.seg-lane-mute.is-solo {
+    outline: 1px solid #e9c445;
+    outline-offset: 1px;
+}
+.seg-lane-mute:hover {
+    filter: brightness(1.15);
+}
+.seg-lane-row .seg-lane-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+/* 轨道颜色点: 点击打开色板弹层 */
+.seg-lane-row .seg-lane-color {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    flex-shrink: 0;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+.seg-lane-row .seg-lane-color:hover {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+/* 音量行: 旋钮 + 数值 */
+.seg-lane-volrow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 3px;
+}
+/* 旋钮: conic 渐变音量弧 (从 225° 起顺时针 270° 映射 0~100) + 中心圆盘 + 指针 */
+.seg-lane-knob {
+    --seg-v: 100;
+    --seg-arc: var(--accent);
+    --seg-track: rgba(255, 255, 255, 0.10);
+    position: relative;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    cursor: ns-resize;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    background:
+        radial-gradient(circle, #22272d 0 62%, transparent 63%),
+        conic-gradient(from 225deg,
+            var(--seg-arc) 0deg calc(var(--seg-v) * 2.7deg),
+            var(--seg-track) calc(var(--seg-v) * 2.7deg) 270deg,
+            transparent 270deg 360deg);
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+        0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.seg-lane-knob:hover {
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+        0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.seg-lane-knob:active {
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.45),
+        0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.seg-lane-knob.zero {
+    --seg-arc: rgba(255, 255, 255, 0.22);
+}
+.seg-lane-knob-dial {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+/* 指针: 12 点方向的短刻度线, 随音量旋转 */
+.seg-lane-knob-dial::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 3px;
+    width: 2px;
+    height: 6px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: #eaf7ff;
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+}
+.seg-lane-knob.zero .seg-lane-knob-dial::before {
+    background: rgba(255, 255, 255, 0.35);
+}
+.seg-lane-knob-val {
+    font-size: 10px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+    min-width: 22px;
+}
+/* 轨道实时电平条: 填充 = 当前电平, 细线 = 峰值保持标记 */
+.seg-lane-meter {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 16px;
+    height: 5px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    pointer-events: none;
+}
+.seg-lane-meter-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--accent), var(--accent-red, #ff6b6b));
+}
+.seg-lane-meter-peak {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--accent-tertiary, #b8b8ff);
+    opacity: 0.9;
+}
+.seg-lane-meter.muted {
+    opacity: 0.35;
+}
+/* 轨道颜色点已改用统一取色器浮层 (36-color-picker.js) */
+.seg-lane-resize {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -3px;
+    height: 7px;
+    cursor: ns-resize;
+    touch-action: none;
+}
+/* 音量旋钮拖动中: 指针已被 Pointer Lock 捕获, 光标一并隐藏
+   (部分 WebView 在锁定期间仍会画光标, 这里用 !important 兜底) */
+body.knob-pointer-locked,
+body.knob-pointer-locked * {
+    cursor: none !important;
+}
+/* 触屏: 面板宽度固定 120px, 不放大视觉尺寸, 用伪元素把色点 / 静音开关 / 旋钮
+   的命中区扩到约 36×36 (行高只有 52px, 直接放大控件会挤压电平表) */
+@media (pointer: coarse) {
+    .seg-lane-row .seg-lane-color {
+        position: relative;
+        touch-action: manipulation;
+    }
+    .seg-lane-row .seg-lane-color::after {
+        content: '';
+        position: absolute;
+        /* 上 -4 / 下 -22: 垂直命中 36px, 下半段与旋钮重叠处由后者优先命中 */
+        inset: -4px -13px -22px -13px;
+    }
+    .seg-lane-title > span:last-child {
+        display: inline-flex;
+        gap: 12px;
+    }
+    .seg-lane-mute {
+        position: relative;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        touch-action: manipulation;
+    }
+    .seg-lane-mute::after {
+        content: '';
+        position: absolute;
+        inset: -8px -6px -14px -6px;
+    }
+    .seg-lane-name {
+        max-width: 30px;
+    }
+    .seg-lane-knob::after {
+        content: '';
+        position: absolute;
+        inset: -6px;
+        border-radius: 50%;
+    }
+    .seg-lane-resize {
+        /* 避开旋钮及其热区 (x≈6-36), 只覆盖电平表/数值一侧 */
+        left: 38px;
+        right: 0;
+        bottom: 0;
+        height: 14px;
+    }
+}
+
+/* ===== 片段编辑: 右键菜单 ===== */
+.segment-context-menu {
+    position: fixed;
+    min-width: 148px;
+    padding: 4px;
+    border-radius: 8px;
+    background: rgba(24, 30, 38, 0.96);
+    border: 1px solid var(--ctrl-stroke-default);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(12px);
+    z-index: 100050;
+    font-size: 12px;
+    color: var(--text-primary);
+}
+.segment-context-menu .seg-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 9px;
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.segment-context-menu .seg-menu-item:hover { background: rgba(74, 144, 217, 0.16); }
+.segment-context-menu .seg-menu-item.disabled { opacity: 0.38; pointer-events: none; }
+.segment-context-menu .seg-menu-sep { height: 1px; margin: 3px 4px; background: rgba(255, 255, 255, 0.1); }
+
+/* ===== 片段编辑: 重命名浮层 =====
+   容器提供唯一背景, 输入框只保留描边, 避免"浮层 + 输入框"双层底色叠加 */
+.seg-rename-pop {
+    position: fixed;
+    padding: 8px;
+    border-radius: 8px;
+    background: rgba(24, 30, 38, 0.96);
+    border: 1px solid var(--ctrl-stroke-default);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(12px);
+    z-index: 100060;
+}
+.seg-rename-input {
+    display: block;
+    width: 176px;
+    height: 28px;
+    padding: 0 8px;
+    font-family: var(--font-family);
+    font-size: 13px;
+    color: var(--text-primary);
+    background: transparent;
+    border: 1px solid var(--ctrl-stroke-secondary);
+    border-radius: var(--radius-sm);
+    outline: none;
+}
+.seg-rename-input::placeholder { color: var(--text-tertiary); }
+.seg-rename-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* ===== 片段编辑模式 (剪映风格) ===== */
+.segment-edit-bar {
+    border-color: rgba(255, 255, 255, 0.14);
+}
+.segment-edit-bar > i {
+    color: #98a2ac;
+}
+.segment-edit-bar .lyrics-edit-bar-count {
+    color: #e4e8ec;
+    background: rgba(255, 255, 255, 0.10);
+}
+/* 片段编辑的操作按钮在桌面端也保持可见 (覆盖歌词条的桌面端隐藏规则) */
+.segment-edit-bar .lyrics-edit-bar-ops {
+    display: flex;
+}
+.segment-edit-bar .lyrics-op-btn {
+    border-color: rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.07);
+}
+.segment-edit-bar .lyrics-op-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+}
+#btn-segments.active {
+    background: rgba(74, 144, 217, 0.20);
+    color: #e4e8ec;
+}
+
+/* 歌词编辑模式提示条 (顶部居中) */
+.lyrics-edit-bar {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 92vw;
+    padding: 7px 10px 7px 14px;
+    border-radius: 999px;
+    background: rgba(22, 33, 62, 0.96);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(78, 205, 196, 0.5);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    color: var(--text-primary);
+    font-size: 12px;
+    z-index: 9999;
+}
+.lyrics-edit-bar > i {
+    color: var(--accent, #4ecdc4);
+}
+.lyrics-edit-bar-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text-secondary);
+}
+.lyrics-edit-bar-count {
+    flex-shrink: 0;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    color: var(--accent, #4ecdc4);
+    background: rgba(78, 205, 196, 0.14);
+    white-space: nowrap;
+}
+.lyrics-edit-bar-exit {
+    flex-shrink: 0;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--ctrl-stroke-default, #555);
+    background: var(--ctrl-fill-default, #1c1c1c);
+    color: var(--text-primary);
+    font-size: 12px;
+    cursor: pointer;
+}
+.lyrics-edit-bar-exit:hover {
+    background: var(--ctrl-fill-secondary, #262626);
+}
+/* 工具栏: 轨道新建 / 剪切复制粘贴 */
+@media (min-width: 769px) {
+    .lyrics-edit-bar-lanes,
+    .lyrics-edit-bar-ops {
+        display: none;
+    }
+}
+.lyrics-edit-bar-lanes,
+.lyrics-edit-bar-ops {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+.lyrics-lane-add,
+.lyrics-op-btn {
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(78, 205, 196, 0.4);
+    background: rgba(78, 205, 196, 0.12);
+    color: var(--text-primary);
+    font-size: 11px;
+    line-height: 1.1;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.lyrics-lane-add:hover,
+.lyrics-op-btn:hover {
+    background: rgba(78, 205, 196, 0.26);
+}
+.lyrics-op-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.12);
+}
+@media (max-width: 768px) {
+    .lyrics-edit-bar-text { display: none; }
+    .lyrics-overlay { bottom: 17%; }
+    /* 手机端: 允许换行, 避免工具栏溢出屏幕 */
+    .lyrics-edit-bar {
+        gap: 6px;
+        row-gap: 5px;
+        padding: 6px 8px;
+        max-width: 96vw;
+        flex-wrap: wrap;
+        justify-content: center;
+        border-radius: 16px;
+    }
+    .lyrics-lane-add,
+    .lyrics-op-btn { padding: 5px 8px; }
+}
+
+/* 歌词编辑小悬浮窗 (剪映风格: 位置跟随鼠标) */
+.lyric-editor-pop {
+    position: fixed;
+    z-index: 10050;
+    width: 232px;
+    padding: 8px;
+    border-radius: 10px;
+    background: rgba(22, 33, 62, 0.98);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(233, 69, 96, 0.55);
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.5);
+    color: var(--text-primary);
+    font-size: 12px;
+}
+.lyric-editor-pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+}
+.lyric-editor-pop-title {
+    color: var(--accent, #4ecdc4);
+    font-size: 11px;
+    font-weight: 600;
+}
+.lyric-editor-pop-close {
+    width: 18px;
+    height: 18px;
+    line-height: 1;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 15px;
+    cursor: pointer;
+}
+.lyric-editor-pop-close:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-primary);
+}
+.lyric-editor-pop-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    border: 1px solid var(--ctrl-stroke-default, #444);
+    border-radius: 6px;
+    background: var(--ctrl-fill-default, #1c1c1c);
+    color: var(--text-primary, #fff);
+    font-size: 13px;
+    outline: none;
+}
+.lyric-editor-pop-input:focus {
+    border-color: var(--accent, #4ecdc4);
+}
+.lyric-editor-pop-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+.lyric-editor-pop-spacer {
+    flex: 1;
+}
+.lyric-editor-pop-btn {
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--ctrl-stroke-default, #555);
+    background: var(--ctrl-fill-default, #1c1c1c);
+    color: var(--text-primary);
+    font-size: 12px;
+    cursor: pointer;
+}
+.lyric-editor-pop-btn:hover {
+    background: var(--ctrl-fill-secondary, #262626);
+}
+.lyric-editor-pop-btn.is-primary {
+    border-color: transparent;
+    background: var(--accent, #4ecdc4);
+    color: #08211f;
+    font-weight: 600;
+}
+.lyric-editor-pop-btn.is-danger {
+    border-color: rgba(233, 69, 96, 0.6);
+    color: #e94560;
+}
+.lyric-editor-pop-btn.is-danger:hover {
+    background: rgba(233, 69, 96, 0.16);
+}
+/* 剪切/复制/粘贴 图标按钮 (紧凑) */
+.lyric-editor-pop-icon {
+    width: 26px;
+    padding: 4px 0;
+    text-align: center;
+    font-size: 11px;
+}
+.lyric-editor-pop-icon:disabled {
+    opacity: 0.38;
+    cursor: default;
+}
+
+/* ============ 歌词快速添加弹窗 (LRC 导入 / 逐字对齐) ============ */
+.lq-tabs {
+    display: flex;
+    gap: 6px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--ctrl-stroke-default, rgba(255, 255, 255, 0.1));
+}
+.lq-tab {
+    padding: 6px 14px;
+    border-radius: 8px 8px 0 0;
+    border: 1px solid transparent;
+    border-bottom: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 13px;
+    cursor: pointer;
+}
+.lq-tab:hover {
+    background: var(--ctrl-fill-hover, rgba(255, 255, 255, 0.08));
+    color: var(--text-primary);
+}
+.lq-tab.is-active {
+    background: var(--ctrl-fill-secondary, rgba(255, 255, 255, 0.12));
+    border-color: var(--ctrl-stroke-default, rgba(255, 255, 255, 0.16));
+    color: var(--text-primary);
+    font-weight: 600;
+}
+.lq-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+}
+.lq-hint {
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text-tertiary, #9aa0a6);
+}
+.lq-hint b {
+    color: var(--accent, #4ecdc4);
+}
+.lq-textarea {
+    width: 100%;
+    min-height: 168px;
+    max-height: 42vh;
+    resize: vertical;
+    box-sizing: border-box;
+    font-family: var(--font-family-mono, monospace);
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre;
+    overflow: auto;
+}
+.lq-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.lq-spacer {
+    flex: 1;
+}
+.lq-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+.lq-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 11px;
+    border-radius: 6px;
+    border: 1px solid var(--ctrl-stroke-default, #555);
+    background: var(--ctrl-fill-default, #1c1c1c);
+    color: var(--text-primary);
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.lq-btn:hover {
+    background: var(--ctrl-fill-secondary, #262626);
+}
+.lq-stat {
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--accent, #4ecdc4);
+    min-height: 18px;
+}
+.lq-stat-inline {
+    font-size: 12px;
+    color: var(--accent, #4ecdc4);
+    white-space: nowrap;
+}
+.lq-list {
+    max-height: 240px;
+    overflow-y: auto;
+    border: 1px solid var(--ctrl-stroke-default, rgba(255, 255, 255, 0.12));
+    border-radius: 8px;
+    background: var(--ctrl-fill-tertiary, rgba(0, 0, 0, 0.22));
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.lq-list-empty {
+    padding: 14px 8px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-tertiary, #9aa0a6);
+}
+.lq-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--text-secondary, #d0d0d0);
+}
+.lq-item:hover {
+    background: var(--ctrl-fill-hover, rgba(255, 255, 255, 0.07));
+}
+.lq-item.is-active {
+    background: rgba(78, 205, 196, 0.18);
+    box-shadow: inset 0 0 0 1px rgba(78, 205, 196, 0.5);
+    color: var(--text-primary);
+}
+.lq-item-idx {
+    flex: 0 0 34px;
+    text-align: right;
+    font-family: var(--font-family-mono, monospace);
+    font-size: 11px;
+    color: var(--text-tertiary, #9aa0a6);
+}
+.lq-item-ch {
+    flex: 0 0 auto;
+    min-width: 18px;
+    font-size: 14px;
+    color: var(--text-primary);
+}
+.lq-item-note {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-family-mono, monospace);
+    font-size: 11px;
+}
+.lq-step {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 20px;
+    border-radius: 5px;
+    border: 1px solid var(--ctrl-stroke-default, #555);
+    background: var(--ctrl-fill-default, #1c1c1c);
+    color: var(--text-primary);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0;
+}
+.lq-step:hover {
+    background: var(--ctrl-fill-secondary, #262626);
+}
+@media (max-width: 768px) {
+    .lq-textarea { min-height: 120px; max-height: 30vh; }
+    .lq-list { max-height: 32vh; }
+    .lq-field { font-size: 11px; }
+}
+
+/* Light visual polish only: keep layout and behavior unchanged. */
+.toolbar,
+.status-bar,
+#status-bar {
+    box-shadow: inset 0 -1px rgba(255,255,255,0.035);
+}
+
+.toolbar-btn,
+.status-control-btn,
+.popup-btn,
+.file-menu-item,
+.functions-menu-item,
+.fab-context-menu-item {
+    transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease, box-shadow 120ms ease;
+}
+
+.toolbar-btn:hover,
+.status-control-btn:hover {
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.08) inset, 0 4px 14px rgba(0,0,0,0.18);
+}
+
+.toolbar-btn:active,
+.status-control-btn:active,
+.popup-btn:active {
+    transform: translateY(1px) scale(0.98);
+}
+
+.file-menu,
+.functions-menu,
+.context-menu,
+.fab-context-menu {
+    border-color: rgba(255,255,255,0.16) !important;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.46), inset 0 1px rgba(255,255,255,0.06) !important;
+}
+
+.file-menu-item:hover,
+.functions-menu-item:hover,
+.ctx-item:hover,
+.fab-context-menu-item:hover {
+    background: linear-gradient(90deg, rgba(78,205,196,0.16), rgba(255,255,255,0.07));
+}
+
+.functions-menu-item:hover i,
+.file-menu-item:hover i,
+.fab-context-menu-item:hover i {
+    color: var(--accent, #4ecdc4);
+}
+
+/* 移动端小屏：优先折叠部分按钮 */
+@media (max-width: 768px) {
+    .toolbar-collapsible[data-group="overflow"] {
+        /* 由 JS 根据宽度判断显隐 */
+    }
+    .toolbar-more-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+    #btn-settings { display: inline-flex !important; }
+    #btn-functions { display: inline-flex !important; }
+}

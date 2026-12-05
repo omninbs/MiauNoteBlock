@@ -220,13 +220,18 @@
             if (isMobileLandscapeLayout()) appendForwardingGroup(DRAWER_TOOLBAR_LEFT);
             appendForwardingGroup(DRAWER_TOOLBAR_RIGHT);
 
-            // 附加: 查找音符 (顶栏没有对应按钮)
+            // 附加: 查找 / 替换 (顶栏没有对应按钮)
             var extraGroup = document.createElement('div');
             extraGroup.className = 'drawer-group';
-            extraGroup.appendChild(makeDrawerItem('fa-magnifying-glass', '查找音符', false, function() {
+            extraGroup.appendChild(makeDrawerItem('fa-magnifying-glass', '查找', false, function() {
                 closeLandscapeDrawer();
                 if (findPanelVisible()) closeFindPanel();
-                else openFindPanel();
+                else openFindPanel('find');
+            }));
+            extraGroup.appendChild(makeDrawerItem('fa-right-left', '替换', false, function() {
+                closeLandscapeDrawer();
+                if (findPanelVisible()) closeFindPanel();
+                else openFindPanel('replace');
             }));
             mainList.appendChild(extraGroup);
         }

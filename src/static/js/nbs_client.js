@@ -195,16 +195,69 @@ var GM_FITTING_SLOTS = GM_TIMBRE_MAP.map(function (e) { return [e[3], e[4]]; });
 var GM_LEGACY_SUSTAIN_PROGRAMS = GM_TIMBRE_MAP.map(function (e) { return e[5] === 1; });
 
 // ====================================================================
+// 音色拟合默认槽音量权重 (由 tools/analyze_nbs.py 的 mel+包络+语义匹配生成)
+//   [slot1, slot2] / [slot1, slot2, slot3] 的能量占比; 前端换算成槽位音量,
+//   避免副音色与主音色同音量导致听感偏向副音色 (例如钢琴被 Pling 盖过)。
+//   null = 该 program 无匹配数据, 回退各槽 100。
+// ====================================================================
+var GM_FITTING_WEIGHTS_MODERATE = [
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3],
+    [0.4,0.6], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3],
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3],
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3],
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], null, [0.7,0.3],
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3],
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3],
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3],
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.4,0.6],
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3],
+    [0.7,0.3], [0.6,0.4], [0.6,0.4], [0.7,0.3], [0.6,0.4], [0.7,0.3], null, [0.6,0.4],
+    [0.7,0.3], [0.7,0.3], [0.4,0.6], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3],
+    [0.7,0.3], [0.7,0.3], [0.4,0.6], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3],
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3],
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [1], [1], [0.3,0.7], [0.7,0.3], [0.7,0.3],
+    null, null, null, null, null, null, null, null
+];
+var GM_FITTING_WEIGHTS_MANY = [
+    [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2],
+    [0.5,0.3,0.2], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.5,0.3,0.2],
+    [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2],
+    [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2],
+    [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], null, [0.5,0.3,0.2],
+    [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2],
+    [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2],
+    [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2],
+    [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2],
+    [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2],
+    [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], null, [0.5,0.3,0.2],
+    [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2],
+    [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.5,0.3,0.2],
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.7,0.3], [0.5,0.3,0.2], [0.5,0.3,0.2], [0.7,0.3], [0.7,0.3],
+    [0.7,0.3], [0.7,0.3], [0.7,0.3], [1], [1], [0.3,0.7], [0.7,0.3], [0.7,0.3],
+    null, null, null, null, null, null, null, null
+];
+
+// NBS 音色 -> 用于「带音量延音」包络的 GM program (由 tools/analyze_nbs.py 输出)
+// 按 MC 乐器语义取代表 program; 不能按 NBS 采样自身的短包络匹配, 否则会误配成打击乐。
+var GM_SUSTAIN_PROGRAM_FOR_INSTRUMENT = {
+    0: 0, 1: 34, 2: 117, 3: 118, 4: 115, 5: 25, 6: 73, 7: 14, 8: 9, 9: 13,
+    10: 11, 11: 113, 12: 111, 13: 80, 14: 105, 15: 4, 16: 56, 17: 59, 18: 57, 19: 58
+};
+
+// ====================================================================
 // GM → SF2 真实采样包络 (gm_sf2_profile.json, 由 FluidR3_GM.sf2 分析生成)
 // ====================================================================
-var SF2_PROFILE_PATH = 'static/data/gm_sf2_profile.json';
+var SF2_PROFILE_PATH = 'static/data/gm_sf2_profile.json?v=20261205h';
 // 明显延音判定: is_sustained 且尾部能量 >= 峰值的 60%
 var SF2_OBVIOUS_SUSTAIN_RATIO = 0.6;
 var SF2_DEFAULT_PROFILE = {
     is_sustained: false,
     decay_ms: 1200,
     curve: 'exponential',
-    env: [1, 0.9, 0.81, 0.72, 0.63, 0.55, 0.47, 0.4, 0.33, 0.26, 0.18, 0.1]
+    env: [1, 0.9, 0.81, 0.72, 0.63, 0.55, 0.47, 0.4, 0.33, 0.26, 0.18, 0.09, 0],
+    env_window_ms: 1200,
+    env_step_ms: 100,
+    silence_ms: 1200
 };
 // 由 gm_sf2_profile.json 预计算 (同步兜底, fetch 完成后会用最新数据就地覆盖)
 var GM_SF2_OBVIOUS_SUSTAIN_IDS = [
@@ -235,9 +288,17 @@ function _fillProgramSet(target, ids) {
 var GM_SUSTAIN_PROGRAMS = _makeProgramSet(GM_SF2_OBVIOUS_SUSTAIN_IDS);
 // 可能延音集合 (下拉"全部可能的延音"): SF2 is_sustained 或衰减 > 1.2s
 var GM_POSSIBLE_SUSTAIN_PROGRAMS = _makeProgramSet(GM_SF2_POSSIBLE_SUSTAIN_IDS);
-var _sf2ProfileData = null;      // program 字符串 → profile
+// 同步内嵌数据 (gm_sf2_profile.js) 优先; 离线 file:// 下 fetch 不可用也能拿到真实包络
+var _sf2ProfileData = (function () {
+    try {
+        var g = (typeof window !== 'undefined') ? window : (typeof self !== 'undefined' ? self : null);
+        if (g && g.GM_SF2_PROFILE_DATA) return g.GM_SF2_PROFILE_DATA;
+    } catch (e) {}
+    return null;
+})();
 var _sf2LoadPromise = null;
 var _sf2Warned = false;
+if (_sf2ProfileData) _refreshSustainProgramsFromSf2(_sf2ProfileData);
 
 // 兼容页面位于子目录的情况: 相对 document.baseURI 解析
 function _sf2ProfileUrl() {
@@ -250,18 +311,26 @@ function _sf2ProfileUrl() {
 }
 
 // 根据 SF2 数据重新计算延音集合 (就地更新, 保持外部引用有效)
+//   保守集合 (关闭「带音量延音」时使用): GM 语义上的持续型族 (风琴/弦乐/管乐/Pad/合唱等),
+//     排除钢琴/吉他/电钢/颤音琴/钢鼓等“物理上有 loop 但听感是衰减型”的音色。
+//   宽松集合 (开启「带音量延音」时使用): 语义持续型 + SF2 实测有循环/长尾/衰减 >1.2s 的音色。
 function _refreshSustainProgramsFromSf2(programs) {
     if (!programs) return;
     var obvious = [];
     var possible = [];
+    var legacy = GM_LEGACY_SUSTAIN_PROGRAMS;
+    var longTail = (typeof GM_LONG_TAIL_PROGRAMS !== 'undefined') ? GM_LONG_TAIL_PROGRAMS : {};
     for (var i = 0; i < 128; i++) {
         var p = programs[String(i)];
-        if (!p) continue;
-        var peak = Number(p.peak_rms) || 0;
-        var tail = Number(p.tail_rms) || 0;
-        var ratio = peak > 0 ? (tail / peak) : 0;
-        if (p.is_sustained === true && ratio >= SF2_OBVIOUS_SUSTAIN_RATIO) obvious.push(i);
-        if (p.is_sustained === true || (Number(p.decay_ms) || 0) > 1200) possible.push(i);
+        var semantic = !!(legacy && legacy[i]);
+        var physical = false;
+        if (p) {
+            var decay = Number(p.decay_ms) || 0;
+            var loopFrac = Number(p.loop_frac) || 0;
+            physical = p.is_sustained === true || decay > 1200 || loopFrac >= 0.35;
+        }
+        if (semantic) obvious.push(i);
+        if (semantic || physical || longTail[i]) possible.push(i);
     }
     _fillProgramSet(GM_SUSTAIN_PROGRAMS, obvious);
     _fillProgramSet(GM_POSSIBLE_SUSTAIN_PROGRAMS, possible);
@@ -270,6 +339,10 @@ function _refreshSustainProgramsFromSf2(programs) {
 // 惰性加载 SF2 包络数据 (结果缓存; 失败只 warn 一次并回落默认包络)
 function preloadSf2Profiles() {
     if (_sf2LoadPromise) return _sf2LoadPromise;
+    if (_sf2ProfileData) {
+        _sf2LoadPromise = Promise.resolve(_sf2ProfileData);
+        return _sf2LoadPromise;
+    }
     if (typeof fetch !== 'function') {
         if (!_sf2Warned) {
             console.warn('[MiauNoteBlock] 当前环境不支持 fetch，延音包络使用默认值');
@@ -308,7 +381,45 @@ function getSf2Profile(gmProgram) {
     return SF2_DEFAULT_PROFILE;
 }
 
+// NBS 音色 -> 延音包络 profile: 先查语义对应表, 再回退到旧逻辑
+function getSustainProfileForInstrument(instrument) {
+    var inst = parseInt(instrument, 10);
+    var prog = GM_SUSTAIN_PROGRAM_FOR_INSTRUMENT[inst];
+    if (prog === undefined) prog = gmProgramForInstrumentFallback(inst);
+    return getSf2Profile(prog);
+}
+
+// 旧逻辑: 同一 NBS 主音色可能对应多个 GM program, 优先持续型
+function gmProgramForInstrumentFallback(inst) {
+    var first = -1;
+    for (var p = 0; p < GM_PROGRAM_TABLE.length; p++) {
+        if (!GM_PROGRAM_TABLE[p] || GM_PROGRAM_TABLE[p][1] !== inst) continue;
+        if (first < 0) first = p;
+        if (GM_LEGACY_SUSTAIN_PROGRAMS[p]) return p;
+    }
+    return first >= 0 ? first : 0;
+}
+
+// 按「绝对毫秒」在包络上取音量 (env_window_ms 由分析脚本写出, 缺省按 4000ms)
+function sf2EnvAtMs(profile, ms) {
+    var env = profile && profile.env ? profile.env : null;
+    if (!env || env.length === 0) return 1;
+    if (env.length === 1) return env[0];
+    var win = Number(profile.env_window_ms);
+    if (!(win > 0)) win = 4000;
+    if (!(ms > 0)) return env[0];
+    var pos = Math.min(ms, win) / win * (env.length - 1);
+    var i = Math.floor(pos);
+    var f = pos - i;
+    var a = Number(env[i]);
+    var b = Number(env[Math.min(i + 1, env.length - 1)]);
+    if (!isFinite(a)) a = 1;
+    if (!isFinite(b)) b = a;
+    return a + (b - a) * f;
+}
+
 // 12 点包络线性插值: t ∈ [0,1], 返回该进度处归一化音量
+// (保留给按「相对进度」取包络的旧调用; 延音推荐使用 sf2EnvAtMs)
 function sf2EnvAt(profile, t) {
     var env = profile && profile.env ? profile.env : null;
     if (!env || env.length === 0) return 1;
@@ -325,25 +436,35 @@ function sf2EnvAt(profile, t) {
     return a + (b - a) * f;
 }
 
-// 按曲线类型计算延音增益:
-//   sustained  → 前 80% 保持 >=0.75, 尾部 20% 快速降到 0.2
-//   linear     → 线性衰减 (持续音保留 0.35, 衰减音降到 0.02)
-//   exponential→ 直接使用 SF2 采样包络
-function sf2SustainGainAt(profile, t) {
+// 按曲线类型计算延音增益 (ms = 距起音经过的绝对毫秒):
+//   sustained  → 取自真实循环能量, 但保留不低于 0.55 (持续音不应被压低);
+//                传入音符总时长时, 在最后 15% 平滑淡出到约 50%, 避免收尾突兀
+//   linear     → 在 decay_ms 内线性衰减
+//   exponential→ 直接使用 SF2 采样包络（按绝对毫秒, env 窗口尾部为 0）
+function sf2SustainGainAt(profile, ms, noteMs) {
     if (!profile) return 1;
-    if (!(t > 0)) t = 0;
-    if (t > 1) t = 1;
+    if (!(ms > 0)) return 1;
     var curve = profile.curve || 'exponential';
+    var env = sf2EnvAtMs(profile, ms);
     if (curve === 'sustained') {
-        if (t < 0.8) return Math.max(0.75, sf2EnvAt(profile, t));
-        var u = (t - 0.8) / 0.2;
-        return 0.75 + (0.2 - 0.75) * Math.min(1, u);
+        var gain = Math.max(0.55, env);
+        var total = Number(noteMs);
+        if (total > 0 && ms <= total) {
+            var progress = ms / total;
+            if (progress > 0.85) {
+                var u = Math.min(1, (progress - 0.85) / 0.15);
+                gain *= (1 - 0.5 * u);
+            }
+        }
+        return gain;
     }
-    var tail = (profile.is_sustained === true) ? 0.35 : 0.02;
     if (curve === 'linear') {
+        var dec = Math.max(1, Number(profile.decay_ms) || 1);
+        var t = Math.min(1, ms / dec);
+        var tail = (profile.is_sustained === true) ? 0.35 : 0.02;
         return 1 - (1 - tail) * t;
     }
-    return sf2EnvAt(profile, t);
+    return Math.max(0, env);
 }
 
 // 补充: 音色本身不属于持续型, 但实际余音/拖尾很长, 也应按延音处理
@@ -359,6 +480,8 @@ var GM_LONG_TAIL_PROGRAMS = {
     39: true,   // Synth Bass 2
     114: true   // Steel Drums
 };
+// 长尾表定义后再次刷新宽/严集合 (初始化时此表尚未定义)
+if (_sf2ProfileData) _refreshSustainProgramsFromSf2(_sf2ProfileData);
 
 // 鼓组音符映射 (Channel 9) - 完全复刻 midi_handler.py DRUM_NOTE_TABLE
 // midi_drum[midi_note] = [name, nbs_instrument, nbs_key - 33]
@@ -475,6 +598,42 @@ var _INSTRUMENT_OFFSET = {
     15: 0,   // 电钢琴 Pling (F#3~F#5)
     16: 0, 17: 0, 18: 0, 19: 0  // 铜号角 (假设与竖琴相同)
 };
+
+// ====================================================================
+// 音色拟合组合数据 (gm_timbre_match.js, 由 tools/analyze_nbs_embed.py 生成)
+//   结构: { prog: { few: {layers,weights}, moderate: {...}, many: {...} } }
+//   有数据时覆盖旧的手写 GM_FITTING_SLOTS / 权重表, 并校准主音色的八度偏移。
+// ====================================================================
+var GM_FITTING_COMBOS = null;
+(function applyTimbreMatchData() {
+    var g = (typeof window !== 'undefined') ? window : (typeof self !== 'undefined' ? self : null);
+    var data = g && g.GM_TIMBRE_MATCH;
+    if (!data || !data.programs) return;
+    GM_FITTING_COMBOS = {};
+    for (var key in data.programs) {
+        if (!Object.prototype.hasOwnProperty.call(data.programs, key)) continue;
+        var prog = parseInt(key, 10);
+        if (!isFinite(prog)) continue;
+        var entry = data.programs[key];
+        var combos = entry.combos;
+        if (!combos || !combos.few || !combos.moderate || !combos.many) continue;
+        GM_FITTING_COMBOS[prog] = combos;
+
+        // 兼容旧 computeFittingSlots: [moderate 第 2 槽, many 第 3 槽]
+        var modLayers = combos.moderate.layers || [];
+        var manyLayers = combos.many.layers || [];
+        GM_FITTING_SLOTS[prog] = [
+            modLayers.length > 1 ? modLayers[1] : -1,
+            manyLayers.length > 2 ? manyLayers[2] : -1
+        ];
+        GM_FITTING_WEIGHTS_MODERATE[prog] = (combos.moderate.weights || [1]).slice();
+        GM_FITTING_WEIGHTS_MANY[prog] = (combos.many.weights || [1]).slice();
+        // 注意: 不覆盖 GM_PROGRAM_TABLE 的主音色。
+        // 全量搜索的 few/moderate/many/smart 各自有自己的首槽音色，
+        // 由 computeFittingSlots() 按当前档位直接返回；GM 表保留语义主音色，
+        // 作为「未启用拟合 / 无数据 / 音域计算」时的稳定回退。
+    }
+})();
 
 // 全局音域 (actualMIDI 层面, 即 nbsKey + 21 + instrumentOffset)
 var GLOBAL_MIDI_MIN = 42;
@@ -2824,6 +2983,7 @@ function _convertMidiToNBS(arrayBuffer, settings) {
                     // 保持音符长度也应用于 slot2/slot3 (按同一包络衰减音量)
                     if (shouldSustain) {
                         var effLen2 = Math.max(2, noteLength);
+                        var slotNoteMs = effLen2 * sustainMsPerTick;
                         for (var st2 = 1; st2 < effLen2; st2++) {
                             var targetTick2 = nbsTick + st2;
                             if (targetTick2 > maxNbsTick + 100) break;
@@ -2831,11 +2991,12 @@ function _convertMidiToNBS(arrayBuffer, settings) {
                             if (sustainProfile) {
                                 var slotGain = sf2SustainGainAt(
                                     sustainProfile,
-                                    (st2 * sustainMsPerTick) / Math.max(1, Number(sustainProfile.decay_ms) || 1)
+                                    st2 * sustainMsPerTick,
+                                    slotNoteMs
                                 );
                                 slotSustainVelocity = Math.round(slotVelocity * slotGain);
-                                // 音量过低时停止生成后续静音音符
-                                if (slotSustainVelocity <= 0) break;
+                                // 音量 <=1 已低于音符盒可闻阈值, 停止生成无谓音符
+                                if (slotSustainVelocity <= 1) break;
                             }
                             // 沿用该槽固定轨道 (fitLayer), 不因同 tick 冲突改道
                             songNotes.push({
@@ -2886,6 +3047,7 @@ function _convertMidiToNBS(arrayBuffer, settings) {
         // 开关开启时按 SF2 采样包络衰减每个重复音符的音量; 关闭时保持旧行为(等音量)
         if (shouldSustain) {
             var effectiveLength = Math.max(2, noteLength);
+            var mainNoteMs = effectiveLength * sustainMsPerTick;
             for (var sustainTick = 1; sustainTick < effectiveLength; sustainTick++) {
                 var targetTick = nbsTick + sustainTick;
                 if (targetTick > maxNbsTick + 100) break;
@@ -2893,11 +3055,12 @@ function _convertMidiToNBS(arrayBuffer, settings) {
                 if (sustainProfile) {
                     var sustainGain = sf2SustainGainAt(
                         sustainProfile,
-                        (sustainTick * sustainMsPerTick) / Math.max(1, Number(sustainProfile.decay_ms) || 1)
+                        sustainTick * sustainMsPerTick,
+                        mainNoteMs
                     );
                     sustainVelocity = Math.round(velocity * sustainGain);
-                    // 音量过低时停止生成后续静音音符
-                    if (sustainVelocity <= 0) break;
+                    // 音量 <=1 已低于音符盒可闻阈值, 停止生成无谓音符
+                    if (sustainVelocity <= 1) break;
                 }
                 // 延续音符固定使用主音色槽位的轨道 (layer), 不做同 tick 改道
                 songNotes.push({
@@ -3331,7 +3494,13 @@ var NBSClient = {
     preloadSf2Profiles: preloadSf2Profiles,
     getSf2Profile: getSf2Profile,
     sf2EnvAt: sf2EnvAt,
+    sf2EnvAtMs: sf2EnvAtMs,
     sf2SustainGainAt: sf2SustainGainAt,
+    getSustainProfileForInstrument: getSustainProfileForInstrument,
+    GM_SUSTAIN_PROGRAM_FOR_INSTRUMENT: GM_SUSTAIN_PROGRAM_FOR_INSTRUMENT,
+    GM_FITTING_WEIGHTS_MODERATE: GM_FITTING_WEIGHTS_MODERATE,
+    GM_FITTING_WEIGHTS_MANY: GM_FITTING_WEIGHTS_MANY,
+    GM_FITTING_COMBOS: GM_FITTING_COMBOS,
     SF2_DEFAULT_PROFILE: SF2_DEFAULT_PROFILE,
     DRUM_NOTE_TABLE: DRUM_NOTE_TABLE,
     INSTRUMENT_NAMES: INSTRUMENT_NAMES

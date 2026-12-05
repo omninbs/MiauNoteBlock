@@ -410,7 +410,10 @@
                         showPitchShiftDialog();
                     } else if (action === 'find-notes') {
                         if (findPanelVisible()) closeFindPanel();
-                        else openFindPanel();
+                        else openFindPanel('find');
+                    } else if (action === 'replace-notes') {
+                        if (findPanelVisible()) closeFindPanel();
+                        else openFindPanel('replace');
                     } else if (action === 'lyrics-quick-add') {
                         showLyricsQuickDialog('lrc');
                     }
@@ -469,7 +472,7 @@
         var st = { mode: 'semitones', value: 1 };
 
         var html = '<div class="popup active" id="pitch-shift-popup">'
-            + '<div class="popup-content" style="max-width:420px;">'
+            + '<div class="popup-content pitch-dialog">'
             + '<div class="settings-header">'
             + '<i class="fa-solid fa-music"></i>'
             + '<h4>音调偏移</h4>'
@@ -496,6 +499,7 @@
             + '<div class="pitch-readout"><span id="pitch-delta"></span><span class="pitch-example" id="pitch-example"></span></div>'
             + '</div>'
             + '<div class="dlg-preset-row" id="pitch-presets"></div>'
+            + '<span class="dlg-footnote">选中的音符可直接用鼠标滚轮调整音高，按住 Alt 按八度跳</span>'
             + '</div>'
             + '</div>'
             + '<div class="popup-actions">'

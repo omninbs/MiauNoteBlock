@@ -10,6 +10,8 @@
     function $() { return N.$.apply(this, arguments); }
     var SEG_DEFAULT_LANE_H = N.SEG_DEFAULT_LANE_H;
     function dlBlob() { return N.dlBlob.apply(this, arguments); }
+    function ensureLayerUids() { return N.ensureLayerUids.apply(this, arguments); }
+    function segmentResolveLayerUids(lane) { return N.segmentResolveLayerUids.apply(this, arguments); }
     function escapeHtml() { return N.escapeHtml.apply(this, arguments); }
     function getSongLengthTicks() { return N.getSongLengthTicks.apply(this, arguments); }
     function i18nText() { return N.i18nText.apply(this, arguments); }
@@ -281,6 +283,7 @@
     // 静音 / 非独奏 lane: 不修改音符力度, 而是静音该 lane 覆盖的 N 个 NBS 轨道
     function segmentCompose() {
         segmentEnsureLanes();
+        ensureLayerUids();
         var lanes = state.segmentLanes;
         var anySolo = false;
         for (var a = 0; a < lanes.length; a++) if (lanes[a].solo) anySolo = true;
@@ -294,6 +297,7 @@
         var composeLayerMap = {};     // 原始 layer -> 合成后的 layer (声部映射同步用)
         var layerOwner = {};          // 合成后的 layer -> 片段轨道下标 (新增层沿用轨道配置)
         var laneLayerRanges = [];     // 片段轨道下标 -> 该轨道对应的 NBS 轨道号列表
+        var laneRelMaps = [];         // 片段轨道下标 -> { 相对层: 合成后的全局层 }
         for (var li = 0; li < lanes.length; li++) {
             var lane = lanes[li];
             // 特殊轨道 (歌词/音频): 完全跳过 — 不写回 notes、不创建 NBS 轨道
@@ -380,6 +384,7 @@
             var laneRange = [];
             for (var rl = 0; rl < rels.length; rl++) laneRange.push(rangeStart + rl);
             laneLayerRanges[li] = laneRange;
+            laneRelMaps[li] = map;
             base += rels.length;
         }
         var out = outOrder.map(function(k) { return outMap[k]; });
@@ -410,22 +415,50 @@
                     stereo: 100, lock: 0
                 });
             }
+            // 新增层补 uid, 并记录每条片段轨道对应的 NBS 轨道唯一标识
+            ensureLayerUids();
+            for (var ui = 0; ui < lanes.length; ui++) {
+                var rUi = laneLayerRanges[ui];
+                var laneUi = lanes[ui];
+                if (!laneUi || laneUi.special) continue;
+                if (!rUi || !rUi.length) { delete laneUi.layerUids; continue; }
+                var uidsUi = [];
+                for (var ri = 0; ri < rUi.length; ri++) {
+                    var lUi = state.song.layers[rUi[ri]];
+                    if (lUi && lUi.uid) uidsUi.push(lUi.uid);
+                }
+                if (uidsUi.length) laneUi.layerUids = uidsUi;
+                else delete laneUi.layerUids;
+            }
         }
         // 片段轨道静音/独奏: 静音该轨道覆盖的 N 个 NBS 轨道 (lock), 而不是改写音符力度
+        var segMuteRel = {};
         if (state.song && Array.isArray(state.song.layers)) {
             var soloOut = [];
             for (var lm = 0; lm < lanes.length; lm++) {
                 var laneM = lanes[lm];
+                // 部分静音/部分音量: 保留 NBS 端每条轨道的既有状态, 不整轨覆盖
+                var keepLocks = !!laneM.partialMute && !laneM.muted;
+                var keepVol = !!laneM.partialVolume;
                 var lockVal = (laneM.muted || (anySolo && !laneM.solo)) ? 1 : 0;
                 var laneVol = Math.max(0, Math.min(100, isFinite(laneM.volume) ? Math.round(laneM.volume) : 100));
                 var rangeM = laneLayerRanges[lm] || [];
                 for (var rm = 0; rm < rangeM.length; rm++) {
                     var lidM = rangeM[rm];
                     if (!state.song.layers[lidM]) continue;
-                    state.song.layers[lidM].lock = lockVal;
+                    if (!keepLocks) state.song.layers[lidM].lock = lockVal;
                     // 片段轨道音量 = 它覆盖的每条 NBS 轨道音量 (播放时按 track.volume 生效)
-                    state.song.layers[lidM].volume = laneVol;
+                    if (!keepVol) state.song.layers[lidM].volume = laneVol;
                     if (laneM.solo) soloOut.push(lidM);
+                }
+                // 部分静音: 记录哪些相对层的音符实际不发声 (片段缩略图据此降低透明度)
+                if (laneM.partialMute && !laneM.muted) {
+                    var relMap = laneRelMaps[lm] || {};
+                    for (var rk in relMap) {
+                        if (!relMap.hasOwnProperty(rk)) continue;
+                        var lay = state.song.layers[relMap[rk]];
+                        if (lay && (parseInt(lay.lock) || 0) === 1) segMuteRel[lm + ':' + rk] = true;
+                    }
                 }
             }
             // 合成后不再归属任何片段轨道的旧层: 解除静音, 避免残留静音轨道
@@ -445,12 +478,24 @@
                     trk.solo = false;
                     continue;
                 }
-                trk.muted = !!lanes[liOwner].muted;
+                // 静音按每条 NBS 轨道真实 lock 判定: 部分静音时只有被静音的那几条不发声
+                var trkLayer = state.song.layers[trk.layer];
+                trk.muted = !!(trkLayer && (parseInt(trkLayer.lock) || 0) === 1);
                 trk.solo = !!lanes[liOwner].solo;
                 // 轨道音量同样跟随片段轨道音量, 播放循环直接读 track.volume
-                trk.volume = Math.max(0, Math.min(100, isFinite(lanes[liOwner].volume) ? Math.round(lanes[liOwner].volume) : 100));
+                trk.volume = (trkLayer && isFinite(trkLayer.volume))
+                    ? Math.max(0, Math.min(100, Math.round(trkLayer.volume)))
+                    : Math.max(0, Math.min(100, isFinite(lanes[liOwner].volume) ? Math.round(lanes[liOwner].volume) : 100));
             }
         }
+        // 部分静音的音符在片段缩略图中显示为静音透明度
+        state.segmentMuteRelMap = segMuteRel;
+        if (state.pianoRoll && state.pianoRoll.setSegmentMuteInfo) {
+            state.pianoRoll.setSegmentMuteInfo(segMuteRel);
+            state.pianoRoll.segmentSoloActive = anySolo;
+        }
+        // 片段内容/层映射发生变化: 让 NBS 轨道栏的片段标注颜色缓存失效
+        state._segRevision = (state._segRevision || 0) + 1;
         return out;
     }
 
@@ -604,8 +649,8 @@
         syncNbsLayerGroups();
     }
 
-    // NBS 模式: 依据片段轨道把 NBS 层分组, 供画布与音轨栏绘制横向分割线
-    // 每条片段轨道的片段里出现的 layer 归为同一组; 空层并入上一组
+    // NBS 模式: 依据片段轨道把 NBS 层分组, 供「标注片段轨道信息」取颜色
+    // 优先用 uid/层归属 (缝合后是准确的当前层号), 片段音符层作为兜底
     function syncNbsLayerGroups() {
         if (!state.pianoRoll) return;
         var groups = [];
@@ -614,11 +659,28 @@
             || (state.song && state.song.layers ? state.song.layers.length : 0);
         if (segs.length > 0 && total > 0) {
             var laneOfLayer = {};
-            for (var i = 0; i < segs.length; i++) {
-                var ns = segs[i].notes || [];
-                for (var j = 0; j < ns.length; j++) {
-                    var L = isFinite(ns[j].layer) ? ns[j].layer : 0;
-                    if (laneOfLayer[L] === undefined) laneOfLayer[L] = segs[i].lane;
+            var lanes = state.segmentLanes || [];
+            for (var i = 0; i < lanes.length; i++) {
+                var ln = lanes[i];
+                if (!ln || ln.special) continue;
+                var idxs = N.segmentResolveLayerUids(ln);
+                if (!idxs) {
+                    if (Array.isArray(ln.layerKeys)) idxs = ln.layerKeys.slice();
+                    else if (isFinite(ln.layerKey)) idxs = [ln.layerKey];
+                }
+                if (!idxs || !idxs.length) {
+                    idxs = [];
+                    for (var s = 0; s < segs.length; s++) {
+                        if (segs[s].lane !== i) continue;
+                        var ns = segs[s].notes || [];
+                        for (var j = 0; j < ns.length; j++) {
+                            if (isFinite(ns[j].layer)) idxs.push(ns[j].layer);
+                        }
+                    }
+                }
+                for (var k = 0; k < idxs.length; k++) {
+                    var L = idxs[k];
+                    if (laneOfLayer[L] === undefined) laneOfLayer[L] = i;
                 }
             }
             var cur = null;
@@ -635,7 +697,6 @@
                     cur.to = L2;
                 }
             }
-            if (groups.length < 2) groups = [];
         }
         state.pianoRoll.setLayerGroups(groups);
     }
@@ -680,6 +741,44 @@
         markDirty();
     }
 
+    // 片段跨轨道移动: 把片段音符重定向到目标轨道已有的 NBS 层 key,
+    // 这样缝合成 NBS 时音符会真正落到目标轨道的音轨上 (tick 保持不变)。
+    function segmentRetargetNotesToLane(seg, targetLane) {
+        if (!seg || targetLane === seg.lane) return;
+        var lanes = state.segmentLanes || [];
+        var target = lanes[targetLane];
+        if (!target) return;
+        var tkeys = {};
+        var segs = state.segments || [];
+        for (var i = 0; i < segs.length; i++) {
+            if (segs[i].lane !== targetLane || segs[i] === seg) continue;
+            var sn = segs[i].notes || [];
+            for (var j = 0; j < sn.length; j++) {
+                if (isFinite(sn[j].layer)) tkeys[sn[j].layer] = true;
+            }
+        }
+        var tlist = Object.keys(tkeys).map(Number).sort(function(a, b) { return a - b; });
+        // 目标轨道还没有片段音符时, 用它的层归属兜底
+        if (!tlist.length) {
+            if (Array.isArray(target.layerKeys)) tlist = target.layerKeys.slice();
+            else if (isFinite(target.layerKey)) tlist = [target.layerKey];
+        }
+        if (!tlist.length) return;
+        var skeys = {};
+        for (var n = 0; n < seg.notes.length; n++) {
+            if (isFinite(seg.notes[n].layer)) skeys[seg.notes[n].layer] = true;
+        }
+        var slist = Object.keys(skeys).map(Number).sort(function(a, b) { return a - b; });
+        var map = {};
+        for (var k = 0; k < slist.length; k++) {
+            map[slist[k]] = tlist[Math.min(k, tlist.length - 1)];
+        }
+        for (var m = 0; m < seg.notes.length; m++) {
+            var nk = seg.notes[m].layer;
+            if (map[nk] !== undefined) seg.notes[m].layer = map[nk];
+        }
+    }
+
     // 拖动片段提交: mode = 'body'(移动, 可换 lane) / 'left' / 'right'
     // 允许同轨时间重叠 (后绘制的片段覆盖先绘制的): 这里只做 clamp, 不再因重叠回退/放弃
     function segmentCommitDrag(id, newStart, newEnd, newLane, mode) {
@@ -695,6 +794,7 @@
         pushUndo();
         state._segmentsEdited = true;
         var oStart = seg.start, oEnd = seg.end;
+        var oldLane = seg.lane;
         if (mode === 'left') {
             var cutL = newStart - oStart;
             if (cutL > 0) {
@@ -703,17 +803,17 @@
             }
             seg.start = newStart;
             seg.end = Math.max(newStart + 1, oEnd);
-            seg.lane = newLane;
         } else if (mode === 'right') {
             var maxRel = newEnd - oStart;
             seg.notes = seg.notes.filter(function(n) { return (n.rel || 0) < maxRel; });
             seg.end = newEnd;
-            seg.lane = newLane;
         } else {
             seg.start = newStart;
             seg.end = newEnd;
-            seg.lane = newLane;
         }
+        // 跨轨道移动: 先把音符重定向到目标轨道的 NBS 层, 再改归属并缝合
+        if (oldLane !== newLane) segmentRetargetNotesToLane(seg, newLane);
+        seg.lane = newLane;
         segmentAfterEdit();
     }
 
@@ -1095,6 +1195,8 @@
         if (!state.segmentsEditMode) { panel.style.display = 'none'; stopLaneMeterLoop(); return; }
         if (window.innerWidth <= 768) { panel.style.display = 'none'; stopLaneMeterLoop(); return; }
         panel.style.display = 'block';
+        // 侧栏底色由画布底衬绘制 (与 NBS 音轨栏同一透明度), DOM 层保持透明避免叠加变实
+        panel.style.background = 'transparent';
         var top = pr.getSegmentAreaTop ? pr.getSegmentAreaTop() : 0;
         // 侧边板底部让位于片段模式的时间栏 (默认在底部), 否则「添加音轨」按钮会压在时间栏上
         var areaBottom = pr._editAreaBottom ? pr._editAreaBottom() : pr.displayHeight;
@@ -1130,8 +1232,9 @@
                 + '<span class="seg-lane-name" title="' + escapeHtml(isSpecial ? laneLabel : (ln.name || '')) + '">'
                 + escapeHtml(isSpecial ? laneLabel : (ln.name || (i18nText('轨道') + ' ' + (i + 1)))) + '</span></span>'
                 + '<span>'
-                + '<button class="seg-lane-btn' + (ln.muted ? ' active' : '') + '" data-act="mute" title="' + i18nText('静音') + '">M</button>'
-                + '<button class="seg-lane-btn' + (ln.solo ? ' active' : '') + '" data-act="solo" title="' + i18nText('独奏') + '">S</button>'
+                // 静音/独奏合并为单个圆形开关: 左键静音, 右键独奏
+                + '<button class="seg-lane-mute' + (ln.muted ? ' is-muted' : '') + (ln.partialMute ? ' is-partial' : '') + (ln.solo ? ' is-solo' : '') + '" data-act="mute" title="'
+                + (ln.partialMute ? i18nText('该轨道的部分NBS轨道被静音') : i18nText('左键静音，右键独奏')) + '"></button>'
                 + '</span></div>'
                 + '<div class="seg-lane-volrow">'
                 + '<div class="seg-lane-knob' + (vol <= 0 ? ' zero' : '') + '" data-lane="' + i + '" style="--seg-v:' + vol + '" title="' + i18nText('音量') + '">'
@@ -1256,6 +1359,8 @@
         var ln = state.segmentLanes[idx];
         if (!ln) return;
         ln.volume = Math.max(0, Math.min(100, Math.round(v)));
+        // 用户显式调整音量: 覆盖全部对应 NBS 轨道, 清除部分音量状态
+        ln.partialVolume = false;
         segmentCompose();
         if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
         rebuildFromNotes();
@@ -1264,28 +1369,108 @@
         markDirty();
     }
 
-    // 进入片段模式: 片段轨道音量取自它覆盖的 NBS 轨道音量,
-    // 避免把用户在 NBS 模式设置的轨道音量重置为 100
-    function segmentSyncLaneVolumeFromLayers() {
-        var lanes = state.segmentLanes || [];
-        var segs = state.segments || [];
+    // 从 NBS 轨道真实状态回推片段轨道状态 (进入片段模式 / NBS 端改动静音时调用):
+    //   - 全部静音 → 轨道静音; 部分静音 → 部分静音 (M 按钮显示绿色)
+    //   - 音量全部一致则同步, 不一致标记为部分音量, 避免缝合成整轨覆盖
+    // 这样在 NBS 模式解除/部分解除静音、移动轨道后都能正确回显。
+    function segmentSyncLaneStateFromLayers() {
+        if (!Array.isArray(state.segmentLanes) || !state.segmentLanes.length) return;
+        ensureLayerUids();
         var layers = (state.song && state.song.layers) || [];
-        for (var i = 0; i < lanes.length; i++) {
-            var used = {};
-            for (var s = 0; s < segs.length; s++) {
-                if (segs[s].lane !== i) continue;
-                var sn = segs[s].notes || [];
-                for (var n = 0; n < sn.length; n++) {
-                    if (isFinite(sn[n].layer)) used[sn[n].layer] = true;
-                }
-            }
-            var keys = Object.keys(used);
-            if (!keys.length) continue;
-            var layer0 = layers[Number(keys[0])];
-            if (layer0 && isFinite(layer0.volume)) {
-                lanes[i].volume = Math.max(0, Math.min(100, Math.round(layer0.volume)));
+        var segs = state.segments || [];
+        var soloMap = {};
+        if (state.song && Array.isArray(state.song.solo_layers)) {
+            for (var si = 0; si < state.song.solo_layers.length; si++) {
+                soloMap[parseInt(state.song.solo_layers[si], 10)] = true;
             }
         }
+        for (var i = 0; i < state.segmentLanes.length; i++) {
+            var ln = state.segmentLanes[i];
+            if (!ln || ln.special) continue;
+            // 优先用 uid 解析当前层号 (轨道被移动后仍然准确)
+            var idxs = segmentResolveLayerUids(ln);
+            if (!idxs) {
+                var used = {};
+                for (var s = 0; s < segs.length; s++) {
+                    if (segs[s].lane !== i) continue;
+                    var sn = segs[s].notes || [];
+                    for (var n = 0; n < sn.length; n++) {
+                        if (isFinite(sn[n].layer)) used[sn[n].layer] = true;
+                    }
+                }
+                if (Array.isArray(ln.layerKeys)) {
+                    for (var k = 0; k < ln.layerKeys.length; k++) {
+                        if (isFinite(ln.layerKeys[k])) used[ln.layerKeys[k]] = true;
+                    }
+                } else if (isFinite(ln.layerKey)) {
+                    used[ln.layerKey] = true;
+                }
+                idxs = Object.keys(used).map(Number).filter(function(v) { return v >= 0 && v < layers.length; });
+                idxs.sort(function(a, b) { return a - b; });
+            }
+            if (!idxs.length) continue;
+            var mutedCount = 0, soloCount = 0;
+            var vols = [];
+            var uids = [];
+            for (var j = 0; j < idxs.length; j++) {
+                var lay = layers[idxs[j]];
+                if (!lay) continue;
+                if ((parseInt(lay.lock) || 0) === 1) mutedCount++;
+                if (soloMap[idxs[j]]) soloCount++;
+                if (isFinite(lay.volume)) vols.push(Math.round(lay.volume));
+                if (lay.uid) uids.push(lay.uid);
+            }
+            ln.muted = mutedCount > 0 && mutedCount === idxs.length;
+            ln.partialMute = mutedCount > 0 && mutedCount < idxs.length;
+            ln.solo = soloCount > 0;
+            ln.partialSolo = soloCount > 0 && soloCount < idxs.length;
+            if (vols.length) {
+                var same = true;
+                for (var v = 1; v < vols.length; v++) {
+                    if (vols[v] !== vols[0]) { same = false; break; }
+                }
+                ln.volume = vols[0];
+                ln.partialVolume = !same;
+            }
+            if (uids.length) ln.layerUids = uids;
+            ln.layerKeys = idxs.slice();
+            ln.layerKey = idxs[0];
+        }
+        if (state.segmentsEditMode) renderSegmentSidePanel();
+        else if (state.pianoRoll && state.pianoRoll.render) state.pianoRoll.render();
+    }
+
+    // 片段模式右键独奏:
+    //   目标关闭 → 关闭其他全部, 目标亮起
+    //   目标亮起且有其他亮起 → 只保留目标亮起
+    //   目标亮起且只有它亮 → 全部亮起
+    function segmentToggleLaneSolo(idx) {
+        var lanes = state.segmentLanes || [];
+        var targetOn = false, onCount = 0;
+        for (var i = 0; i < lanes.length; i++) {
+            var ln = lanes[i];
+            if (!ln || ln.special) continue;
+            if (!ln.muted) onCount++;
+            if (i === idx) targetOn = !ln.muted;
+        }
+        var isolate = !targetOn || onCount >= 2;
+        for (var k = 0; k < lanes.length; k++) {
+            var lane = lanes[k];
+            if (!lane || lane.special) continue;
+            if (isolate && k !== idx) {
+                lane.muted = true;
+                lane.partialMute = false;
+            } else if (!isolate) {
+                // 只有当前轨道亮 → 全部开启
+                lane.muted = false;
+                lane.partialMute = false;
+            } else if (k === idx) {
+                // 目标轨道保持亮起 (部分静音也保留)
+                lane.muted = false;
+            }
+            lane.solo = false;
+        }
+        segmentAfterEdit();
     }
 
     function bindSegmentSidePanel() {
@@ -1311,7 +1496,7 @@
                 if (cRow) openLaneColorPop(parseInt(cRow.getAttribute('data-lane'), 10), cd);
                 return;
             }
-            var btn = e.target.closest ? e.target.closest('.seg-lane-btn') : null;
+            var btn = e.target.closest ? e.target.closest('.seg-lane-mute') : null;
             if (!btn) return;
             var row = btn.closest('.seg-lane-row');
             if (!row) return;
@@ -1319,9 +1504,28 @@
             var ln = state.segmentLanes[idx];
             if (!ln) return;
             var act = btn.getAttribute('data-act');
-            if (act === 'mute') ln.muted = !ln.muted;
-            else if (act === 'solo') ln.solo = !ln.solo;
+            if (act === 'mute') {
+                if (ln.partialMute) {
+                    // 部分静音: 再次点击 = 全部解除静音
+                    ln.partialMute = false;
+                    ln.muted = false;
+                } else {
+                    ln.muted = !ln.muted;
+                    ln.partialMute = false;
+                }
+            }
             segmentAfterEdit();
+        });
+        // 右键圆形开关 = 独奏: 静音其他片段轨道 (再次右键恢复)
+        panel.addEventListener('contextmenu', function(e) {
+            var btn = e.target.closest ? e.target.closest('.seg-lane-mute') : null;
+            if (!btn) return;
+            e.preventDefault();
+            var row = btn.closest('.seg-lane-row');
+            if (!row) return;
+            var idx = parseInt(row.getAttribute('data-lane'), 10);
+            if (!state.segmentLanes[idx]) return;
+            segmentToggleLaneSolo(idx);
         });
         // 轨道名称: 双击进入行内重命名
         panel.addEventListener('dblclick', function(e) {
@@ -1525,8 +1729,9 @@
         segmentEnsure();
         // 进入片段模式前, 把 NBS 当前音符重新捕获进片段 (NBS 是唯一编辑音符的地方)
         if (!skipCapture) segmentCaptureFromSong();
-        // 片段轨道音量与 NBS 轨道音量对齐 (NBS 模式下调过的音量不能丢)
-        segmentSyncLaneVolumeFromLayers();
+        // 片段轨道的静音/部分静音/音量与 NBS 轨道真实状态对齐,
+        // 避免 compose 用旧的 lane 状态覆盖 NBS 端刚做过的修改
+        segmentSyncLaneStateFromLayers();
         state._segmentsTouched = true;
         // 立即缝合一次: 建立「轨道 -> 全局 layer」映射 (轨道电平表据此精确取电平),
         // 并让 lane 的层信息 layerKey(s) 与音符 layer 重新对齐。compose 是幂等的。
@@ -1654,6 +1859,7 @@
     N.segmentCaptureFromSong = segmentCaptureFromSong;
     N.segmentEnsureComposedForExport = segmentEnsureComposedForExport;
     N.segmentCompose = segmentCompose;
+    N.segmentSyncLaneStateFromLayers = segmentSyncLaneStateFromLayers;
     N.segmentEnsureLaneLayers = segmentEnsureLaneLayers;
     N.segmentLaneLayerUsage = segmentLaneLayerUsage;
     N.segmentAt = segmentAt;

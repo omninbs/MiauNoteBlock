@@ -157,6 +157,7 @@
         }
         // 片段轨道记录的层归属同步交换, 否则再次进入片段模式会按旧层号归位
         segmentRemapLayers(swapMap, null);
+        if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
         buildNoteIndex(state.notes);
         if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
         updateTrackPanelUI();
@@ -178,6 +179,7 @@
             else if (state.notes[i].layer === layerIndex + 1) state.notes[i].layer = layerIndex;
         }
         segmentRemapLayers(swapMap2, null);
+        if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
         buildNoteIndex(state.notes);
         if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
         updateTrackPanelUI();
@@ -224,6 +226,7 @@
         }
         // 拖拽排序重排了层号: 片段轨道的层归属按同一映射迁移
         segmentRemapLayers(layerMap, null);
+        if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
         buildNoteIndex(state.notes);
         if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
         updateTrackPanelUI();
@@ -250,6 +253,7 @@
         var delMap = {};
         for (var dl = layerIndex + 1; dl < oldLayerCount; dl++) delMap[dl] = dl - 1;
         segmentRemapLayers(delMap, [layerIndex]);
+        if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
         buildNoteIndex(state.notes);
         if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
         updateTrackPanelUI();
@@ -291,6 +295,11 @@
             });
         }
 
+        // 音量同步到片段轨道 (部分音量时保持每条 NBS 轨道独立音量)
+        if (N.segmentSyncLaneStateFromLayers && !state.segmentsEditMode &&
+            Array.isArray(state.segmentLanes) && state.segmentLanes.length) {
+            N.segmentSyncLaneStateFromLayers();
+        }
         updateTrackPanelUI();
         markDirty();
     }
@@ -329,6 +338,16 @@
         var menu = $('context-menu');
         if (!menu) return;
         hideContextMenu();
+
+        // 入参统一为「画布内坐标」: 菜单定位需要转成 client 坐标,
+        // 粘贴需要保留画布坐标才能换算到鼠标所在格子
+        state.contextMenuCanvasX = x;
+        state.contextMenuCanvasY = y;
+        var cRect = (state.pianoRoll && state.pianoRoll.canvas)
+            ? state.pianoRoll.canvas.getBoundingClientRect()
+            : { left: 0, top: 0 };
+        x += cRect.left;
+        y += cRect.top;
 
         state.contextMenuTarget = noteIds;
         var hasSelection = noteIds.length > 0;
@@ -402,6 +421,8 @@
         var fnSub = $('note-functions-submenu');
         if (fnSub) fnSub.remove();
         state.contextMenuTarget = null;
+        state.contextMenuCanvasX = null;
+        state.contextMenuCanvasY = null;
     }
 
     // 把整屏模态弹窗转为「鼠标处悬浮小窗」:
@@ -413,6 +434,8 @@
         var content = wrapper.querySelector('.popup-content');
         if (!popup || !content) return;
         wrapper.setAttribute('data-float', '1');
+        // 小屏改用整页样式, 不跟随鼠标定位
+        if (window.innerWidth <= 768) return;
         popup.classList.add('popup-float');
         content.style.pointerEvents = 'auto';
         var x = anchor && isFinite(anchor.x) ? anchor.x : (window.innerWidth / 2);
@@ -596,9 +619,13 @@
                 return;
             case 'paste':
                 var pasteTick, pasteLayer;
-                if (state.pianoRoll && typeof x === 'number' && typeof y === 'number') {
-                    pasteTick = state.pianoRoll._screenToTick(x);
-                    pasteLayer = state.pianoRoll._screenToLayer(y);
+                // 使用画布内坐标换算 (x/y 此时已是 client 坐标, 不能直接换算格子)
+                var cx = state.contextMenuCanvasX, cy = state.contextMenuCanvasY;
+                if (state.pianoRoll && typeof cx === 'number' && typeof cy === 'number') {
+                    pasteTick = state.pianoRoll._screenToTick(cx);
+                    pasteLayer = state.pianoRoll._screenToLayer(cy);
+                    if (!isFinite(pasteTick) || pasteTick < 0) pasteTick = 0;
+                    if (!isFinite(pasteLayer) || pasteLayer < 0) pasteLayer = 0;
                 }
                 handlePasteOrSystemClipboard(pasteTick, pasteLayer);
                 return;
@@ -642,7 +669,8 @@
                 showInstrumentSubMenu(x, y, noteIds);
                 break;
             case 'change-volume':
-                showVolumeDialog(noteIds);
+                // 传入右键位置 → 悬浮小窗 (与功能弹窗一致)
+                showVolumeDialog(noteIds, { x: x, y: y });
                 break;
             case 'note-functions':
                 showNoteFunctionsSubMenu(x, y, noteIds);
@@ -860,8 +888,12 @@
         markDirty();
     }
 
-    function showVolumeDialog(noteIds) {
-        showAppPrompt('输入音量 (0-100):', '100', {title: '修改音量', icon: 'fa-solid fa-volume-high'}).then(function(vol) {
+    function showVolumeDialog(noteIds, anchor) {
+        showAppPrompt('输入音量 (0-100):', '100', {
+            title: '修改音量',
+            icon: 'fa-solid fa-volume-high',
+            anchor: anchor || null
+        }).then(function(vol) {
             if (vol === null) return;
             var v = parseInt(vol);
             if (isNaN(v)) return;

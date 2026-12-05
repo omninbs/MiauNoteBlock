@@ -99,3 +99,10 @@ seo:
   # 主要作用是对 HTML 进行语义标注。
   # 默认: Minecraft, 音符盒, Note Block, NBS, 编曲, 编辑器, 音乐制作, MIDI, 在线工具, Music, Editor, Note block music
   keywords: "Minecraft,nbs,Note Block Web,Note Block Studio,编曲,红石音乐,我的世界,midi,music,editor,在线工具,音乐制作,音符盒,Note Block"
+
+# 自动更新配置 (也可使用 --auto-update 命令行参数开启)
+auto_update:
+  # 是否开启自动更新: 定期从 GitHub 仓库拉取 main 分支最新代码并重启服务
+  enabled: false
+  # 检查间隔 (秒), 默认 3600 即 1 小时, 最小 60 秒
+  interval: 3600

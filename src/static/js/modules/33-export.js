@@ -956,10 +956,8 @@
                             for (var m = 0; m < mapped.length; m++) {
                                 remap[20 + mapped[m].slot] = mapped[m].libInstrument;
                             }
-                            var changed = false;
                             song.notes = (song.notes || []).map(function(n) {
                                 if (n.instrument >= 20 && remap[n.instrument] !== undefined) {
-                                    changed = true;
                                     var c = Object.assign({}, n);
                                     c.instrument = remap[n.instrument];
                                     return c;
@@ -971,23 +969,19 @@
                             renderCustomInstList();
                             // 歌词还原: 作品包内含 lyrics.json 时自动载入
                             // 注意必须在 applyParsedSong 之后 (载入歌曲会清空歌词)
-                            return importLyricsFromZip(ctx.zipFile, ctx.meta).then(function(lyrCount) {
-                                return importSegmentsFromZip(ctx.zipFile, ctx.meta, song.notes).then(function(segCount) {
+                            return importLyricsFromZip(ctx.zipFile, ctx.meta).then(function() {
+                                return importSegmentsFromZip(ctx.zipFile, ctx.meta, song.notes).then(function() {
                                     // 音频还原: 包内含 audio.json (或 metadata.audio 指向的文件) 时执行
                                     var audioRefName = ctx.meta.audio || 'audio.json';
                                     var audioP = (typeof N.importAudioPackage === 'function' && ctx.zipFile.file(audioRefName))
                                         ? N.importAudioPackage(ctx.zipFile, ctx.meta).catch(function() { return 0; })
                                         : Promise.resolve(0);
-                                    return audioP.then(function(audioCount) {
-                                        var msg = changed
-                                            ? '作品包导入完成，自定义音色已装载并重映射。'
-                                            : '作品包导入完成，歌曲已载入。';
-                                        if (lyrCount >= 0) msg += '\n' + i18nText('已还原歌词标注') + ': ' + lyrCount;
-                                        else msg += '\n' + i18nText('歌词数据解析失败，已跳过。');
-                                        if (segCount > 0) msg += '\n' + i18nText('已还原片段分割') + ': ' + segCount;
-                                        if (audioCount > 0) msg += '\n' + i18nText('已还原音频') + ': ' + audioCount;
-                                        if (!hashOk) msg += '\n' + i18nText('NBS 文件校验不一致，分组数据可能不可靠。');
-                                        showAppAlert(msg, {title: '导入作品包', icon: 'fa-solid fa-circle-check'});
+                                    return audioP.then(function() {
+                                        // 打开工程时不再弹「导入数据」汇总弹窗, 仅在数据异常时提示
+                                        if (!hashOk) {
+                                            showAppAlert('NBS 文件校验不一致，分组数据可能不可靠。',
+                                                {title: '导入作品包', icon: 'fa-solid fa-triangle-exclamation'});
+                                        }
                                     });
                                 });
                             });

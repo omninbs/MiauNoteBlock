@@ -27,7 +27,8 @@
             brush: {
                 mode: 'normal',
                 normal: { velocity: 100 },
-                sustain: { preview: true, length: 5, overlap: 'overwrite', gap: 0, fade: false, minVel: 10, ease: 'linear' }
+                // volumeMode: off 无淡出 / custom 自定义淡出 / timbre 使用音色数据
+                sustain: { preview: true, length: 5, overlap: 'overwrite', gap: 0, fade: false, minVel: 10, ease: 'linear', volumeMode: 'off' }
             },
             eraser: {
                 mode: 'single',
@@ -51,6 +52,11 @@
                     for (var k in b.sustain) {
                         if (saved.brush.sustain[k] !== undefined) b.sustain[k] = saved.brush.sustain[k];
                     }
+                    // 旧配置只有 fade 开关: 迁移为自定义淡出
+                    var vm = saved.brush.sustain.volumeMode;
+                    if (vm === 'off' || vm === 'custom' || vm === 'timbre') b.sustain.volumeMode = vm;
+                    else b.sustain.volumeMode = b.sustain.fade ? 'custom' : 'off';
+                    b.sustain.fade = b.sustain.volumeMode === 'custom';
                 }
             }
             if (saved && saved.eraser) {
@@ -214,7 +220,8 @@
         var cl = $('assist-chain-limit');
         if (cl) cl.value = e.chain.limit;
         setAssistToggle('assist-sustain-preview', b.sustain.preview);
-        setAssistToggle('assist-sustain-fade', b.sustain.fade);
+        var volModeBtn = document.querySelector('#assist-volmode-seg .assist-seg-btn[data-assist-volmode="' + b.sustain.volumeMode + '"]');
+        if (volModeBtn) setAssistSegActive('assist-volmode-seg', volModeBtn);
         syncAssistTabBodies('assist-section-brush', b.mode === 'sustain' ? 'sustain' : 'normal');
         syncAssistTabBodies('assist-section-eraser', e.mode === 'chain' ? 'chain' : (e.mode === 'area' ? 'area' : 'single'));
         var owBtn = document.querySelector('#assist-overwrite-seg .assist-seg-btn[data-assist-overwrite="' + b.sustain.overlap + '"]');
@@ -230,8 +237,9 @@
         }
         var shrinkRow = $('assist-shrink-gap-row');
         if (shrinkRow) shrinkRow.style.display = b.sustain.overlap === 'shrink' ? '' : 'none';
+        // 只有「自定义淡出」才显示最小音量与曲线选项
         var fadeOpts = $('assist-fade-options');
-        if (fadeOpts) fadeOpts.style.display = b.sustain.fade ? '' : 'none';
+        if (fadeOpts) fadeOpts.style.display = b.sustain.volumeMode === 'custom' ? '' : 'none';
     }
 
     function initAssistDrag() {
@@ -304,7 +312,7 @@
                 e.stopPropagation();
                 closeAssistPanel();
                 if (findPanelVisible()) closeFindPanel();
-                else openFindPanel();
+                else openFindPanel('find');
             });
         }
 
@@ -376,8 +384,6 @@
                 var on = !this.classList.contains('active');
                 if (this.id === 'assist-sustain-preview') {
                     assistConfig.brush.sustain.preview = on;
-                } else if (this.id === 'assist-sustain-fade') {
-                    assistConfig.brush.sustain.fade = on;
                 }
                 saveAssistConfig();
                 syncAssistPanelUI();
@@ -402,6 +408,11 @@
         }
         bindSeg('assist-overwrite-seg', 'data-assist-overwrite', function(v) { assistConfig.brush.sustain.overlap = v; });
         bindSeg('assist-ease-seg', 'data-assist-ease', function(v) { assistConfig.brush.sustain.ease = v; });
+        // 带音量延音模式: off / custom / timbre
+        bindSeg('assist-volmode-seg', 'data-assist-volmode', function(v) {
+            assistConfig.brush.sustain.volumeMode = (v === 'custom' || v === 'timbre') ? v : 'off';
+            assistConfig.brush.sustain.fade = assistConfig.brush.sustain.volumeMode === 'custom';
+        });
         bindSeg('assist-area-shape-seg', 'data-assist-shape', function(v) { assistConfig.eraser.area.shape = v; });
 
         // 同类判定 (多选)

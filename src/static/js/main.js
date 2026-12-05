@@ -21,7 +21,30 @@
     // 与原实现一致: 以 document 作为 this 调用 init
     function boot() {
         var init = window.WebNBS.init;
-        if (typeof init === 'function') init.call(document);
+        if (typeof init === 'function') {
+            try {
+                init.call(document);
+            } catch (err) {
+                // init 中途异常不应导致整个应用不可用 (例如背景视频选择等独立功能)
+                console.error('[MiauNoteBlock] 初始化过程中出现异常:', err);
+            }
+        }
+        // 独立功能兜底绑定: 即使 init 抛错也能正常选择背景视频
+        try {
+            if (typeof window.WebNBS.initBackgroundVideoPicker === 'function') {
+                window.WebNBS.initBackgroundVideoPicker();
+            }
+        } catch (err2) {
+            console.error('[MiauNoteBlock] 背景视频初始化失败:', err2);
+        }
+        // 恢复已保存的背景图片/视频 (只执行一次)
+        try {
+            if (typeof window.WebNBS.initBackgroundMedia === 'function') {
+                window.WebNBS.initBackgroundMedia();
+            }
+        } catch (err3) {
+            console.error('[MiauNoteBlock] 背景媒体恢复失败:', err3);
+        }
     }
 
     document.addEventListener('DOMContentLoaded', boot);

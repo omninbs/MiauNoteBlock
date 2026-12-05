@@ -135,8 +135,14 @@
     // options: { title, icon, okText, cancelText, placeholder }
     function showAppPrompt(message, defaultValue, options) {
         options = options || {};
+        // 带鼠标锚点时改为悬浮小窗 (与功能弹窗一致), 小屏仍用整页弹窗
+        var floating = !!(options.anchor && window.innerWidth > 768);
         return new Promise(function(resolve) {
             var overlay = _appDialogOverlay();
+            if (floating) {
+                overlay.style.cssText = 'position:fixed;inset:0;background:transparent;z-index:100400;'
+                    + 'display:block;padding:0;pointer-events:none;animation:none;';
+            }
             var box = _appDialogBox(i18nText(options.title || '输入'), i18nText(message), options.icon || 'fa-solid fa-keyboard', options);
             // 在 body 中追加输入框
             var body = box.querySelector('.settings-body');
@@ -149,6 +155,19 @@
             overlay.appendChild(box);
             document.body.appendChild(overlay);
             _appDialogStack.push(overlay);
+            if (floating) {
+                // 悬浮定位: 内容区域接收点击, 遮罩不拦截
+                box.style.position = 'fixed';
+                box.style.width = '300px';
+                box.style.maxWidth = 'calc(100vw - 24px)';
+                box.style.pointerEvents = 'auto';
+                if (window.WebNBSPositionFlyout) {
+                    window.WebNBSPositionFlyout(box, {
+                        left: options.anchor.x, right: options.anchor.x,
+                        top: options.anchor.y, bottom: options.anchor.y
+                    });
+                }
+            }
 
             var result = null;
             var close = function() { _closeAppDialog(overlay, resolve, result); };

@@ -341,9 +341,11 @@
         if (nextBtn) nextBtn.disabled = !hasNav;
     }
 
-    function openFindPanel() {
+    // mode: 'find' | 'replace' (功能菜单可直接打开替换)
+    function openFindPanel(mode) {
         var panel = $('find-panel');
         if (!panel) return;
+        if (mode === 'find' || mode === 'replace') findState.mode = mode;
         buildFindPanels();
         syncFindPanelUI();
         runFind();

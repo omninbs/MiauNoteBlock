@@ -1,0 +1,765 @@
+/* 06-menus.css — 工具栏菜单、文件菜单、轨道面板与缩放控件 */
+/* ==================================================================
+   14. 工具按钮禁用状态
+   ==================================================================*/
+.toolbar-btn.disabled {
+    opacity: 0.35;
+    pointer-events: none;
+    cursor: not-allowed;
+}
+
+/* ==================================================================
+   15. 文件菜单
+   ================================================================== */
+.file-menu {
+    position: fixed;
+    z-index: 10000;
+    background: var(--mica-acrylic);
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: var(--radius-md);
+    padding: var(--space-1) 0;
+    min-width: 200px;
+    box-shadow: var(--shadow-flyout);
+    color: var(--text-primary);
+    font-size: var(--font-size-body);
+    font-family: var(--font-family);
+    animation: flyoutShow 167ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.file-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    cursor: pointer;
+    transition: background var(--anim-fast);
+    white-space: nowrap;
+    color: var(--text-primary);
+    user-select: none;
+}
+.file-menu-item:hover { background: var(--ctrl-fill-hover); }
+.file-menu-item:active { background: var(--ctrl-fill-pressed); }
+.file-menu-item i { width: 16px; text-align: center; color: var(--text-tertiary); font-size: 12px; }
+.file-menu-item:hover i { color: var(--accent); }
+.file-menu-divider { height: 1px; background: var(--ctrl-stroke-default); margin: var(--space-1) 0; }
+.file-menu-has-sub { position: relative; }
+.file-menu-arrow { margin-left: auto; font-size: 10px; opacity: 0.7; }
+
+/* 轨道右键菜单 — WinUI 3 MenuFlyout */
+.track-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    cursor: pointer;
+    transition: background var(--anim-fast);
+    color: var(--text-primary);
+    user-select: none;
+}
+.track-menu-item:hover { background: var(--ctrl-fill-hover); }
+.track-menu-item i { width: 16px; text-align: center; color: var(--text-tertiary); font-size: 12px; }
+.track-menu-divider { height: 1px; background: var(--ctrl-stroke-default); margin: var(--space-1) 0; }
+.track-menu-danger { color: var(--accent-red); }
+.track-menu-danger:hover { background: rgba(255, 107, 107, 0.15); color: var(--accent-red); }
+.track-menu-danger i { color: var(--accent-red); }
+
+/* ==================================================================
+   15.1 历史文件弹窗 — WinUI 3 ContentDialog
+   ================================================================== */
+.history-dialog {
+    min-width: 480px;
+    max-width: 640px;
+    width: 80vw;
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.history-body {
+    flex: 1;
+    overflow: hidden;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 200px;
+}
+
+.history-empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-tertiary);
+    font-size: var(--font-size-body);
+    padding: 40px 20px;
+    gap: 12px;
+}
+
+.history-empty i {
+    font-size: 48px;
+    color: var(--text-dim);
+    opacity: 0.5;
+}
+
+.history-empty p {
+    margin: 0;
+    color: var(--text-tertiary);
+}
+
+.history-table-wrap {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: auto;
+    border-top: 1px solid var(--ctrl-stroke-default);
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+}
+
+.history-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--font-size-body);
+    color: var(--text-primary);
+}
+
+.history-table thead th {
+    text-align: left;
+    padding: 10px 16px;
+    background: var(--ctrl-fill-default);
+    color: var(--text-secondary);
+    font-weight: 600;
+    font-size: var(--font-size-caption);
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.history-table tbody tr {
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+    transition: background var(--anim-fast);
+}
+
+.history-table tbody tr:hover {
+    background: var(--ctrl-fill-hover);
+}
+
+.history-table tbody tr:last-child {
+    border-bottom: none;
+}
+
+.history-table td {
+    padding: 10px 16px;
+    vertical-align: middle;
+}
+
+.history-name {
+    font-weight: 500;
+    color: var(--text-primary);
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.history-date,
+.history-size {
+    color: var(--text-tertiary);
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-caption);
+    white-space: nowrap;
+}
+
+.history-action {
+    text-align: right;
+}
+
+.history-action .popup-btn {
+    padding: 4px 14px;
+    font-size: var(--font-size-caption);
+    min-height: 26px;
+}
+
+.history-action-col {
+    text-align: right;
+}
+
+@media (max-width: 600px) {
+    .history-dialog {
+        min-width: auto;
+        width: 92vw;
+        max-width: 92vw;
+    }
+
+    .history-table thead th,
+    .history-table td {
+        padding: 8px 10px;
+    }
+
+    .history-name {
+        max-width: 120px;
+    }
+}
+
+/* ==================================================================
+   16. 状态栏进度条
+   ================================================================== */
+.status-progress {
+    flex: 1;
+    height: 6px;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 3px;
+    cursor: pointer;
+    position: relative;
+    margin: 0 12px;
+    min-width: 60px;
+}
+.status-progress-fill {
+    height: 100%;
+    background: var(--accent-teal);
+    border-radius: 3px;
+    /* 线性过渡, 让底部状态栏进度条追平播放进度 */
+    transition: width 0.08s linear;
+}
+.status-progress-thumb {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 14px;
+    height: 14px;
+    background: var(--accent-teal);
+    border-radius: 50%;
+    border: 2px solid #fff;
+    cursor: pointer;
+    box-shadow: 0 0 6px rgba(0, 0, 0, 0.3);
+    /* 线性过渡, 同步进度条 */
+    transition: left 0.08s linear;
+}
+
+/* ==================================================================
+   17. 轨道面板折叠按钮
+   ================================================================== */
+#track-panel-toggle.track-panel-toggle,
+.track-panel-toggle {
+    position: absolute;
+    top: 24px;
+    left: 10px;
+    z-index: 1001;
+    width: 32px;
+    height: 32px;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    background: rgba(18, 18, 42, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 8px;
+    color: #fff;
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    transition: background 0.15s, transform 0.15s, box-shadow 0.15s;
+    visibility: visible !important;
+    opacity: 0.8 !important;
+    pointer-events: auto !important;
+}
+#track-panel-toggle.track-panel-toggle:hover,
+.track-panel-toggle:hover {
+    background: rgba(28, 28, 58, 0.98);
+    color: var(--text-primary);
+    transform: translateY(-1px);
+}
+#track-panel-toggle.track-panel-toggle.collapsed i,
+.track-panel-toggle.collapsed i {
+    transform: rotate(180deg);
+}
+
+/* ==================================================================
+   18. 移动端浮动按钮可见性修复
+   ================================================================== */
+@media (max-width: 768px) {
+    /* 确保移动端悬浮按钮和取消选择按钮始终可见 */
+    #mobile-fab-single.mobile-fab-single,
+    #mobile-fab-deselect.mobile-fab-deselect,
+    .mobile-fab-single,
+    .mobile-fab-deselect {
+        display: flex !important;
+        z-index: 9997 !important;
+    }
+    #fab-context-menu.fab-context-menu,
+    .fab-context-menu {
+        z-index: 9998 !important;
+    }
+    .floating-btn, .action-btn, .cancel-select-btn {
+        display: flex !important;
+        z-index: 100 !important;
+    }
+    .track-panel-toggle {
+        display: none !important;
+    }
+}
+
+/* ==================================================================
+   19. MIDI 导入标签页移动端布局修复
+   ================================================================== */
+@media (max-width: 768px) {
+    .midi-import-dialog {
+        width: 96vw;
+        max-width: 96vw;
+        max-height: 92vh;
+    }
+    .midi-import-header {
+        padding: 4px 7px;
+        gap: 6px;
+    }
+    .midi-import-header h3 {
+        font-size: 14px;
+        line-height: 1.2;
+    }
+    .midi-close-btn {
+        width: 26px;
+        height: 26px;
+    }
+    .midi-file-info {
+        padding: 4px 7px;
+        gap: 5px 8px;
+        font-size: 10px;
+    }
+    .midi-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        gap: 2px;
+        padding: 0 2px;
+    }
+    .midi-tab {
+        flex: 0 0 auto;
+        padding: 2px 5px;
+        font-size: 10px;
+        white-space: nowrap;
+        min-width: 0;
+        color: var(--text-secondary);
+        line-height: 1.35;
+    }
+    .midi-tab:hover {
+        color: var(--text-primary);
+    }
+    .midi-tab.active {
+        color: var(--accent);
+        border-bottom-color: var(--accent);
+    }
+    .midi-sub-tabs {
+        gap: 1px;
+        margin-bottom: 4px;
+        padding: 0 1px;
+    }
+    .midi-sub-tab {
+        flex: 0 0 auto;
+        padding: 1px 4px;
+        font-size: 10px;
+        color: var(--text-secondary);
+        line-height: 1.35;
+    }
+    .midi-sub-tab:hover,
+    .midi-sub-tab.active {
+        color: var(--accent);
+    }
+    .fitting-level {
+        gap: 4px;
+        padding-left: 6px;
+    }
+    .fitting-level-label {
+        display: none;
+    }
+    .fitting-level-btn {
+        padding: 2px 6px;
+        font-size: 10px;
+        min-height: 21px;
+    }
+    .midi-settings {
+        padding: 6px 8px;
+    }
+    .midi-settings-row {
+        margin-bottom: 5px;
+        font-size: 11px;
+        gap: 4px;
+    }
+    .midi-settings-row label {
+        font-size: 11px;
+    }
+    .midi-settings-row select,
+    .midi-settings-row input[type="number"] {
+        min-height: 24px;
+        padding: 1px 4px !important;
+        font-size: 11px !important;
+    }
+    .midi-table-wrap {
+        max-height: 54vh;
+    }
+    .midi-table {
+        font-size: 10px;
+        min-width: 520px;
+    }
+    .midi-table th,
+    .midi-table td {
+        padding: 3px 4px;
+    }
+    .midi-track-table {
+        min-width: 600px;
+    }
+    .midi-track-btn {
+        width: 24px;
+        height: 24px;
+        min-width: 24px;
+        min-height: 24px;
+        font-size: 10px;
+        border-radius: 5px;
+    }
+    .midi-preview-btn,
+    .timbre-preview-btn,
+    .midi-track-player-btn {
+        width: 24px;
+        height: 24px;
+        min-width: 24px;
+        min-height: 24px;
+        font-size: 10px;
+    }
+    .midi-btn {
+        min-height: 28px;
+        padding: 4px 10px;
+        font-size: 11px;
+    }
+    .midi-import-footer {
+        padding: 6px 8px;
+        gap: 6px;
+    }
+    .midi-track-player {
+        gap: 6px;
+        padding: 5px 7px;
+    }
+    .midi-track-progress-time {
+        min-width: 66px;
+        font-size: 10px;
+    }
+    .timbre-slot-text {
+        max-width: 54px;
+    }
+    /* 音色替代弹窗移动端适配 */
+    #midi-substitute-popup .popup-content {
+        max-width: 96vw;
+        width: 96vw;
+    }
+    .midi-substitute-table {
+        font-size: 10px;
+    }
+    .midi-substitute-table th,
+    .midi-substitute-table td {
+        padding: 3px 4px;
+    }
+    .midi-substitute-table select {
+        font-size: 10px;
+        padding: 1px 2px;
+    }
+    #midi-substitute-tracks .sustain-track-item {
+        min-width: 460px;
+    }
+    .midi-sub-tab-bar .midi-sub-tab {
+        padding: 4px 8px;
+        font-size: 11px;
+    }
+    #midi-octave-mode-hint span {
+        font-size: 10px;
+    }
+}
+
+@media (max-width: 768px) and (orientation: landscape) {
+    .midi-import-dialog {
+        max-height: 96vh;
+    }
+    .midi-file-info {
+        display: none;
+    }
+    .midi-tab {
+        padding: 1px 3px;
+        font-size: 10px;
+    }
+    .midi-table-wrap {
+        max-height: 50vh;
+    }
+}
+
+/* ==================================================================
+   20. 缩放精度弹窗按钮样式与移动端网格布局
+   ================================================================== */
+.scale-btn {
+    padding: 6px 10px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: 6px;
+    background: var(--ctrl-fill-default);
+    color: var(--text-secondary);
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-align: center;
+    white-space: nowrap;
+}
+.scale-btn:hover {
+    background: var(--ctrl-fill-hover);
+    color: var(--text-primary);
+}
+.scale-btn.selected {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+
+@media (max-width: 768px) {
+    .scale-btn {
+        padding: 4px 6px;
+        font-size: 11px;
+    }
+    /* Grid layout for mobile portrait */
+    #scale-precision-popup .settings-row > div[style*="flex"] {
+        display: grid !important;
+        grid-template-columns: repeat(4, 1fr) !important;
+        gap: 4px !important;
+    }
+}
+
+@media (max-width: 768px) and (orientation: landscape) {
+    #scale-precision-popup .settings-row > div[style*="flex"] {
+        grid-template-columns: repeat(7, 1fr) !important;
+    }
+}
+
+/* ==================================================================
+   21. Mini roll 拖拽禁用（改为指针光标）
+   ================================================================== */
+.sustain-track-mini-roll, .midi-track-mini-roll {
+    cursor: pointer !important;
+    overflow: hidden !important;
+    touch-action: none;
+}
+
+/* ========== 音色替代弹窗样式 ========== */
+.midi-substitute-table th { text-align: left; padding: 6px 8px; font-size: 11px; color: var(--text-secondary); border-bottom: 1px solid var(--ctrl-stroke-default); background: rgba(0,0,0,0.2); }
+.midi-substitute-table td { border-bottom: 1px solid rgba(255,255,255,0.04); }
+.midi-substitute-table tr:hover td { background: rgba(255,255,255,0.03); }
+.midi-substitute-table select { cursor: pointer; }
+.midi-substitute-table select:hover { border-color: var(--accent, #4c9aff); }
+#midi-substitute-tracks > div:hover { background: rgba(255,255,255,0.04); }
+#midi-substitute-tracks .sustain-track-item { min-width: 520px; }
+#midi-octave-mode-hint span { animation: fadeIn 0.2s ease; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* Final responsive dialog and touch-device overrides. Keeping these together prevents
+   older media rules from treating a landscape phone as a desktop editor. */
+.privacy-popup {
+    width: min(620px, calc(100vw - 24px));
+    max-height: min(82svh, 520px);
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 16px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--bg-secondary);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52);
+}
+.privacy-popup-title { margin: 0 0 8px; font-size: 16px; }
+.privacy-popup-links { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 12px; font-size: 11px; }
+.privacy-popup-links a { color: var(--accent); text-decoration: none; }
+.privacy-language-label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
+.privacy-language-label select { flex: 1; min-width: 0; }
+.popup > .popup-content,
+.app-dialog-box,
+.settings-dialog,
+.midi-import-dialog {
+    box-sizing: border-box;
+    max-width: min(760px, calc(100vw - 24px));
+    max-height: 84svh;
+}
+.app-dialog-box {
+    display: flex;
+    flex-direction: column;
+}
+.app-dialog-box .settings-header,
+.app-dialog-box .popup-actions {
+    flex: 0 0 auto;
+}
+.app-dialog-box .settings-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+.popup-content { overflow: auto; }
+.midi-import-dialog { width: min(760px, calc(100vw - 24px)); }
+.midi-tabs, .midi-sub-tabs, .midi-sub-tab-bar {
+    display: flex;
+    align-items: end;
+    justify-content: flex-start;
+    gap: 2px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+}
+.midi-tab, .midi-sub-tab {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 0;
+    color: var(--text-secondary);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    white-space: nowrap;
+}
+.midi-tab:hover, .midi-tab.active, .midi-sub-tab:hover, .midi-sub-tab.active { color: var(--accent); }
+.midi-tab:hover, .midi-sub-tab:hover { color: var(--text-primary); }
+.midi-tab.active, .midi-sub-tab.active { border-bottom-color: var(--accent); background: transparent; }
+.midi-table-wrap, .midi-track-table-wrap { overflow: auto; overscroll-behavior: contain; }
+.context-menu { background: rgba(26, 26, 46, 0.84) !important; border-color: transparent !important; box-shadow: 0 16px 40px rgba(0,0,0,0.48) !important; }
+
+@media (hover: none) and (pointer: coarse) {
+    .tool-bar { display: none !important; }
+    #mobile-fab-single.mobile-fab-single, #mobile-fab-deselect.mobile-fab-deselect { display: flex !important; z-index: 9997 !important; }
+    #fab-context-menu.fab-context-menu { z-index: 9998 !important; }
+    .track-panel-toggle { display: none !important; }
+    .toolbar { padding-right: 8px !important; }
+    .toolbar-right { margin-left: auto !important; }
+    #btn-settings, #btn-about, #btn-functions { display: inline-flex !important; }
+    /* 触控端横屏: 汉堡按钮/抽屉由 max-width:768px 横屏媒体查询控制 (顶部工具栏已移入抽屉),
+       这里不再强制隐藏 */
+}
+
+@media (hover: none) and (pointer: coarse) and (min-width: 769px) {
+    /* Override legacy width-only desktop rules for touch phones in landscape. */
+    .tool-bar { display: none !important; }
+    #mobile-fab-single.mobile-fab-single, #mobile-fab-deselect.mobile-fab-deselect { display: flex !important; }
+    #fab-context-menu.fab-context-menu { display: none; }
+    #fab-context-menu.fab-context-menu.visible { display: block !important; }
+}
+
+@media (max-width: 768px) {
+    .privacy-popup { padding: 12px; max-height: 88svh; }
+    .popup > .popup-content, .app-dialog-box, .settings-dialog, .midi-import-dialog { max-width: calc(100vw - 16px); max-height: 90svh; }
+    .midi-import-dialog { width: calc(100vw - 16px); }
+    .midi-import-header, .midi-import-footer { padding: 6px 8px; }
+    .midi-settings, .settings-body { padding: 8px 10px; }
+    .midi-tab { padding: 3px 6px; font-size: 11px; }
+    .midi-sub-tab { padding: 2px 5px; font-size: 10px; }
+}
+
+@media (max-width: 768px) and (orientation: landscape) {
+    .popup > .popup-content, .app-dialog-box, .settings-dialog, .midi-import-dialog { max-height: 94svh; }
+    .midi-file-info { display: none; }
+}
+
+/* Final WinUI flyout pass.  These rules intentionally live last because older
+   mobile overrides are duplicated above and otherwise win in landscape. */
+.context-menu,
+.file-menu,
+.functions-menu,
+.toolbar-more-menu,
+.fab-context-menu,
+    .track-context-menu,
+    .timbre-slot-menu,
+    #track-more-menu,
+#numpad-range-popover,
+#instrument-submenu,
+#instrument-popup,
+#history-submenu {
+    background: rgba(32, 32, 32, 0.82) !important;
+    border: 0 !important;
+    border-radius: 8px !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36) !important;
+    backdrop-filter: blur(28px) saturate(1.25);
+    -webkit-backdrop-filter: blur(28px) saturate(1.25);
+    overflow-x: auto;
+    overscroll-behavior: contain;
+}
+
+.context-menu,
+.file-menu,
+.functions-menu,
+.toolbar-more-menu,
+.fab-context-menu,
+    .track-context-menu,
+    .timbre-slot-menu,
+    #track-more-menu,
+#numpad-range-popover,
+#instrument-submenu,
+#instrument-popup,
+#history-submenu {
+    scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+    scrollbar-width: thin;
+}
+
+@media (hover: none) and (pointer: coarse) and (orientation: landscape) {
+    #mobile-fab-single.mobile-fab-single {
+        right: max(12px, env(safe-area-inset-right)) !important;
+        /* Keep the button above the compact landscape status toolbar. */
+        bottom: max(calc(var(--status-height, 28px) + 8px), calc(env(safe-area-inset-bottom) + 8px)) !important;
+    }
+
+    #mobile-fab-deselect.mobile-fab-deselect {
+        right: max(62px, calc(env(safe-area-inset-right) + 54px)) !important;
+        bottom: max(calc(var(--status-height, 28px) + 10px), calc(env(safe-area-inset-bottom) + 10px)) !important;
+    }
+
+    #fab-context-menu.fab-context-menu {
+        right: auto !important;
+        bottom: auto !important;
+        max-height: calc(100svh - 16px) !important;
+    }
+}
+
+/* The instrument selector is a label, not an icon-only status button.  Its
+   content must remain readable even when inherited status-button dimensions
+   are applied by an older responsive rule. */
+#btn-instrument-selector {
+    display: inline-flex !important;
+    width: auto !important;
+    min-width: max-content !important;
+    height: 28px;
+    align-items: center !important;
+    justify-content: flex-start;
+    flex: 0 0 auto !important;
+    gap: 4px !important;
+    white-space: nowrap !important;
+}
+
+#btn-instrument-selector #inst-color-dot {
+    display: inline-flex !important;
+    width: 16px !important;
+    height: 16px !important;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 16px !important;
+    vertical-align: middle;
+}
+
+#btn-instrument-selector #inst-color-dot img {
+    display: block;
+    width: 14px;
+    height: 14px;
+    image-rendering: pixelated;
+}
+
+#btn-instrument-selector #inst-color-dot.instrument-icon-fallback::after {
+    content: '\f001';
+    color: #fff;
+    font: 9px/1 'Font Awesome 6 Free';
+    font-weight: 900;
+}
+
+#btn-instrument-selector #inst-name-text {
+    display: block !important;
+    flex: 0 0 auto !important;
+    overflow: visible !important;
+    white-space: nowrap !important;
+    word-break: keep-all !important;
+    writing-mode: horizontal-tb !important;
+    text-orientation: mixed !important;
+    vertical-align: middle;
+}

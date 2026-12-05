@@ -209,6 +209,10 @@
                 for (var ti = 0; ti < state.tracks.length; ti++) {
                     if (state.tracks[ti].solo) { state.soloActive = true; break; }
                 }
+                // NBS 端改动静音: 回写片段轨道状态 (部分静音/全部静音), 保证切回片段模式时不丢失
+                if (N.segmentSyncLaneStateFromLayers && !state.segmentsEditMode) {
+                    N.segmentSyncLaneStateFromLayers();
+                }
                 updateTrackPanelUI();
                 markDirty();
             };
@@ -221,6 +225,48 @@
 
             state.pianoRoll.onSetTrackVolume = function(layer, volume) {
                 setTrackVolume(layer, volume);
+            };
+
+            // 右键静音开关 (独奏):
+            //   目标为关闭 → 关闭其他全部, 目标亮起
+            //   目标为亮起且有其他亮起 → 只保留目标亮起
+            //   目标为亮起且只有它亮 → 全部亮起
+            state.pianoRoll.onToggleSolo = function(layer) {
+                pushUndo();
+                var tracks = state.tracks || [];
+                var pi = state.pianoRoll;
+                var targetOn = false, onCount = 0;
+                for (var n = 0; n < tracks.length; n++) {
+                    if (!tracks[n].muted) onCount++;
+                    if (tracks[n].layer === layer) targetOn = !tracks[n].muted;
+                }
+                var isolate = !targetOn || onCount >= 2;
+                for (var i = 0; i < tracks.length; i++) {
+                    var track = tracks[i];
+                    var muted = isolate ? (track.layer !== layer) : false;
+                    track.muted = muted;
+                    track.solo = false;
+                    setLayerLock(track.layer, muted ? 1 : 0);
+                    var info = pi && pi.getTrackInfo ? pi.getTrackInfo(track.layer) : null;
+                    if (info && pi.setTrackInfo) {
+                        pi.setTrackInfo(track.layer, {
+                            name: info.name, muted: muted, solo: false, volume: info.volume
+                        });
+                    }
+                }
+                // 不再使用 solo 标记, 避免影响翻转后的播放判定
+                if (state.song) state.song.solo_layers = [];
+                state.soloActive = false;
+                stopUnaudibleTrackAudio();
+                if (N.segmentSyncLaneStateFromLayers && !state.segmentsEditMode) {
+                    N.segmentSyncLaneStateFromLayers();
+                }
+                updateTrackPanelUI();
+                markDirty();
+                if (pi) {
+                    pi._fullRedrawNeeded = true;
+                    pi.render();
+                }
             };
 
             state.pianoRoll.onVolumeChangeStart = function(layer) {
@@ -489,7 +535,8 @@
         var left, top;
         var openUp = false;
         if (anchor && anchor.width > 0) {
-            var menuW = Math.max(96, Math.round(anchor.width));
+            // 与按钮严格同宽, 避免视觉分割 (按钮宽度已由画布侧固定)
+            var menuW = Math.max(60, Math.round(anchor.width));
             menu.style.width = menuW + 'px';
             r = menu.getBoundingClientRect();
             var spaceBelow = window.innerHeight - anchor.bottom - 8;

@@ -8,6 +8,15 @@ FastAPI 静态托管服务
 import os
 import re
 import json
+import sys
+import time
+import signal
+import shutil
+import zipfile
+import tempfile
+import threading
+import subprocess
+import urllib.request
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, PlainTextResponse
@@ -79,6 +88,13 @@ server:
 # - true  : 公开为站点, 任何人可访问
 # - false : 本地/受控模式, 仅受信任用户访问
 public: true
+
+# 自动更新配置 (也可使用 --auto-update 命令行参数开启)
+auto_update:
+  # 是否开启自动更新: 定期从 GitHub 仓库拉取 main 分支最新代码并重启服务
+  enabled: false
+  # 检查间隔 (秒), 默认 3600 即 1 小时, 最小 60 秒
+  interval: 3600
 
 # 隐私政策 (首次访问时强制同意)
 privacy:
@@ -158,47 +174,152 @@ SEO_DEFAULTS = {
     'keywords': 'Minecraft, 音符盒, Note Block, NBS, 编曲, 编辑器, 音乐制作, MIDI, 在线工具, Music, Editor, Note block music',
 }
 
+# 完整的默认配置树 (运行时合并用; 用户缺失的键自动回退到这里)
+_DEFAULT_CONFIG = {
+    'server': {'host': '0.0.0.0', 'port': 8000},
+    'public': True,
+    'auto_update': {'enabled': False, 'interval': 3600},
+    'privacy': {'enabled': True, 'message': _PRIVACY_MESSAGE},
+    'release': {
+        'version': '2.4.9',
+        'notes': 'See config.yaml for the current release notes.'
+    },
+    'soundfont': {'url': '', 'name': ''},
+    'seo': dict(SEO_DEFAULTS),
+}
 
-def _ensure_seo_in_config(config_path):
-    """若已有 config.yaml 但缺少 seo 段, 把默认 seo 段(带注释和默认值)追加到文件末尾,
-    使用户能直接看到默认可修改的关键词/标题/描述。"""
+
+def _deep_merge(base, override):
+    """递归合并: override 覆盖 base, 未出现的键保留 base 默认值"""
+    import copy
+    result = copy.deepcopy(base)
+    for key, value in (override or {}).items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = _deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+def _yaml_section_text(template, key):
+    """从默认模板中抽取顶格 'key:' 段落的原文 (连同紧邻上方的注释)"""
+    lines = template.splitlines()
+    idx = None
+    for i, line in enumerate(lines):
+        if re.match(r'^' + re.escape(key) + r'\s*:', line):
+            idx = i
+            break
+    if idx is None:
+        return ''
+    start = idx
+    while start > 0 and lines[start - 1].startswith('#'):
+        start -= 1
+    end = idx + 1
+    while end < len(lines):
+        line = lines[end]
+        if line and not line[0].isspace() and not line.startswith('#'):
+            break
+        end += 1
+    # 去掉尾部空行与属于下一段落的顶格注释
+    while end > idx + 1 and (not lines[end - 1].strip() or lines[end - 1].startswith('#')):
+        end -= 1
+    return '\n'.join(lines[start:end]).rstrip() + '\n'
+
+
+def _yaml_value_lines(key, value, indent):
+    """把配置值渲染成 YAML 行; 多行长文本返回 None (运行时用内置默认值兜底)"""
+    pad = ' ' * indent
+    if isinstance(value, dict):
+        lines = [pad + key + ':']
+        for sub_key, sub_value in value.items():
+            sub_lines = _yaml_value_lines(sub_key, sub_value, indent + 2)
+            if sub_lines:
+                lines.extend(sub_lines)
+        return lines
+    if isinstance(value, str) and '\n' in value:
+        return None
+    return [pad + key + ': ' + json.dumps(value, ensure_ascii=False)]
+
+
+def _find_section_end(lines, key):
+    """返回顶格 'key:' 段落的结束行下标 (不含); 找不到返回 None"""
+    start = None
+    for i, line in enumerate(lines):
+        if start is None:
+            if re.match(r'^' + re.escape(key) + r'\s*:', line):
+                start = i
+        elif line and not line[0].isspace() and not line.lstrip().startswith('#'):
+            return i
+    if start is None:
+        return None
+    return len(lines)
+
+
+def _migrate_config(config_path, user_config):
+    """把新版本新增的配置项迁移进已有的 config.yaml:
+    - 只追加缺失的段落/键, 不修改任何已有内容 (不丢失用户数据)
+    - 迁移前备份为 config.yaml.bak
+    - 多行长文本不写入文件, 运行时由内置默认值兜底
+    """
+    missing_sections = [k for k in _DEFAULT_CONFIG if k not in user_config]
+    missing_keys = {}
+    for key, value in _DEFAULT_CONFIG.items():
+        if key not in user_config or not isinstance(value, dict):
+            continue
+        if not isinstance(user_config.get(key), dict):
+            continue
+        absent = {k: v for k, v in value.items() if k not in user_config[key]}
+        if absent:
+            missing_keys[key] = absent
+    if not missing_sections and not missing_keys:
+        return
     try:
-        import yaml
+        import yaml  # noqa: F401  确认 YAML 可用 (写回内容需保持可解析)
         with open(config_path, 'r', encoding='utf-8') as f:
-            data = yaml.safe_load(f) or {}
-        if 'seo' in data:
-            return
-        with open(config_path, 'a', encoding='utf-8') as f:
-            f.write('\n' + _SEO_CONFIG_YAML)
-        print('[MiauNoteBlock] 已在 config.yaml 末尾写入默认 SEO 配置 (可自行修改关键词/标题/描述)')
+            lines = f.read().splitlines()
+        shutil.copy2(config_path, config_path + '.bak')
+
+        # 1) 已有段落内缺失的键: 插到该段最后一个非空行之后
+        added = []
+        for key, absent in missing_keys.items():
+            end = _find_section_end(lines, key)
+            if end is None:
+                continue
+            insert_at = end
+            while insert_at > 0 and not lines[insert_at - 1].strip():
+                insert_at -= 1
+            new_lines = []
+            for sub_key, sub_value in absent.items():
+                sub_lines = _yaml_value_lines(sub_key, sub_value, 2)
+                if sub_lines:
+                    new_lines.extend(sub_lines)
+                    added.append(key + '.' + sub_key)
+            lines[insert_at:insert_at] = new_lines
+
+        # 2) 缺失的整段: 从默认模板取带注释的原文追加到文件末尾
+        appended = []
+        for key in missing_sections:
+            section = _yaml_section_text(_DEFAULT_CONFIG_YAML, key)
+            if section:
+                appended.append(section)
+                added.append(key)
+        with open(config_path, 'w', encoding='utf-8') as f:
+            f.write('\n'.join(lines).rstrip() + '\n')
+            for section in appended:
+                f.write('\n' + section)
+        print('[MiauNoteBlock] 已自动迁移 config.yaml, 新增配置: %s (原文件已备份为 config.yaml.bak)'
+              % ', '.join(added))
     except Exception as e:
-        print(f'[警告] 写入默认 SEO 配置到 config.yaml 失败: {e}')
+        print(f'[警告] 自动迁移 config.yaml 失败 (现有配置仍可正常使用): {e}')
 
 
 def load_config():
     """加载 config.yaml 配置文件, 不存在则自动创建默认配置"""
     config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.yaml')
-    default_config = {
-        'server': {'host': '0.0.0.0', 'port': 8000},
-        'public': True,
-        'privacy': {
-            'enabled': True,
-            'message': _PRIVACY_MESSAGE
-        },
-        'release': {
-            'version': '2.4.9',
-            'notes': 'See config.yaml for the current release notes.'
-        },
-        'soundfont': {
-            'url': '',
-            'name': ''
-        },
-        'seo': dict(SEO_DEFAULTS)
-    }
     if not os.path.exists(config_path):
         # 配置文件不存在, 自动创建带注释的默认配置
         try:
-            import yaml
+            import yaml  # noqa: F401
             with open(config_path, 'w', encoding='utf-8') as f:
                 f.write(_DEFAULT_CONFIG_YAML)
             print(f"[MiauNoteBlock] 已自动创建默认配置文件: {config_path}")
@@ -206,29 +327,22 @@ def load_config():
             print("[警告] 未安装 PyYAML, 无法写入默认配置文件, 使用内存默认配置. pip install pyyaml")
         except Exception as e:
             print(f"[警告] 创建默认 config.yaml 失败: {e}, 使用内存默认配置")
-        return default_config
+        return _deep_merge(_DEFAULT_CONFIG, {})
     try:
         import yaml
         with open(config_path, 'r', encoding='utf-8') as f:
             user_config = yaml.safe_load(f) or {}
-        # 合并配置
-        for key in default_config:
-            if key in user_config:
-                if isinstance(default_config[key], dict):
-                    if isinstance(user_config[key], dict):
-                        default_config[key].update(user_config[key])
-                    else:
-                        default_config[key] = user_config[key]
-                else:
-                    default_config[key] = user_config[key]
-        _ensure_seo_in_config(config_path)
-        return default_config
+        if not isinstance(user_config, dict):
+            user_config = {}
+        # 新版本新增的配置项自动迁移进旧配置文件 (只追加, 不丢失已有数据)
+        _migrate_config(config_path, user_config)
+        return _deep_merge(_DEFAULT_CONFIG, user_config)
     except ImportError:
         print("[警告] 未安装 PyYAML, 使用默认配置. pip install pyyaml")
-        return default_config
+        return _deep_merge(_DEFAULT_CONFIG, {})
     except Exception as e:
         print(f"[警告] 加载 config.yaml 失败: {e}, 使用默认配置")
-        return default_config
+        return _deep_merge(_DEFAULT_CONFIG, {})
 
 
 CONFIG = load_config()
@@ -344,6 +458,518 @@ SERVER_HOST = CONFIG.get('server', {}).get('host', '0.0.0.0')
 SERVER_PORT = CONFIG.get('server', {}).get('port', 8000)
 IS_PUBLIC = CONFIG.get('public', True)
 
+# ============ 自动更新 ============
+# 开启方式 (二选一):
+#   1) 命令行: python app.py --auto-update
+#   2) config.yaml: auto_update.enabled: true
+# 开启后: 启动即检查一次 main 分支, 之后按间隔 (默认 1 小时) 检查。
+# 发现新提交时, 备份当前目录为 backup/backup_时间戳.zip, 清空目录(保留
+# config.yaml 与 .git), 下载仓库 main 分支代码覆盖, 然后重启服务。
+# 新服务确认能正常响应 /api/config 后, 才删除备份包。
+# 支持直接运行与 gunicorn 多 worker 部署: 用文件锁保证同一时刻只有一个进程
+# 执行更新; gunicorn 下更新完成后由 master 平滑重启所有 worker。
+_auto_update_cfg = CONFIG.get('auto_update')
+if not isinstance(_auto_update_cfg, dict):
+    _auto_update_cfg = {}
+AUTO_UPDATE = ('--auto-update' in sys.argv[1:]) or bool(_auto_update_cfg.get('enabled', False))
+
+UPDATE_REPO = 'omninbs/MiauNoteBlock'
+UPDATE_BRANCH = 'main'
+try:
+    UPDATE_INTERVAL = int(_auto_update_cfg.get('interval') or 3600)
+except (TypeError, ValueError):
+    UPDATE_INTERVAL = 3600
+UPDATE_INTERVAL = max(UPDATE_INTERVAL, 60)
+
+UPDATE_STATE_FILE = '.auto_update_state.json'
+UPDATE_BACKUP_DIR = 'backup'
+UPDATE_LOCK_FILE = '.auto_update.lock'
+UPDATE_PENDING_FILE = '.auto_update_pending.json'
+# 备份时跳过的本地构建/工具目录 (均已被 .gitignore 排除, 不属于仓库代码)
+UPDATE_BACKUP_SKIP = {
+    UPDATE_BACKUP_DIR, '.git', 'node_modules', '__pycache__',
+    'blbl-toy', 'target', '_workspace',
+    '.codegraph', '.screenshots', '.trae', '.trae-html-share-packages',
+    '.reasonix',
+}
+_UPDATE_UA = 'MiauNoteBlock-Updater'
+_UPDATE_STATE_PATH = os.path.join(BASE_DIR, UPDATE_STATE_FILE)
+_UPDATE_BACKUP_PATH = os.path.join(BASE_DIR, UPDATE_BACKUP_DIR)
+_UPDATE_LOCK_PATH = os.path.join(BASE_DIR, UPDATE_LOCK_FILE)
+_UPDATE_PENDING_PATH = os.path.join(BASE_DIR, UPDATE_PENDING_FILE)
+_BACKGROUND_STARTED = False
+
+
+def _server_mode():
+    """当前启动方式: gunicorn / main (python app.py) / wsgi (其他导入方式)"""
+    if 'gunicorn' in sys.modules:
+        return 'gunicorn'
+    if __name__ == '__main__':
+        return 'main'
+    return 'wsgi'
+
+
+def _is_gunicorn_process(pid):
+    """通过进程命令行判断是否为 gunicorn (POSIX)"""
+    if os.name == 'nt' or pid <= 0:
+        return False
+    try:
+        with open('/proc/%d/cmdline' % pid, 'rb') as f:
+            return b'gunicorn' in f.read()
+    except OSError:
+        pass
+    try:
+        cmd = subprocess.check_output(
+            ['ps', '-p', str(pid), '-o', 'command='],
+            text=True, stderr=subprocess.DEVNULL, timeout=5
+        )
+        return 'gunicorn' in cmd
+    except Exception:
+        return False
+
+
+def _http_get(url, timeout=60):
+    """最简 GET (可选通过 GITHUB_TOKEN / GH_TOKEN 提高 API 限额)"""
+    req = urllib.request.Request(url, headers={
+        'User-Agent': _UPDATE_UA,
+        'Accept': 'application/vnd.github+json',
+    })
+    token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
+    if token:
+        req.add_header('Authorization', 'Bearer ' + token)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def _read_update_state():
+    try:
+        with open(_UPDATE_STATE_PATH, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_update_state(state):
+    tmp_path = _UPDATE_STATE_PATH + '.tmp'
+    with open(tmp_path, 'w', encoding='utf-8') as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, _UPDATE_STATE_PATH)
+
+
+def _local_git_head():
+    """读取当前目录 git HEAD, 用于首次运行建立本地基线; 非 git 目录返回空串"""
+    try:
+        return subprocess.check_output(
+            ['git', 'rev-parse', 'HEAD'], cwd=BASE_DIR,
+            text=True, stderr=subprocess.DEVNULL, timeout=10
+        ).strip()
+    except Exception:
+        return ''
+
+
+def _fetch_remote_head():
+    """返回 (main 分支最新提交 sha, 提交标题)"""
+    url = 'https://api.github.com/repos/%s/commits/%s' % (UPDATE_REPO, UPDATE_BRANCH)
+    data = json.loads(_http_get(url, timeout=30).decode('utf-8'))
+    sha = str(data.get('sha') or '')
+    lines = str(data.get('commit', {}).get('message') or '').splitlines()
+    return sha, (lines[0] if lines else '')
+
+
+def _markdown_to_text(md):
+    """把 release 的 Markdown 正文转成前端文本框可直接显示的纯文本"""
+    lines = []
+    for line in str(md or '').splitlines():
+        line = re.sub(r'^\s{0,3}#{1,6}\s*', '', line)              # 标题
+        line = re.sub(r'^\s*[-*+]\s+', '· ', line)                 # 无序列表
+        line = re.sub(r'^\s*>\s?', '', line)                       # 引用
+        line = re.sub(r'\*\*(.+?)\*\*', r'\1', line)               # 粗体
+        line = re.sub(r'`([^`]*)`', r'\1', line)                   # 行内代码
+        line = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', line)       # 链接
+        line = re.sub(r'^\s*[-*_]{3,}\s*$', '', line)              # 分隔线
+        lines.append(line.rstrip())
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(lines)).strip()
+
+
+def _fetch_latest_release():
+    """获取最新 release 的版本号与更新日志; 仓库没有 release 时返回 None"""
+    url = 'https://api.github.com/repos/%s/releases/latest' % UPDATE_REPO
+    try:
+        data = json.loads(_http_get(url, timeout=30).decode('utf-8'))
+    except Exception as e:
+        print('[更新] 获取 release 信息失败, 沿用配置中的版本信息: %s' % e, flush=True)
+        return None
+    tag = str(data.get('tag_name') or '').strip()
+    if not tag:
+        return None
+    return {
+        'version': tag[1:] if tag[:1] in ('v', 'V') else tag,
+        'tag': tag,
+        'name': str(data.get('name') or ''),
+        'notes': _markdown_to_text(data.get('body')),
+        'url': str(data.get('html_url') or ''),
+        'published_at': str(data.get('published_at') or ''),
+    }
+
+
+def _refresh_release_info():
+    """拉取最新 release 并写入更新状态文件 (供所有 worker / 前端读取)"""
+    info = _fetch_latest_release()
+    if not info:
+        return None
+    state = _read_update_state()
+    state['release'] = info
+    _write_update_state(state)
+    print('[更新] 已同步 release 版本: %s' % info['version'], flush=True)
+    return info
+
+
+def _release_config():
+    """返回给前端的更新日志与版本号:
+    开启自动更新时使用 GitHub release 的内容, 否则使用 config.yaml 的 release 配置"""
+    cfg_release = CONFIG.get('release', {})
+    if not isinstance(cfg_release, dict):
+        cfg_release = {}
+    if AUTO_UPDATE:
+        rel = _read_update_state().get('release')
+        if not isinstance(rel, dict):
+            rel = {}
+        if rel.get('version'):
+            return {
+                'version': str(rel.get('version') or ''),
+                'notes': str(rel.get('notes') or ''),
+                'url': str(rel.get('url') or ''),
+            }
+    return {
+        'version': str(cfg_release.get('version', '')),
+        'notes': str(cfg_release.get('notes', '')),
+    }
+
+
+def _make_backup():
+    """把当前目录内容打包到 backup/backup_时间戳.zip
+    跳过备份目录自身和本地构建/工具目录 (见 UPDATE_BACKUP_SKIP)"""
+    os.makedirs(_UPDATE_BACKUP_PATH, exist_ok=True)
+    archive = os.path.join(
+        _UPDATE_BACKUP_PATH, 'backup_' + time.strftime('%Y%m%d_%H%M%S') + '.zip'
+    )
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zf:
+        for entry in os.scandir(BASE_DIR):
+            if entry.name in UPDATE_BACKUP_SKIP:
+                continue
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    for root, dirs, files in os.walk(entry.path):
+                        dirs[:] = [d for d in dirs if d not in UPDATE_BACKUP_SKIP]
+                        for name in files:
+                            full = os.path.join(root, name)
+                            zf.write(full, os.path.relpath(full, BASE_DIR))
+                else:
+                    zf.write(entry.path, entry.name)
+            except Exception as e:
+                print('[更新] 备份 %s 失败: %s' % (entry.name, e), flush=True)
+    return archive
+
+
+def _extract_zip(zip_path, dest):
+    """解压并防止目录穿越"""
+    base = os.path.abspath(dest)
+    with zipfile.ZipFile(zip_path) as zf:
+        for member in zf.infolist():
+            target = os.path.abspath(os.path.join(dest, member.filename))
+            if os.path.commonpath([base, target]) != base:
+                continue
+            zf.extract(member, dest)
+
+
+def _download_repo_zip(dest):
+    """下载 main 分支源码压缩包"""
+    url = 'https://github.com/%s/archive/refs/heads/%s.zip' % (UPDATE_REPO, UPDATE_BRANCH)
+    with open(dest, 'wb') as f:
+        f.write(_http_get(url, timeout=180))
+
+
+def _clear_current_dir(preserve):
+    """删除当前目录内容, 保留指定文件/目录 (config.yaml、.git 与备份目录)"""
+    for entry in os.scandir(BASE_DIR):
+        if entry.name in preserve or entry.name == UPDATE_BACKUP_DIR:
+            continue
+        try:
+            if entry.is_dir(follow_symlinks=False):
+                shutil.rmtree(entry.path)
+            else:
+                os.remove(entry.path)
+        except Exception as e:
+            # 个别文件被占用时保留, 后续覆盖复制仍会更新它
+            print('[更新] 删除 %s 失败: %s' % (entry.name, e), flush=True)
+
+
+def _copy_new_tree(src, dst, skip):
+    for root, dirs, files in os.walk(src):
+        rel = os.path.relpath(root, src)
+        target_dir = dst if rel == '.' else os.path.join(dst, rel)
+        os.makedirs(target_dir, exist_ok=True)
+        for name in files:
+            rel_path = name if rel == '.' else os.path.join(rel, name)
+            if rel_path.replace('\\', '/') in skip:
+                continue
+            shutil.copy2(os.path.join(root, name), os.path.join(target_dir, name))
+
+
+def _pid_alive(pid):
+    """判断进程是否存活; Windows 下无法安全探测时返回 None (交给时间过期判断)"""
+    if pid <= 0:
+        return False
+    if os.name == 'nt':
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _acquire_update_lock():
+    """基于锁文件实现跨进程互斥, 保证 gunicorn 多 worker 下只有一个进程执行更新"""
+    for _ in range(2):
+        try:
+            fd = os.open(_UPDATE_LOCK_PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump({'pid': os.getpid(), 'time': time.time()}, f)
+            return True
+        except FileExistsError:
+            # 锁已存在: 持锁进程已退出或锁过期才接管
+            try:
+                with open(_UPDATE_LOCK_PATH, 'r', encoding='utf-8') as f:
+                    info = json.load(f)
+                pid = int(info.get('pid') or 0)
+                created = float(info.get('time') or 0)
+            except Exception:
+                pid, created = 0, 0
+            alive = _pid_alive(pid)
+            stale = alive is False or (alive is None and time.time() - created > 1800)
+            if not stale:
+                return False
+            try:
+                os.remove(_UPDATE_LOCK_PATH)
+            except OSError:
+                return False
+    return False
+
+
+def _release_update_lock():
+    try:
+        os.remove(_UPDATE_LOCK_PATH)
+    except OSError:
+        pass
+
+
+def _write_pending(backup_path):
+    """记录待清理的备份包, 供重启后的新进程删除"""
+    tmp_path = _UPDATE_PENDING_PATH + '.tmp'
+    with open(tmp_path, 'w', encoding='utf-8') as f:
+        json.dump({'backup': backup_path}, f, ensure_ascii=False)
+    os.replace(tmp_path, _UPDATE_PENDING_PATH)
+
+
+def _claim_pending():
+    """认领待清理任务 (原子改名), 多 worker 同时启动时只有一个认领成功"""
+    claim_path = '%s.%d' % (_UPDATE_PENDING_PATH, os.getpid())
+    try:
+        os.replace(_UPDATE_PENDING_PATH, claim_path)
+    except OSError:
+        return None
+    try:
+        with open(claim_path, 'r', encoding='utf-8') as f:
+            backup = str((json.load(f) or {}).get('backup') or '')
+    except Exception:
+        backup = ''
+    return backup, claim_path
+
+
+def _restart_server(backup_path):
+    """写待清理标记并重启服务:
+    - python app.py: execv 原地替换进程
+    - gunicorn: 向 master 发送 SIGHUP 平滑重启所有 worker
+    """
+    _write_pending(backup_path)
+    mode = _server_mode()
+    if mode == 'gunicorn':
+        sighup = getattr(signal, 'SIGHUP', None)
+        try:
+            if sighup is None:
+                raise RuntimeError('当前系统不支持 SIGHUP')
+            # 常规模式下当前进程是 worker, 父进程即 master;
+            # preload_app 模式下模块在 master 中加载, 此时需要给自己发信号
+            target = None
+            if _is_gunicorn_process(os.getppid()):
+                target = os.getppid()
+            elif _is_gunicorn_process(os.getpid()):
+                target = os.getpid()
+            if target is None:
+                raise RuntimeError('无法确认 gunicorn master 进程')
+            os.kill(target, sighup)
+            print('[更新] 已通知 gunicorn master 平滑重启 (pid=%d)' % target, flush=True)
+        except Exception as e:
+            print('[更新] 通知 gunicorn 重启失败, 请手动重启服务: %s' % e, flush=True)
+        return
+    if mode == 'main':
+        args = [sys.executable, os.path.abspath(__file__)]
+        if '--auto-update' in sys.argv[1:]:
+            args.append('--auto-update')
+        print('[更新] 更新完成, 正在重启服务...', flush=True)
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.execv(sys.executable, args)
+        return
+    print('[更新] 当前启动方式不支持自动重启, 请手动重启服务', flush=True)
+
+
+def _perform_update(remote_sha, remote_msg):
+    """下载并替换代码, 返回备份包路径 (由调用方释放锁后再重启)"""
+    tmp_dir = tempfile.mkdtemp(prefix='miau_update_')
+    try:
+        zip_path = os.path.join(tmp_dir, 'repo.zip')
+        print('[更新] 正在下载最新代码...', flush=True)
+        _download_repo_zip(zip_path)
+
+        extract_dir = os.path.join(tmp_dir, 'extract')
+        os.makedirs(extract_dir)
+        _extract_zip(zip_path, extract_dir)
+        roots = [e.path for e in os.scandir(extract_dir) if e.is_dir()]
+        if len(roots) != 1:
+            raise RuntimeError('下载的压缩包目录结构异常')
+        new_root = roots[0]
+
+        print('[更新] 正在备份当前目录...', flush=True)
+        backup_path = _make_backup()
+
+        print('[更新] 正在替换代码...', flush=True)
+        # 必须保留锁文件: 否则清理期间其他 worker 可能抢到锁并重复更新
+        _clear_current_dir(preserve={
+            'config.yaml', '.git', UPDATE_LOCK_FILE,
+            UPDATE_STATE_FILE, UPDATE_PENDING_FILE,
+        })
+        _copy_new_tree(new_root, BASE_DIR, skip={'config.yaml'})
+
+        state = _read_update_state()
+        state.update({
+            'last_commit': remote_sha,
+            'message': remote_msg,
+            'updated_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+        })
+        _write_update_state(state)
+        print('[更新] 已更新到 %s (%s)' % (remote_sha[:7], remote_msg), flush=True)
+        return backup_path
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _cleanup_pending_backup(backup_path, claim_path, host, port):
+    """新服务启动后轮询自身接口, 确认能正常提供服务再删除备份包"""
+    host = '127.0.0.1' if host in ('0.0.0.0', '::', '') else host
+    url = 'http://%s:%s/api/config' % (host, port)
+    deadline = time.time() + 180
+    ready = False
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=3) as resp:
+                if resp.status == 200:
+                    time.sleep(1)
+                    ready = True
+                    break
+        except Exception:
+            pass
+        time.sleep(2)
+    if ready:
+        try:
+            if backup_path and os.path.exists(backup_path):
+                os.remove(backup_path)
+            os.remove(claim_path)
+            print('[更新] 新版本已正常提供服务, 备份已删除: %s' % backup_path, flush=True)
+        except OSError as e:
+            print('[更新] 删除备份失败: %s' % e, flush=True)
+    else:
+        # 服务未在预期时间内就绪: 归还标记, 下次重启后可重试
+        try:
+            os.replace(claim_path, _UPDATE_PENDING_PATH)
+        except OSError:
+            pass
+        print('[更新] 新版本未在预期时间内启动, 保留备份: %s' % backup_path, flush=True)
+
+
+def _check_for_update():
+    """检查 main 分支是否有新提交, 有则更新并返回备份包路径"""
+    # 每次检查同时同步 release 的版本号与更新日志 (失败不影响更新检查)
+    _refresh_release_info()
+
+    remote_sha, remote_msg = _fetch_remote_head()
+    if not remote_sha:
+        return None
+    state = _read_update_state()
+    last_commit = str(state.get('last_commit') or '')
+
+    if not last_commit:
+        # 首次运行: 优先用本地 git HEAD 作为基线; 没有 git 则记录远端提交,
+        # 避免第一次检查就整体替换目录
+        last_commit = _local_git_head()
+        if not last_commit:
+            state.update({'last_commit': remote_sha, 'message': remote_msg})
+            _write_update_state(state)
+            print('[更新] 已记录远端基线: %s' % remote_sha[:7], flush=True)
+            return None
+        state['last_commit'] = last_commit
+        _write_update_state(state)
+        print('[更新] 已记录本地基线: %s' % last_commit[:7], flush=True)
+
+    if last_commit == remote_sha:
+        print('[更新] 已是最新版本 (%s)' % remote_sha[:7], flush=True)
+        return None
+
+    print('[更新] 发现新提交 %s (%s)' % (remote_sha[:7], remote_msg), flush=True)
+    return _perform_update(remote_sha, remote_msg)
+
+
+def _auto_update_loop():
+    print('[更新] 自动更新已开启 (每 %d 秒检查一次 %s 分支, 启动方式: %s)'
+          % (UPDATE_INTERVAL, UPDATE_BRANCH, _server_mode()), flush=True)
+    while True:
+        backup = None
+        if _acquire_update_lock():
+            try:
+                backup = _check_for_update()
+            except Exception as e:
+                print('[更新] 检查更新失败: %s' % e, flush=True)
+            finally:
+                # 必须先释放锁再重启: execv 不会执行 finally, 否则锁文件会残留
+                _release_update_lock()
+        if backup:
+            _restart_server(backup)
+            return
+        time.sleep(UPDATE_INTERVAL)
+
+
+def _start_background_tasks():
+    """启动自动更新与备份清理线程; 多 worker 下靠文件锁和认领保证只有一个执行"""
+    global _BACKGROUND_STARTED
+    if _BACKGROUND_STARTED:
+        return
+    _BACKGROUND_STARTED = True
+    if AUTO_UPDATE:
+        threading.Thread(target=_auto_update_loop, name='auto-update', daemon=True).start()
+    pending = _claim_pending()
+    if pending and pending[0]:
+        threading.Thread(
+            target=_cleanup_pending_backup,
+            args=(pending[0], pending[1], SERVER_HOST, SERVER_PORT),
+            name='backup-cleanup', daemon=True
+        ).start()
+
 
 # 路由
 @app.get("/")
@@ -377,15 +1003,18 @@ async def get_config():
             "enabled": privacy_cfg.get('enabled', True),
             "message": privacy_cfg.get('message', '')
         },
-        "release": {
-            "version": str(CONFIG.get('release', {}).get('version', '')),
-            "notes": str(CONFIG.get('release', {}).get('notes', ''))
-        },
+        "release": _release_config(),
         "soundfont": {
             "url": str(CONFIG.get('soundfont', {}).get('url', '')),
             "name": str(CONFIG.get('soundfont', {}).get('name', ''))
         }
     }
+
+
+# 被 gunicorn/uvicorn 等服务器导入时 (非 __main__), 在模块加载阶段启动后台任务
+# (每个 worker 都会执行, 内部靠文件锁与认领保证只有一个进程真正更新/清理)
+if __name__ != "__main__":
+    _start_background_tasks()
 
 
 # 启动服务器
@@ -394,4 +1023,5 @@ if __name__ == "__main__":
     print(f"[MiauNoteBlock] 启动服务器: http://{SERVER_HOST}:{SERVER_PORT}")
     print(f"[MiauNoteBlock] 公开模式: {IS_PUBLIC}")
     print(f"[MiauNoteBlock] 前端目录: {STATIC_DIR}")
+    _start_background_tasks()
     uvicorn.run(app, host=SERVER_HOST, port=SERVER_PORT, workers=1)

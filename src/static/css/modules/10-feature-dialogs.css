@@ -1,0 +1,646 @@
+/* 10-feature-dialogs.css — 功能弹窗可视化控件与整页适配 */
+/* ==================================================================
+   功能弹窗: 可视化控件 (音高滚轮 / 间隔滑块 / 规律矩阵)
+   ================================================================== */
+.dlg-slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.dlg-slider-row .dlg-slider {
+    flex: 1 1 auto;
+    min-width: 0;
+    accent-color: var(--accent);
+}
+.dlg-slider-value {
+    flex: 0 0 auto;
+    min-width: 62px;
+    text-align: right;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+}
+.dlg-preset-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.dlg-preset {
+    min-width: 40px;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: 6px;
+    background: var(--ctrl-fill-default);
+    color: var(--text-secondary);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: border-color var(--anim-fast), background var(--anim-fast), color var(--anim-fast);
+}
+.dlg-preset:hover {
+    background: var(--ctrl-fill-hover);
+    border-color: var(--ctrl-stroke-hover);
+    color: var(--text-primary);
+}
+.dlg-preset.active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--text-primary);
+}
+/* 迷你节拍示意 (音符块 / 空位) */
+.dlg-meter {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 3px;
+    padding: 8px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: 8px;
+    background: var(--ctrl-fill-tertiary);
+}
+.dlg-meter .m-note {
+    width: 15px;
+    height: 17px;
+    border-radius: 3px;
+    background: var(--accent);
+    opacity: 0.85;
+}
+.dlg-meter .m-note.m-alt { background: var(--accent-teal); }
+.dlg-meter .m-gap {
+    width: 11px;
+    height: 17px;
+    border: 1px dashed rgba(255, 255, 255, 0.22);
+    border-radius: 3px;
+}
+.dlg-meter .m-sep {
+    width: 1px;
+    height: 15px;
+    margin: 0 3px;
+    background: rgba(255, 255, 255, 0.16);
+}
+
+/* 音高滚轮 (可视化半音轨) */
+.pitch-roller {
+    position: relative;
+    padding: 8px 10px 6px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: 10px;
+    background: var(--ctrl-fill-tertiary);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.pitch-roller-track {
+    position: relative;
+    height: 46px;
+    border-radius: 6px;
+    overflow: hidden;
+    cursor: ew-resize;
+}
+.pitch-rail {
+    position: absolute;
+    inset: 0;
+    display: flex;
+}
+.pitch-cell {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    border-right: 1px solid rgba(0, 0, 0, 0.28);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.03));
+}
+.pitch-cell.is-black {
+    background: linear-gradient(180deg, rgba(10, 12, 18, 0.92), rgba(24, 28, 38, 0.92));
+}
+.pitch-cell.is-center {
+    background: linear-gradient(180deg, rgba(76, 194, 255, 0.30), rgba(76, 194, 255, 0.10));
+}
+.pitch-knob {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 3px;
+    margin-left: -1.5px;
+    border-radius: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+    pointer-events: none;
+    z-index: 3;
+}
+.pitch-knob::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: -4px;
+    width: 11px;
+    height: 11px;
+    margin-left: -5.5px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+.pitch-scale {
+    position: relative;
+    height: 14px;
+    margin-top: 2px;
+    font-size: 9px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+}
+.pitch-scale span {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    white-space: nowrap;
+}
+.pitch-readout {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+.pitch-readout b {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--accent);
+}
+.pitch-readout .pitch-example {
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+}
+
+/* 上下起伏: 音轨 × 步骤 矩阵 */
+.arp-editor {
+    display: flex;
+    gap: 5px;
+    padding: 8px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: 10px;
+    background: var(--ctrl-fill-tertiary);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    touch-action: pan-x;
+}
+.arp-col {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 38px;
+}
+.arp-step-head {
+    text-align: center;
+    font-size: 10px;
+    line-height: 14px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+}
+.arp-lane-btn {
+    height: 24px;
+    min-width: 34px;
+    padding: 0 4px;
+    font-size: 11px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: 5px;
+    background: var(--ctrl-fill-default);
+    color: var(--text-tertiary);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background var(--anim-fast), border-color var(--anim-fast), color var(--anim-fast);
+}
+.arp-lane-btn:hover {
+    background: var(--ctrl-fill-hover);
+    color: var(--text-primary);
+}
+.arp-lane-btn.on {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+    color: var(--text-primary);
+    font-weight: 600;
+}
+.arp-pattern-text {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+    word-break: break-all;
+}
+.dlg-toolbar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.dlg-toolbar-row .dlg-count {
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+.dlg-step-btns {
+    display: flex;
+    gap: 4px;
+}
+.dlg-step-btn {
+    width: 30px;
+    height: 28px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: 6px;
+    background: var(--ctrl-fill-default);
+    color: var(--text-secondary);
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.dlg-step-btn:hover {
+    background: var(--ctrl-fill-hover);
+    color: var(--text-primary);
+}
+
+/* 数字输入 / 单位 / 勾选行 */
+.dlg-field .dlg-input.dlg-num {
+    width: 68px;
+    flex: 0 0 68px;
+    padding: 4px 6px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+.dlg-unit {
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: var(--text-tertiary);
+}
+.dlg-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+.dlg-check input {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--accent);
+}
+.dlg-sublabel {
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+/* 预览条: 固定高度, 超长时横向滚动, 不撑开弹窗 */
+.dlg-meter {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    min-height: 42px;
+    max-height: 42px;
+    scrollbar-width: thin;
+}
+.dlg-meter .m-gap-keep {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.dlg-meter .m-gap-cut {
+    border-color: rgba(255, 107, 107, 0.5);
+}
+.dlg-meter .m-gap-more {
+    flex: 0 0 auto;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 3px;
+    background: var(--ctrl-fill-hover);
+    color: var(--text-tertiary);
+    font-size: 10px;
+    line-height: 17px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 功能弹窗固定尺寸: 切换选项不改窗口大小 */
+#pitch-shift-popup > .popup-content,
+#sustain-fill-popup > .popup-content,
+#clear-sustain-popup > .popup-content,
+#arpeggio-tracks-popup > .popup-content {
+    display: flex;
+    flex-direction: column;
+}
+/* 高度随内容自适应: 常规状态不出现滚动条;
+   展开额外设置撑高后, 超过上限才在内容区滚动 */
+#pitch-shift-popup > .popup-content,
+#sustain-fill-popup > .popup-content,
+#clear-sustain-popup > .popup-content {
+    width: min(420px, calc(100vw - 24px));
+    max-width: min(420px, calc(100vw - 24px));
+    height: auto;
+    max-height: min(86vh, 620px);
+}
+#arpeggio-tracks-popup > .popup-content {
+    width: min(560px, calc(100vw - 24px));
+    max-width: min(560px, calc(100vw - 24px));
+    height: auto;
+    max-height: min(88vh, 680px);
+}
+#pitch-shift-popup > .popup-content > .settings-body,
+#sustain-fill-popup > .popup-content > .settings-body,
+#clear-sustain-popup > .popup-content > .settings-body,
+#arpeggio-tracks-popup > .popup-content > .settings-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+/* 预设按钮一行排开, 不因数量变化换行改高度 */
+.pitch-dialog .dlg-preset-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+
+/* 上下起伏: 矩阵横向滑动, 点亮格为正方形 */
+.arp-dialog .arp-editor {
+    max-width: 100%;
+    max-height: 260px;
+    overflow: auto;
+}
+.arp-dialog .arp-col {
+    flex: 0 0 36px;
+    min-width: 36px;
+}
+.arp-dialog .arp-lane-btn {
+    width: 30px;
+    height: 30px;
+    min-width: 0;
+    padding: 0;
+    margin: 0 auto;
+    display: block;
+    border-radius: 6px;
+}
+
+/* 小屏 / 低高度: 功能弹窗改为整页 */
+@media (max-width: 768px), (max-height: 520px) {
+    #pitch-shift-popup,
+    #sustain-fill-popup,
+    #clear-sustain-popup,
+    #arpeggio-tracks-popup {
+        padding: 0;
+        align-items: stretch;
+        justify-content: flex-start;
+    }
+    #pitch-shift-popup > .popup-content,
+    #sustain-fill-popup > .popup-content,
+    #clear-sustain-popup > .popup-content,
+    #arpeggio-tracks-popup > .popup-content {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100svh;
+        max-height: 100svh;
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        padding: 0;
+    }
+    #pitch-shift-popup > .popup-content > .settings-header,
+    #sustain-fill-popup > .popup-content > .settings-header,
+    #clear-sustain-popup > .popup-content > .settings-header,
+    #arpeggio-tracks-popup > .popup-content > .settings-header {
+        padding: 12px 14px;
+    }
+    #pitch-shift-popup > .popup-content > .popup-actions,
+    #sustain-fill-popup > .popup-content > .popup-actions,
+    #clear-sustain-popup > .popup-content > .popup-actions,
+    #arpeggio-tracks-popup > .popup-content > .popup-actions {
+        padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    }
+    .arp-dialog .arp-editor { max-height: none; }
+}
+
+/* 触控设备: 增大点击热区 */
+@media (pointer: coarse) {
+    .bg-fill-card { min-height: 58px; }
+    .dlg-preset { min-height: 38px; min-width: 46px; }
+    .dlg-slider-row .dlg-slider { height: 30px; }
+    .arp-lane-btn { width: 34px; height: 34px; min-width: 0; }
+    .dlg-step-btn { width: 38px; height: 34px; }
+    .pitch-roller-track { height: 54px; }
+    .pitch-knob::after { width: 14px; height: 14px; margin-left: -7px; }
+    .popup-btn { min-height: 38px; }
+}
+/* 窄屏: 填充方式换行, 避免挤压 */
+@media (max-width: 560px) {
+    .bg-fill-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .bg-fill-preview { height: 28px; }
+    .dlg-slider-value { min-width: 52px; font-size: 13px; }
+}
+/* 横屏且高度受限: 弹窗整体可滚动, 底部操作栏吸附在可视区底部 */
+@media (max-height: 560px) and (orientation: landscape) {
+    .popup-content {
+        max-height: 94vh;
+        overflow-y: auto;
+    }
+    .popup-content .popup-actions {
+        position: sticky;
+        bottom: 0;
+        z-index: 2;
+        background: rgba(26, 26, 40, 0.96);
+    }
+}
+
+/* 弹奏音域浮层 (小键盘/字母键盘): 滑块式偏移 */
+.npr-group {
+    padding: 8px 8px 6px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: 8px;
+    background: var(--ctrl-fill-tertiary);
+    margin-bottom: 8px;
+}
+.npr-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent-teal, #4ecdc4);
+    margin-bottom: 4px;
+}
+.npr-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 26px;
+}
+.npr-label {
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: var(--text-secondary);
+    min-width: 60px;
+}
+.npr-range {
+    flex: 1 1 auto;
+    min-width: 90px;
+    accent-color: var(--accent);
+    height: 20px;
+}
+.npr-val {
+    flex: 0 0 auto;
+    min-width: 34px;
+    text-align: right;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-tertiary);
+}
+.npr-val.is-active {
+    color: var(--accent);
+    font-weight: 600;
+}
+@media (pointer: coarse) {
+    .npr-row { height: 34px; }
+    .npr-range { height: 28px; }
+}
+
+/* 创作辅助面板: 功能入口说明文字 */
+.assist-func-desc {
+    margin: 2px 0 6px;
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--text-tertiary);
+}
+.assist-func-block .assist-apply-btn {
+    width: 100%;
+    min-height: 30px;
+}
+@media (pointer: coarse) {
+    .assist-func-block .assist-apply-btn { min-height: 38px; }
+}
+
+/* ==================================================================
+   边框收敛层 (2026-12): 去掉层层描边, 改用背景层次 + 留白分组
+   目标: 默认状态看不到"框", 只在 hover / focus / 选中时给必要反馈
+   ================================================================== */
+
+/* 1. 设置行与分组: 删除所有分隔线 */
+.settings-row { border-bottom: none; }
+.popup-content .settings-row,
+.popup-content .midi-settings-row { border-bottom: none; }
+.popup-content .settings-group {
+    border-top: none;
+    padding-top: 4px;
+    padding-bottom: 8px;
+}
+.popup-content .settings-group + .settings-group { margin-top: 10px; }
+.popup-content .settings-group:first-of-type { padding-top: 0; }
+
+/* 2. 表单控件: 默认无描边, 靠填充色区分; 仅焦点保留一圈主色 */
+.popup-content .settings-row select,
+.popup-content .settings-row input[type="number"],
+.popup-content .settings-row input[type="text"],
+.popup-content .midi-settings-row select,
+.popup-content .midi-settings-row input[type="number"],
+.popup-content .midi-settings-row input[type="text"],
+.popup-content .settings-control select,
+.popup-content .settings-control input[type="number"],
+.popup-content .settings-control input[type="text"],
+.dlg-field .dlg-input {
+    border-color: transparent;
+    background: var(--ctrl-fill-secondary);
+}
+.popup-content .settings-row select:hover,
+.popup-content .settings-row input[type="number"]:hover,
+.popup-content .settings-row input[type="text"]:hover,
+.popup-content .midi-settings-row select:hover,
+.popup-content .settings-control select:hover,
+.dlg-field .dlg-input:hover {
+    border-color: transparent;
+    background: var(--ctrl-fill-hover);
+}
+.popup-content .settings-row select:focus,
+.popup-content .settings-row input[type="number"]:focus,
+.popup-content .settings-row input[type="text"]:focus,
+.popup-content .midi-settings-row select:focus,
+.popup-content .settings-control select:focus,
+.dlg-field .dlg-input:focus {
+    border-color: var(--accent);
+    background: var(--ctrl-fill-secondary);
+}
+
+/* 3. 按钮: 默认无边框, 悬浮只加深背景 */
+.popup-btn,
+.popup-btn-cancel,
+.popup-btn-primary,
+.settings-mini-btn,
+.settings-file-input::file-selector-button {
+    border-color: transparent;
+}
+.popup-btn:hover,
+.popup-btn-cancel:hover,
+.settings-mini-btn:hover,
+.settings-file-input::file-selector-button:hover {
+    border-color: transparent;
+}
+.settings-mini-btn {
+    background: var(--ctrl-fill-secondary);
+}
+.settings-file-input::file-selector-button {
+    background: var(--ctrl-fill-secondary);
+}
+
+/* 4. 卡片与容器: 取消一圈描边, 用层级底色区分; 选中态用底色强调 */
+.bg-fill-card,
+.settings-theme-card,
+.dlg-preset,
+.assist-func-block,
+.npr-group,
+.pitch-roller,
+.arp-editor,
+.dlg-meter {
+    border-color: transparent;
+}
+.bg-fill-card,
+.settings-theme-card,
+.dlg-preset {
+    background: var(--ctrl-fill-tertiary);
+}
+.bg-fill-card:hover,
+.settings-theme-card:hover,
+.dlg-preset:hover {
+    border-color: transparent;
+    background: var(--ctrl-fill-hover);
+}
+.bg-fill-card.active,
+.settings-theme-card.active,
+.dlg-preset.active {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--accent) 20%, var(--ctrl-fill-secondary));
+    color: var(--text-primary);
+}
+/* 选中态不再依赖描边, 用文字/图标提亮 + 左侧色条暗示 */
+.bg-fill-card.active .bg-fill-name { color: var(--text-primary); font-weight: 600; }
+.bg-fill-card.active .bg-fill-preview { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent); }
+
+/* 5. 小步骤按钮与矩阵格: 去掉描边 */
+.dlg-step-btn,
+.arp-lane-btn {
+    border-color: transparent;
+    background: var(--ctrl-fill-tertiary);
+}
+.dlg-step-btn:hover,
+.arp-lane-btn:hover {
+    border-color: transparent;
+    background: var(--ctrl-fill-hover);
+}
+.arp-lane-btn.on {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--accent) 34%, transparent);
+    color: var(--text-primary);
+}
+
+/* 6. 键盘音高轨: 单元格之间的细线也弱化 */
+.pitch-cell { border-right-color: rgba(0, 0, 0, 0.12); }
+
+/* 7. 弹窗壳体: 弱化外轮廓, 用阴影与模糊建立层次, 不再叠一圈亮边 */
+.popup-content {
+    border-color: rgba(255, 255, 255, 0.045);
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.5);
+}
+.settings-header { border-bottom: none; }
+.settings-tabs { border-bottom-color: rgba(255, 255, 255, 0.04); }
+.settings-tab.active::after { height: 1.5px; }

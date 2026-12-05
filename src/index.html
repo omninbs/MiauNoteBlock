@@ -22,7 +22,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="static/css/style.css?v=20261211b">
+    <link rel="stylesheet" href="static/css/style.css?v=20261205f">
+    <link rel="stylesheet" href="static/vue/dist/app.css?v=20261205a">
 </head>
 <body>
 
@@ -145,7 +146,11 @@
         </div>
         <div class="functions-menu-item" data-action="find-notes">
             <i class="fa-solid fa-magnifying-glass"></i>
-            <span>查找音符</span>
+            <span>查找</span>
+        </div>
+        <div class="functions-menu-item" data-action="replace-notes">
+            <i class="fa-solid fa-right-left"></i>
+            <span>替换</span>
         </div>
         <div class="functions-menu-item" data-action="lyrics-quick-add">
             <i class="fa-solid fa-wand-magic-sparkles"></i>
@@ -362,9 +367,11 @@
                         <label>留空长度 K</label>
                         <input class="assist-number" type="number" id="assist-sustain-gap" min="0" max="64" step="1">
                     </div>
-                    <div class="assist-row">
-                        <label>是否淡出</label>
-                        <button class="assist-toggle" id="assist-sustain-fade" type="button">关</button>
+                    <div class="assist-row"><label>带音量延音</label></div>
+                    <div class="assist-seg" id="assist-volmode-seg">
+                        <button class="assist-seg-btn active" data-assist-volmode="off">关闭</button>
+                        <button class="assist-seg-btn" data-assist-volmode="custom">自定义淡出</button>
+                        <button class="assist-seg-btn" data-assist-volmode="timbre">使用音色数据</button>
                     </div>
                     <div class="assist-fade-options" id="assist-fade-options" style="display:none;">
                         <div class="assist-row">
@@ -458,93 +465,7 @@
     </div>
     <div class="assist-panel-mask" id="assist-panel-mask" style="display:none;"></div>
 
-    <!-- ========== 音符查找/替换浮层 ========== -->
-    <div class="find-panel" id="find-panel" style="display:none;" aria-hidden="true">
-        <div class="find-panel-header" id="find-panel-header">
-            <i class="fa-solid fa-magnifying-glass" style="margin-right:6px;"></i>
-            <span id="find-panel-title">查找音符</span>
-            <button class="find-panel-close" id="find-panel-close" title="关闭">&times;</button>
-        </div>
-        <div class="find-panel-body">
-            <div class="find-modes">
-                <button class="find-mode active" data-find-mode="find">查找</button>
-                <button class="find-mode" data-find-mode="replace">替换</button>
-            </div>
-            <div class="find-sec-title">查找条件</div>
-            <div class="find-row">
-                <span class="find-row-label">音色</span>
-                <button class="find-pick-btn" id="find-inst-btn" type="button">
-                    <i class="fa-solid fa-sliders"></i><span>选择音色</span>
-                </button>
-                <span class="find-pick-sum" id="find-inst-sum"></span>
-            </div>
-            <div class="find-row">
-                <span class="find-row-label">音调</span>
-                <div class="find-seg find-key-mode-seg">
-                    <button class="find-seg-btn active" data-key-mode="single">单个</button>
-                    <button class="find-seg-btn" data-key-mode="range">范围</button>
-                </div>
-            </div>
-            <div class="find-row find-row-sub find-key-single" id="find-key-single">
-                <button class="find-pick-btn" id="find-key-single-btn" type="button"><span>选择音调</span></button>
-                <span class="find-pick-sum" id="find-key-single-sum"></span>
-            </div>
-            <div class="find-row find-row-sub find-key-range" id="find-key-range" style="display:none;">
-                <button class="find-pick-btn find-pick-btn-sm" id="find-key-range-start-btn" type="button"><span>起点</span></button>
-                <span class="find-pick-sum find-pick-sum-sm" id="find-key-range-start-sum"></span>
-                <span class="find-range-tilde">~</span>
-                <button class="find-pick-btn find-pick-btn-sm" id="find-key-range-end-btn" type="button"><span>终点</span></button>
-                <span class="find-pick-sum find-pick-sum-sm" id="find-key-range-end-sum"></span>
-            </div>
-            <div class="find-row">
-                <span class="find-row-label">音量</span>
-                <div class="find-seg find-vel-mode-seg">
-                    <button class="find-seg-btn active" data-vel-mode="single">数值</button>
-                    <button class="find-seg-btn" data-vel-mode="range">范围</button>
-                </div>
-            </div>
-            <div class="find-row find-row-sub find-vel-single" id="find-vel-single">
-                <input class="assist-number find-num" type="number" id="find-vel-eq" min="0" max="100" step="1" placeholder="不限">
-            </div>
-            <div class="find-row find-row-sub find-vel-range" id="find-vel-range" style="display:none;">
-                <input class="assist-number find-num" type="number" id="find-vel-min" min="0" max="100" step="1">
-                <span class="find-range-tilde">~</span>
-                <input class="assist-number find-num" type="number" id="find-vel-max" min="0" max="100" step="1">
-            </div>
-            <div class="find-actions">
-                <button class="find-mini-btn" id="find-reset">重置</button>
-                <button class="find-mini-btn" id="find-clear-all">清空条件</button>
-            </div>
-            <div class="find-sec-title">结果</div>
-            <div class="find-result-bar">
-                <button class="find-nav-btn" id="find-prev" title="上一个">&uarr;</button>
-                <span class="find-count" id="find-result-count">0/0</span>
-                <button class="find-nav-btn" id="find-next" title="下一个">&darr;</button>
-                <button class="find-mini-btn find-select-all" id="find-select-all">全部选择</button>
-            </div>
-            <div class="find-replace-area" id="find-replace-area" style="display:none;">
-                <div class="find-sec-title">替换为</div>
-                <div class="find-row">
-                    <span class="find-row-label">音色</span>
-                    <button class="find-pick-btn" id="find-replace-inst-btn" type="button"><span>选择音色</span></button>
-                    <span class="find-pick-sum" id="find-replace-inst-sum"></span>
-                </div>
-                <div class="find-row">
-                    <span class="find-row-label">音调</span>
-                    <button class="find-pick-btn" id="find-replace-key-btn" type="button"><span>选择音调</span></button>
-                    <span class="find-pick-sum" id="find-replace-key-sum"></span>
-                </div>
-                <div class="find-row">
-                    <span class="find-row-label">音量</span>
-                    <input class="assist-number find-num" type="number" id="find-replace-velocity" min="1" max="100" step="1" placeholder="不变">
-                </div>
-                <div class="find-actions">
-                    <button class="find-mini-btn" id="find-replace-current">替换当前</button>
-                    <button class="find-mini-btn find-primary" id="find-replace-all">全部替换</button>
-                </div>
-            </div>
-        </div>
-    </div>
+    <!-- ========== 音符查找/替换浮层 (由 Vue 组件渲染, 见 src/static/vue/components/FindPanel.vue) ========== -->
 
     <!-- ========== 设置弹窗 ========== -->
     <div class="popup" id="settings-popup" style="display:none;">
@@ -707,15 +628,13 @@
                     <!-- ===== 片段显示 (NBS 视图中的片段轨道) ===== -->
                     <div class="settings-group">
                         <div class="settings-group-title">片段显示</div>
-                        <div class="settings-row">
-                            <label class="settings-label">
-                                <input type="checkbox" id="settings-seg-lane-dividers" checked> 片段轨道分割线
-                            </label>
-                        </div>
-                        <div class="settings-row">
-                            <label class="settings-label">
-                                <input type="checkbox" id="settings-seg-boundary-lines"> 片段分割线
-                            </label>
+                        <div class="settings-row settings-inline-row">
+                            <label class="settings-label" for="settings-seg-annotation">标注片段轨道信息</label>
+                            <select id="settings-seg-annotation" class="settings-control">
+                                <option value="both">两者都显示</option>
+                                <option value="lane" selected>仅音轨栏显示</option>
+                                <option value="notes">仅音符面板显示</option>
+                            </select>
                         </div>
                     </div>
                 </div>
@@ -1484,7 +1403,7 @@
                                     <span id="midi-sustain-tracks-count" class="midi-hint-text" style="display:none;"></span>
                                 </div>
                                 <div class="midi-row">
-                                    <label class="midi-check" title="按 SF2 真实采样包络衰减每个重复音符的音量；关闭后使用旧的等音量延音">
+                                    <label class="midi-check" title="按 SF2 真实采样包络衰减每个重复音符的音量；开启时会自动按「全部可能的延音」选择轨道，关闭时仅保留明显持续型音色">
                                         <input type="checkbox" id="midi-sustain-volume-fade" checked>
                                         <span>带音量变化的延音</span>
                                     </label>
@@ -1575,12 +1494,20 @@
                         <button class="midi-sub-tab active" data-subtab="timbre-melody">旋律</button>
                         <button class="midi-sub-tab" data-subtab="timbre-percussion">打击乐</button>
                         <div class="fitting-level" id="midi-fitting-level">
-                            <span class="fitting-level-label" title="按档位缩放音色拟合槽数：档位越低叠加音符越少，越省性能">推荐选项</span>
+                            <span class="fitting-level-label" title="全量搜索所有单/双/三音色组合，每个档位取该音符数量下的最优解">推荐选项</span>
                             <div class="fitting-level-seg">
-                                <button type="button" class="fitting-level-btn" data-level="few" title="只保留主音色，叠加音符最少，最不容易卡">少音符</button>
-                                <button type="button" class="fitting-level-btn active" data-level="moderate" title="主音色 + 1 个替代音色，兼顾音色与性能（默认）">适量</button>
-                                <button type="button" class="fitting-level-btn" data-level="many" title="用满设计好的音色槽，最贴近原 MIDI，但音符最多">多音符</button>
+                                <button type="button" class="fitting-level-btn active" data-level="few" title="1 个音色的最优解（全量搜索）">少音符</button>
+                                <button type="button" class="fitting-level-btn" data-level="moderate" title="2 个音色的最优解（全量搜索 + 真实混音验证）">适量</button>
+                                <button type="button" class="fitting-level-btn" data-level="many" title="3 个音色的最优解（全量搜索 + 真实混音验证）">多音符</button>
+                                <button type="button" class="fitting-level-btn" data-level="smart" title="无视等级，只追求最像：在单/双/三音色的全局最优中取分数最高者，可能改变主音色">智能</button>
                             </div>
+                        </div>
+                    </div>
+                    <div class="fitting-level fitting-level-inline" id="midi-fitting-volume-mode">
+                        <span class="fitting-level-label">副槽音量</span>
+                        <div class="fitting-level-seg">
+                            <button type="button" class="fitting-level-btn fitting-volume-mode-btn active" data-mode="weighted" title="主槽 100，副槽按模型匹配权重降低音量">按匹配权重</button>
+                            <button type="button" class="fitting-level-btn fitting-volume-mode-btn" data-mode="flat" title="所有音色槽都用 100 音量（不带音量权重的推荐）">全部 100</button>
                         </div>
                     </div>
                     <div class="midi-sub-panel active" id="midi-sub-timbre-melody">
@@ -1960,8 +1887,12 @@
         window.__ToneMidiLoadError = true;
     }
 </script>
+<!-- GM 音色包络数据 (由 tools/analyze_sf2.py 生成): 同步内嵌, 离线 file:// 也可用 -->
+<script src="static/data/gm_sf2_profile.js?v=20261205h"></script>
+<!-- GM 音色拟合组合数据 (由 tools/analyze_nbs_embed.py 生成): 单/双/三音色与音量权重 -->
+<script src="static/data/gm_timbre_match.js?v=20261205h"></script>
 <!-- nbs_client.js 必须在 api_client.js 之前加载 (api_client.js 引用 NBSClient 全局对象) -->
-<script src="static/js/nbs_client.js?v=20261113a"></script>
+<script src="static/js/nbs_client.js?v=20261205h"></script>
 <script src="static/js/compress_est.js?v=20260926b"></script>
 <script src="static/js/api_client.js?v=20260905a"></script>
 <script src="static/js/custom_dropdown.js?v=20261115b"></script>
@@ -1972,7 +1903,7 @@
 <script src="static/js/sf3_player.js?v=20260808a"></script>
 <script src="static/js/spessa_player.js?v=20260918a"></script>
 <script src="static/js/soundfont_loader.js?v=20260808b"></script>
-<script src="static/js/piano_roll.js?v=20261211b"></script>
+<script src="static/js/piano_roll.js?v=20261205d"></script>
 <!-- 本地化第三方库: ZIP 打包 (jszip) / MP3 编码 (lamejs) / 取色器 (iro.js) -->
 <script src="static/vendor/jszip.min.js?v=20260905a"></script>
 <script src="static/vendor/lame.min.js?v=20260905a"></script>
@@ -1986,37 +1917,37 @@
 <script src="static/js/segment_piano_window.js?v=20261113a"></script>
 <!-- 功能模块 (由原 main.js 按功能拆分), 必须按序加载 -->
 <script src="static/js/modules/00-core.js?v=20261113a"></script>
-<script src="static/js/modules/01-dialogs.js?v=20261113a"></script>
+<script src="static/js/modules/01-dialogs.js?v=20261205f"></script>
 <script src="static/js/modules/02-history.js?v=20261210d"></script>
-<script src="static/js/modules/03-segment-model.js?v=20261113a"></script>
+<script src="static/js/modules/03-segment-model.js?v=20261205b"></script>
 <script src="static/js/modules/04-segment-split.js?v=20261113a"></script>
-<script src="static/js/modules/05-segments.js?v=20261206a"></script>
+<script src="static/js/modules/05-segments.js?v=20261205b"></script>
 <script src="static/js/modules/06-notes-index.js?v=20261113a"></script>
 <script src="static/js/modules/07-tabs.js?v=20261113a"></script>
-<script src="static/js/modules/08-app-init.js?v=20261211b"></script>
-<script src="static/js/modules/09-piano-roll.js?v=20261113a"></script>
-<script src="static/js/modules/10-assist.js?v=20261211b"></script>
-<script src="static/js/modules/11-find.js?v=20261113a"></script>
-<script src="static/js/modules/12-keyboard.js?v=20261207a"></script>
-<script src="static/js/modules/13-clipboard.js?v=20261113a"></script>
+<script src="static/js/modules/08-app-init.js?v=20261212b"></script>
+<script src="static/js/modules/09-piano-roll.js?v=20261205b"></script>
+<script src="static/js/modules/10-assist.js?v=20261205b"></script>
+<script src="static/js/modules/11-find.js?v=20261205b"></script>
+<script src="static/js/modules/12-keyboard.js?v=20261205b"></script>
+<script src="static/js/modules/13-clipboard.js?v=20261205f"></script>
 <script src="static/js/modules/14-playback.js?v=20261207a"></script>
-<script src="static/js/modules/15-tracks.js?v=20261204a"></script>
+<script src="static/js/modules/15-tracks.js?v=20261205f"></script>
 <script src="static/js/modules/16-custom-inst.js?v=20261113a"></script>
 <script src="static/js/modules/17-instrument-ui.js?v=20261204a"></script>
 <script src="static/js/modules/18-toast.js?v=20261113a"></script>
 <script src="static/js/modules/19-soundfont.js?v=20261113a"></script>
-<script src="static/js/modules/20-mobile.js?v=20261207a"></script>
+<script src="static/js/modules/20-mobile.js?v=20261205b"></script>
 <script src="static/js/modules/21-lyrics.js?v=20261113a"></script>
 <script src="static/js/modules/22-audio.js?v=20261114a"></script>
 <script src="static/js/modules/22-segment-ui.js?v=20261113a"></script>
-<script src="static/js/modules/23-json-io.js?v=20261211b"></script>
-<script src="static/js/modules/24-features-a.js?v=20261211b"></script>
-<script src="static/js/modules/25-features-b.js?v=20261211b"></script>
+<script src="static/js/modules/23-json-io.js?v=20261205b"></script>
+<script src="static/js/modules/24-features-a.js?v=20261205f"></script>
+<script src="static/js/modules/25-features-b.js?v=20261205d"></script>
 <script src="static/js/modules/26-piano-keyboard.js?v=20261113a"></script>
 <script src="static/js/modules/27-file-io.js?v=20261113a"></script>
 <script src="static/js/modules/28-midi-dialog.js?v=20261113a"></script>
 <script src="static/js/modules/29-midi-tracks.js?v=20261113a"></script>
-<script src="static/js/modules/30-timbre.js?v=20261113a"></script>
+<script src="static/js/modules/30-timbre.js?v=20261205d"></script>
 <script src="static/js/modules/31-midi-config.js?v=20261207a"></script>
 <script src="static/js/modules/32-storage.js?v=20261113a"></script>
 <script src="static/js/modules/33-export.js?v=20261113a"></script>
@@ -2026,7 +1957,9 @@
 <script src="static/js/modules/37-mgsong-export.js?v=20261115c"></script>
 <!-- 桌面外壳桥接: 仅在 Tauri/MSIX 环境生效, 浏览器与服务器部署下自动空转 -->
 <script src="static/js/modules/40-desktop-bridge.js?v=20261113a"></script>
-<script src="static/js/main.js?v=20261113a"></script>
+<!-- Vue 浮层组件 (音色菜单等), 构建产物见 src/static/vue/ -->
+<script src="static/vue/dist/app.js?v=20261205a"></script>
+<script src="static/js/main.js?v=20261212b"></script>
 
 <script>
 // 桌面应用（含 MSIX 安装版）内：外部链接交给系统默认浏览器打开。

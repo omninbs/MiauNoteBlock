@@ -1227,10 +1227,14 @@
         }
 
         // 延音轨道: 该文件保存过 → 沿用; 否则按 GM 持续型音色自动判定
+        // 「带音量变化的延音」开启时采用宽松口径（尽可能多保留长音/长尾音色）;
+        // 关闭时采用保守口径，避免把钢琴/拨弦等衰减型音色拉成长音。
         if (fileConfig && Array.isArray(fileConfig.sustain_track_indices)) {
             N.shared._sustainTrackIndices = fileConfig.sustain_track_indices.slice();
         } else {
-            N.shared._sustainTrackIndices = detectSustainTrackIndices(info);
+            var _fadeChkInit = $('midi-sustain-volume-fade');
+            var _fadeOnInit = _fadeChkInit ? _fadeChkInit.checked : (N.shared._midiSustainVolumeFade !== false);
+            N.shared._sustainTrackIndices = detectSustainTrackIndices(info, _fadeOnInit ? 'all' : 'obvious');
             if (N.shared._sustainTrackIndices.length > 0) {
                 var _knlSel = $('midi-keep-note-length');
                 if (_knlSel && _knlSel.value === 'none') _knlSel.value = 'sustain';
@@ -1792,12 +1796,14 @@
             for (var c = 0; c < tl.length; c++) {
                 var prog = chProgram[tl[c]];
                 if (prog === undefined) continue;
-                if (timbreMap[prog] || longTailMap[prog]) { byTimbre = true; break; }
+                // 长尾音色 (电钢/颤音琴/钢鼓等) 只在“全部可能的延音”口径下纳入
+                if (timbreMap[prog] || (mode === 'all' && longTailMap[prog])) { byTimbre = true; break; }
             }
             // 实际时值判定: 长音(>=1拍)占比 >= 75% 且平均时值 >= 2 拍
+            // 仅在“全部可能的延音”口径下启用; 保守口径只按音色判定，避免钢琴长音被误判
             var ratio = tr.long_note_ratio || 0;
             var avgDur = tr.avg_duration_ticks || 0;
-            var byDuration = (ratio >= 0.75 && avgDur >= ticksPerBeat * 2);
+            var byDuration = (mode === 'all') && (ratio >= 0.75 && avgDur >= ticksPerBeat * 2);
             if (byTimbre || byDuration) {
                 result.push(tr.index);
             }
@@ -1846,6 +1852,10 @@
         var tracks = info.tracks;
         var listHtml = '';
         var initialCheckedCount = 0;
+        // 预设默认值跟随「带音量变化的延音」开关: 开=尽可能多, 关=仅明显持续型
+        var _fadeChkDlg = $('midi-sustain-volume-fade');
+        var _fadeOnDlg = _fadeChkDlg ? _fadeChkDlg.checked : (N.shared._midiSustainVolumeFade !== false);
+        var _presetDefault = _fadeOnDlg ? 'all' : 'obvious';
         for (var i = 0; i < tracks.length; i++) {
             var t = tracks[i];
             var isChecked = N.shared._sustainTrackIndices.indexOf(t.index) !== -1;
@@ -1871,8 +1881,8 @@
             + '<i class="fa-solid fa-list-check"></i>'
             + '<h4>选择延音轨道</h4>'
             + '<select id="sustain-tracks-preset" style="width:138px;flex-shrink:0;" title="延音轨道预设">'
-            + '<option value="all">全部可能的延音</option>'
-            + '<option value="obvious" selected>仅明显的延音</option>'
+            + '<option value="all"' + (_presetDefault === 'all' ? ' selected' : '') + '>全部可能的延音</option>'
+            + '<option value="obvious"' + (_presetDefault === 'obvious' ? ' selected' : '') + '>仅明显的延音</option>'
             + '<option value="manual">保持当前手动选择</option>'
             + '</select>'
             + '<button class="settings-close-btn" id="sustain-tracks-close-x" title="关闭">&times;</button>'

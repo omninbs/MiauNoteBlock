@@ -1,0 +1,2155 @@
+/* 04-popups.css — 通用弹窗骨架与各类设置弹窗 */
+/* ==================================================================
+   6. 乐器选择弹窗 —— 毛玻璃
+   ================================================================== */
+.instrument-popup {
+    position: fixed;
+    z-index: 9998;
+    background: rgba(20, 20, 40, 0.95);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-lg);
+    min-width: 220px;
+    max-width: 280px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    display: none;
+    /* 内容超出时纵向滚动, 而不是被裁掉 */
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+.instrument-popup.visible {
+    display: block;
+}
+
+.instrument-popup-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.instrument-popup-close {
+    width: 28px;
+    height: 28px;
+    border: none;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 20px;
+    cursor: pointer;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+}
+
+.instrument-popup-close:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+}
+
+.instrument-popup-list {
+    max-height: 320px;
+    overflow-y: auto;
+    padding: 4px 0;
+}
+
+.instrument-popup-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    cursor: pointer;
+    transition: background 0.15s;
+    min-height: 44px;
+    font-size: 13px;
+    color: #d0d0e0;
+}
+
+.instrument-popup-item:hover {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.instrument-popup-item.selected {
+    background: rgba(233, 69, 96, 0.15);
+    color: #fff;
+}
+
+.instrument-popup-item .inst-icon-block {
+    width: 24px;
+    height: 24px;
+    border-radius: 3px;
+    flex-shrink: 0;
+    border: none;
+    box-shadow: none;
+}
+
+.instrument-popup-item.selected .inst-icon-block {
+    border-color: transparent;
+}
+
+/* ==================================================================
+   7. 弹窗通用 — WinUI 3 Acrylic 背景
+   ================================================================== */
+.popup {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    /* 遮罩层: 仅半透明黑色, 不使用模糊 (兼容性更好) */
+    background: rgba(0, 0, 0, 0.55);
+    /* 模态弹窗统一层级: 覆盖一切常驻 UI 与悬浮菜单 (工具栏菜单/右键菜单/抽屉/浮层面板 均在 10006 以下)
+       所有模态弹窗共用一个层级, 由 DOM 顺序决定前后 (后打开的在上面), 避免「弹窗盖弹窗」 */
+    z-index: 100400;
+    align-items: center;
+    justify-content: center;
+}
+
+.popup.active {
+    display: flex;
+    animation: popupFadeIn var(--anim-control);
+}
+
+/* 音色替代设置弹窗: 需显示在 MIDI 导入弹窗之上 */
+#midi-substitute-popup {
+    z-index: 100410;
+}
+/* 音色替代槽位选择菜单: 需显示在替代弹窗与自定义下拉之上 */
+#substitute-slot-menu {
+    z-index: 100430;
+}
+
+@keyframes popupFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+/* 悬浮小弹窗 (右键菜单 → 功能): 无全屏遮罩, 点击空白不关闭, 只能取消/确定 */
+.popup.popup-float {
+    display: block;
+    background: transparent;
+    pointer-events: none;
+    z-index: 100050;
+    animation: none;
+}
+.popup.popup-float .popup-content {
+    position: fixed;
+    pointer-events: auto;
+    animation: floatPanelIn 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes floatPanelIn {
+    from { opacity: 0; transform: translateY(4px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .popup.popup-float .popup-content { animation: none; }
+}
+
+.popup-content {
+    /* WinUI 3 Acrylic 表面: 半透明 + 背景模糊 */
+    background: rgba(26, 26, 40, 0.86);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 12px;
+    padding: 8px;
+    min-width: 280px;
+    max-width: 90vw;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    animation: dialogShow var(--anim-control);
+}
+/* 不支持 backdrop-filter 的浏览器: 回退为高不透明度实底 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .popup-content {
+        background: rgba(26, 26, 40, 0.98);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+}
+
+.popup-content h4 {
+    margin: 0 0 6px 0;
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 1.3;
+}
+
+.popup-content label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.popup-content input[type="range"] {
+    width: 100%;
+    margin: var(--space-2) 0;
+    height: 16px;
+    /* 原生 accent 渲染: 已填充轨道 + 同色滑块自动跟随强调色,
+       浏览器 (Chromium/Firefox) 原生样式即 Fluent 风格细轨道, 无需手写伪元素 */
+    accent-color: var(--accent);
+    -webkit-appearance: auto;
+    appearance: auto;
+    background: transparent;
+    border: none;
+    outline: none;
+    cursor: pointer;
+}
+
+/* WinUI 3 ContentDialog 底部按钮 */
+.popup-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.popup-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 14px;
+    min-height: 28px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    font-family: var(--font-family);
+    cursor: pointer;
+    transition: background var(--anim-fast), border-color var(--anim-fast), transform var(--anim-fast);
+    border: 1px solid transparent;
+    user-select: none;
+    line-height: 1.3;
+    /* 默认暗色背景: 无修饰类 (如"关于 MiauNoteBlock") 时不显示白色 */
+    background: var(--ctrl-fill-default);
+    color: var(--text-primary);
+    border-color: var(--ctrl-stroke-default);
+}
+.popup-btn:hover {
+    background: var(--ctrl-fill-hover);
+    border-color: var(--ctrl-stroke-hover);
+}
+
+.popup-btn-cancel {
+    background: var(--ctrl-fill-default);
+    color: var(--text-primary);
+    border-color: var(--ctrl-stroke-default);
+}
+.popup-btn-cancel:hover {
+    background: var(--ctrl-fill-hover);
+    border-color: var(--ctrl-stroke-hover);
+}
+.popup-btn-cancel:active {
+    background: var(--ctrl-fill-pressed);
+    transform: scale(0.98);
+}
+
+.popup-btn-primary {
+    background: var(--accent);
+    color: var(--accent-on-accent);
+    border-color: transparent;
+}
+.popup-btn-primary:hover {
+    background: var(--accent-hover);
+}
+.popup-btn-primary:active {
+    background: var(--accent-pressed);
+    transform: scale(0.98);
+}
+
+.popup-content input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+}
+
+.popup-content input[type="radio"] {
+    width: 15px;
+    height: 15px;
+    margin: 0 2px 0 0;
+    accent-color: var(--accent);
+}
+
+.popup-content button {
+    /* 仅重置基础字体/颜色, 不强制尺寸背景, 避免污染 .midi-tab / .midi-sub-tab 等专用按钮 */
+    font-family: var(--font-family);
+    font-size: 13px;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.popup-buttons {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 16px;
+    gap: 8px;
+}
+
+/* ==================================================================
+   7a. MIDI 导入弹窗 — WinUI 3 ContentDialog 风格
+   ================================================================== */
+.midi-import-dialog {
+    background: rgba(26, 26, 40, 0.86);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 12px;
+    width: 620px;
+    max-width: 95vw;
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    overflow: hidden;
+    animation: dialogShow var(--anim-control);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .midi-import-dialog {
+        background: rgba(26, 26, 40, 0.98);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+}
+
+/* 大屏幕: MIDI 导入弹窗自动放大 */
+@media (min-width: 1200px) {
+    .midi-import-dialog {
+        width: 860px;
+        max-height: 90vh;
+    }
+}
+@media (min-width: 1600px) {
+    .midi-import-dialog {
+        width: 1000px;
+        max-height: 92vh;
+    }
+}
+
+@keyframes dialogShow {
+    from { opacity: 0; transform: translateY(8px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* WinUI 3 ContentDialog Header: 标题 20px Subtitle 字体 */
+.midi-import-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 6px 10px;
+    background: transparent;
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+}
+
+.midi-import-header i {
+    font-size: 18px;
+    color: var(--accent);
+}
+
+.midi-import-header h3 {
+    font-size: var(--font-size-subtitle);
+    font-weight: 600;
+    margin: 0;
+    color: var(--text-primary);
+    flex: 1;
+    line-height: 1.4;
+}
+
+/* WinUI 3 ContentDialog CloseButton */
+.midi-close-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 14px;
+    cursor: pointer;
+    padding: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background var(--anim-fast), color var(--anim-fast);
+}
+.midi-close-btn:hover {
+    background: var(--ctrl-fill-hover);
+    color: var(--text-primary);
+}
+.midi-close-btn:active {
+    background: var(--ctrl-fill-pressed);
+}
+
+/* 文件信息 */
+.midi-file-info {
+    background: var(--ctrl-fill-tertiary);
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+    padding: 6px 10px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex-shrink: 0;
+}
+.midi-file-info strong { color: var(--accent-teal); }
+
+/* WinUI 3 PivotView 标签页: 透明文字按钮, 选中时底部横条 + 文字亮起 */
+.midi-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+    flex-shrink: 0;
+    padding: 0 4px;
+    gap: 2px;
+}
+.midi-tab {
+    flex: 1;
+    padding: 3px 8px;
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: color var(--anim-fast), border-color var(--anim-fast);
+    font-family: var(--font-family);
+    border-radius: 0;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+.midi-tab:hover {
+    color: var(--text-primary);
+    background: transparent;
+}
+.midi-tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+}
+
+/* 标签页内容 */
+.midi-tab-content {
+    flex: 1;
+    overflow: auto;
+    min-height: 0;
+    padding: 0;
+    -webkit-overflow-scrolling: touch;
+}
+.midi-tab-panel { display: none; }
+.midi-tab-panel.active { display: block; }
+
+/* MIDI 子标签页 */
+.midi-sub-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 8px;
+    gap: 2px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+.midi-sub-tab {
+    padding: 4px 10px;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+    border-radius: 0;
+    transition: color var(--anim-fast), border-bottom-color var(--anim-fast);
+}
+.midi-sub-tab:hover {
+    color: var(--text-primary);
+    background: none;
+}
+.midi-sub-tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent-default, #4c9aff);
+}
+
+/* 音色拟合 · 推荐选项 (档位缩放拟合槽数) */
+.fitting-level {
+    margin-left: auto;
+    align-self: center;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding-left: 10px;
+}
+.fitting-level-label {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+}
+.fitting-level-seg {
+    display: flex;
+    gap: 3px;
+}
+.fitting-level-btn {
+    padding: 3px 9px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: var(--radius-sm);
+    background: var(--ctrl-fill-default);
+    color: var(--text-secondary);
+    font-size: 11px;
+    line-height: 1.3;
+    cursor: pointer;
+    white-space: nowrap;
+    min-height: 24px;
+    transition: background var(--anim-fast), color var(--anim-fast), border-color var(--anim-fast);
+}
+.fitting-level-btn:hover {
+    color: var(--text-primary);
+    border-color: var(--accent-default, #4c9aff);
+}
+.fitting-level-btn.active {
+    background: rgba(76, 154, 255, 0.22);
+    border-color: rgba(76, 154, 255, 0.7);
+    color: #8fc5ff;
+}
+/* 副槽音量模式: 单独一行, 不参与右上角对齐 */
+.fitting-level-inline {
+    margin-left: 0;
+    padding: 6px 16px 2px;
+    align-self: stretch;
+}
+.fitting-level-inline .fitting-level-label {
+    margin-right: 2px;
+}
+
+/* 音色替代弹窗 tab bar (与 .midi-sub-tabs 统一样式) */
+.midi-sub-tab-bar {
+    display: flex;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+    flex-shrink: 0;
+}
+
+.midi-sub-panel { display: none; }
+.midi-sub-panel.active { display: block; }
+
+/* 表格: 滚动统一由外层 .midi-tab-content 负责。
+   原先内层固定 max-height(360px / 移动端 54vh) + overflow:auto 自行滚动,
+   当可视区较矮时 wrap 底部被裁掉, 内层滚动条滚到底也看不到最后一行。
+   用 !important 压过文件末尾 "Final WinUI flyout pass" 与移动端媒体查询的同名规则。 */
+.midi-table-wrap {
+    max-height: none !important;
+    overflow: visible !important;
+}
+
+.midi-table {
+    min-width: 560px;
+}
+
+/* MIDI 轨道子面板 */
+.midi-track-panel-wrap {
+    display: flex;
+    flex-direction: column;
+}
+
+#midi-track-table-wrap {
+    overflow: visible !important;
+}
+
+.midi-track-table {
+    table-layout: fixed;
+    min-width: 660px;
+}
+
+.midi-track-table th,
+.midi-track-table td {
+    text-align: center;
+    vertical-align: middle;
+}
+
+.midi-track-table th:nth-child(1),
+.midi-track-table td:nth-child(1) { width: 40px; }
+.midi-track-table th:nth-child(2),
+.midi-track-table td:nth-child(2) { width: auto; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+.midi-track-table th:nth-child(3),
+.midi-track-table td:nth-child(3) { width: 70px; }
+.midi-track-table th:nth-child(4),
+.midi-track-table td:nth-child(4) { width: 70px; }
+.midi-track-table th:nth-child(5),
+.midi-track-table td:nth-child(5),
+.midi-track-table th:nth-child(6),
+.midi-track-table td:nth-child(6),
+.midi-track-table th:nth-child(7),
+.midi-track-table td:nth-child(7) { width: 70px; }
+
+.midi-track-table tbody tr {
+    position: relative;
+}
+
+/* 静音行：半透明黑色蒙版 (用 td 背景色, 避免 tr::after 在表格中不可靠) */
+.midi-track-table tbody tr.muted td {
+    background: rgba(0, 0, 0, 0.45);
+}
+
+/* 排除生成行：黑色遮罩（只读状态） */
+.midi-track-table tbody tr.excluded td {
+    background: rgba(0, 0, 0, 0.55);
+}
+
+.midi-track-table tbody tr.muted.excluded td {
+    background: rgba(0, 0, 0, 0.55);
+}
+
+.midi-track-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--ctrl-stroke-default);
+    background: var(--ctrl-fill-default);
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all var(--anim-fast);
+    position: relative;
+    z-index: 10;
+}
+
+.midi-track-btn:hover:not(:disabled) {
+    background: var(--ctrl-fill-hover);
+    color: var(--text-primary);
+    border-color: var(--ctrl-stroke-hover);
+}
+
+.midi-track-btn.on {
+    background: var(--accent-red);
+    border-color: var(--accent-red);
+    color: var(--text-on-accent);
+}
+
+.midi-track-btn.solo.on {
+    background: var(--accent-yellow);
+    border-color: var(--accent-yellow);
+    color: #000;
+}
+
+.midi-track-btn.exclude.on {
+    background: var(--accent-red);
+    border-color: var(--accent-red);
+    color: var(--text-on-accent);
+}
+
+.midi-track-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+/* MIDI 轨道播放器 */
+.midi-track-player {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 10px;
+    border-top: 1px solid var(--ctrl-stroke-default);
+    background: var(--ctrl-fill-tertiary);
+    flex-shrink: 0;
+}
+
+.midi-track-player-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--ctrl-fill-default);
+    border: 1px solid var(--ctrl-stroke-default);
+    color: var(--text-primary);
+    font-size: 13px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all var(--anim-fast);
+    flex-shrink: 0;
+}
+
+.midi-track-player-btn:hover {
+    background: var(--ctrl-fill-hover);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.midi-track-player-btn.play {
+    width: 40px;
+    height: 40px;
+    background: var(--accent);
+    color: var(--text-on-accent);
+    border-color: var(--accent);
+    font-size: 15px;
+}
+
+.midi-track-player-btn.play:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+}
+
+.midi-track-player-btn.play.playing {
+    background: var(--accent);
+}
+
+.midi-track-progress-wrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.midi-track-progress {
+    flex: 1;
+    height: 6px;
+    background: var(--ctrl-fill-default);
+    border-radius: var(--radius-pill);
+    position: relative;
+    cursor: pointer;
+    overflow: visible;
+}
+
+.midi-track-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-hover));
+    border-radius: var(--radius-pill);
+    width: 0%;
+    pointer-events: none;
+}
+
+.midi-track-progress-handle {
+    position: absolute;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    background: var(--neutral-12);
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    left: 0%;
+    pointer-events: none;
+    box-shadow: 0 0 4px rgba(76, 194, 255, 0.4);
+}
+
+.midi-track-progress-time {
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-family: var(--font-family-mono);
+    min-width: 100px;
+    text-align: right;
+    white-space: nowrap;
+}
+.midi-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+.midi-table thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+.midi-table th {
+    background: rgba(0, 0, 0, 0.4);
+    color: var(--text-dim);
+    font-weight: 500;
+    padding: 4px 8px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+}
+.midi-table td {
+    padding: 3px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    color: var(--text-primary);
+    vertical-align: middle;
+}
+.midi-table tr:hover td { background: rgba(255, 255, 255, 0.02); }
+.midi-table select {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 6px;
+    font-size: 12px;
+    cursor: pointer;
+}
+.midi-table select:focus { border-color: var(--accent-teal); outline: none; }
+.midi-table .midi-ignore { opacity: 0.4; }
+.midi-table .percussion-note { font-weight: 600; color: var(--accent-teal); font-size: 12px; }
+.midi-table .midi-use-fitting-label {
+    display: inline-block;
+    background: rgba(0, 255, 204, 0.1);
+    color: var(--accent-teal);
+    border: 1px solid rgba(0, 255, 204, 0.25);
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+}
+.midi-table .midi-octave-range {
+    font-size: 11px;
+    color: var(--text-dim);
+    white-space: nowrap;
+}
+.midi-preview-btn {
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    width: 28px;
+    height: 28px;
+    cursor: pointer;
+    font-size: 12px;
+    margin-right: 4px;
+    transition: all 0.15s ease;
+}
+.midi-preview-btn:hover {
+    background: rgba(0, 255, 204, 0.12);
+    color: var(--accent-teal);
+    border-color: rgba(0, 255, 204, 0.35);
+}
+.midi-preview-btn:active {
+    transform: scale(0.95);
+}
+.midi-preview-btn.playing {
+    background: rgba(0, 255, 204, 0.18);
+    color: var(--accent-teal);
+    border-color: rgba(0, 255, 204, 0.5);
+}
+.midi-notice {
+    position: absolute;
+    bottom: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 13px;
+    max-width: 80%;
+    text-align: center;
+    z-index: 1000;
+    pointer-events: none;
+    animation: midi-notice-in 0.2s ease;
+}
+.midi-notice-info {
+    background: rgba(0, 255, 204, 0.12);
+    color: var(--accent-teal);
+    border: 1px solid rgba(0, 255, 204, 0.3);
+}
+.midi-notice-error {
+    background: rgba(255, 80, 80, 0.15);
+    color: #ff7a7a;
+    border: 1px solid rgba(255, 80, 80, 0.35);
+}
+@keyframes midi-notice-in {
+    from { opacity: 0; transform: translateX(-50%) translateY(10px); }
+    to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+/* 设置 */
+.midi-settings {
+    border-top: 1px solid var(--border);
+    padding: 8px 12px;
+    flex-shrink: 0;
+}
+.midi-settings-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 4px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    align-items: center;
+}
+.midi-settings-row:last-child { margin-bottom: 0; }
+.midi-settings-row label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+}
+.midi-settings-row input[type="checkbox"],
+.midi-settings-row input[type="radio"] {
+    accent-color: var(--accent-teal);
+    cursor: pointer;
+}
+.midi-settings-row input[type="number"] {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 4px;
+    font-size: 12px;
+    width: 44px;
+}
+.midi-settings-row select {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 2px 4px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+/* WinUI 3 ContentDialog Footer - 主按钮在右 */
+.midi-import-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    padding: 8px 12px;
+    background: transparent;
+    border-top: 1px solid var(--ctrl-stroke-default);
+}
+
+/* WinUI 3 Button 标准样式 */
+.midi-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-body);
+    font-weight: 500;
+    font-family: var(--font-family);
+    cursor: pointer;
+    transition: background var(--anim-fast), transform var(--anim-fast);
+    min-height: 32px;
+    border: 1px solid transparent;
+    user-select: none;
+    line-height: 1.4;
+}
+
+/* WinUI 3 StandardButton (次要按钮) */
+.midi-btn-cancel {
+    background: var(--ctrl-fill-default);
+    color: var(--text-primary);
+    border-color: var(--ctrl-stroke-default);
+}
+.midi-btn-cancel:hover {
+    background: var(--ctrl-fill-hover);
+    border-color: var(--ctrl-stroke-hover);
+}
+.midi-btn-cancel:active {
+    background: var(--ctrl-fill-pressed);
+    transform: scale(0.98);
+}
+
+/* WinUI 3 AccentButton / FilledButton (主按钮) */
+.midi-btn-import {
+    background: var(--accent);
+    color: var(--accent-on-accent);
+    border-color: transparent;
+}
+.midi-btn-import:hover {
+    background: var(--accent-hover);
+}
+.midi-btn-import:active {
+    background: var(--accent-pressed);
+    transform: scale(0.98);
+}
+.midi-btn-import:disabled {
+    background: var(--ctrl-fill-disabled);
+    color: var(--text-disabled);
+    cursor: not-allowed;
+}
+.midi-btn-import.loading {
+    opacity: 0.7;
+    pointer-events: none;
+}
+
+.midi-import-body { display: none; }
+
+/* --- 音色拟合 --- */
+
+.midi-table-timbre th {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    padding: 3px 4px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.midi-table-timbre td {
+    padding: 3px 3px;
+    vertical-align: middle;
+}
+
+/* 水平紧凑: 除「乐器」列外, 其余列收缩到内容宽度,
+   剩余宽度全部给乐器名列, 避免按钮之间出现大片空白。
+   垂直方向保持舒适的 3px 行距 (不压缩上下留白)。 */
+.midi-table-timbre thead th {
+    width: 1%;
+}
+.midi-table-timbre thead th.timbre-col-name {
+    width: auto;
+}
+
+.timbre-col-preview {
+    min-width: 66px;
+    width: auto;
+    text-align: center;
+    white-space: nowrap;
+}
+
+/* 试听内容靠右贴紧下一列, 消除按钮与音色槽之间的空白 */
+.midi-table-timbre td.timbre-col-preview {
+    text-align: right;
+    padding-right: 4px;
+}
+.midi-table-timbre td.timbre-col-preview .timbre-preview-wrap {
+    justify-content: flex-end;
+}
+
+/* 拟合表内自定义下拉与槽位同高 */
+.midi-table-timbre .cdd-trigger {
+    padding: 2px 3px;
+    gap: 2px;
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.timbre-col-name {
+    min-width: 104px;
+}
+
+.timbre-preview-wrap {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.timbre-preview-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--ctrl-fill-default);
+    border: 1px solid var(--ctrl-stroke-default);
+    color: var(--text-primary);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    transition: all var(--anim-fast);
+    flex-shrink: 0;
+    margin-right: 0;
+}
+
+.timbre-preview-btn:hover {
+    background: var(--accent);
+    color: var(--text-on-accent);
+    border-color: var(--accent);
+}
+
+.timbre-preview-btn.playing {
+    background: var(--accent);
+    color: var(--text-on-accent);
+    animation: pulse 1s ease-in-out infinite;
+}
+
+.timbre-pitch-select {
+    width: 46px;
+    height: 22px;
+    min-height: 0;
+    line-height: 18px;
+    padding: 1px 2px;
+    background: var(--ctrl-fill-default);
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    font-size: 11px;
+    font-family: var(--font-family);
+    cursor: pointer;
+}
+
+.timbre-select {
+    padding: 4px 6px;
+    background: var(--ctrl-fill-default);
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-family: var(--font-family);
+    cursor: pointer;
+    min-width: 90px;
+    transition: border-color var(--anim-fast);
+}
+
+.timbre-select:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.timbre-select.has-value {
+    border-color: var(--accent);
+    background: rgba(76, 194, 255, 0.08);
+}
+
+/* 音色槽可点击按钮样式 */
+.timbre-slot-btn {
+    padding: 2px 4px;
+    background: var(--ctrl-fill-default);
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    cursor: pointer;
+    font-size: 11px;
+    transition: border-color 0.15s, background 0.15s;
+    min-width: 64px;
+    text-align: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    white-space: nowrap;
+}
+.timbre-slot-btn:hover {
+    border-color: var(--accent);
+    background: rgba(76, 194, 255, 0.08);
+}
+.timbre-slot-btn:active {
+    background: rgba(76, 194, 255, 0.15);
+}
+
+/* 音色槽: 选择框 + 右侧紧凑音量输入框 (0-100, 可拖动调节) */
+.timbre-slot-inner {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+}
+.timbre-slot-inner .timbre-slot-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+}
+.timbre-slot-inner .timbre-slot-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* 提高优先级以覆盖通用 input[type="number"] 的 32px 最小高度 */
+.midi-table-timbre .timbre-slot-vol {
+    flex: 0 0 40px;
+    width: 40px;
+    height: 22px;
+    min-height: 0;
+    line-height: 18px;
+    box-sizing: border-box;
+    padding: 1px 2px;
+    font-size: 11px;
+    font-family: var(--font-family);
+    text-align: center;
+    color: var(--text-primary);
+    background: var(--ctrl-fill-default);
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: var(--radius-sm);
+    cursor: ns-resize;
+    /* 防止拖动调节时选中文本 */
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+.midi-table-timbre .timbre-slot-vol:hover {
+    border-color: var(--accent);
+}
+.midi-table-timbre .timbre-slot-vol:focus {
+    outline: none;
+    border-color: var(--accent);
+    background: rgba(76, 194, 255, 0.08);
+}
+.midi-table-timbre .timbre-slot-vol:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+.midi-table-timbre tbody tr.channel-excluded .timbre-slot-vol {
+    pointer-events: none;
+    opacity: 0.4;
+}
+
+/* 拟合表: channel 被排除的行 — 黑色遮罩 + 只读 */
+.midi-table-timbre tbody tr.channel-excluded td {
+    background: rgba(0, 0, 0, 0.55);
+}
+.midi-table-timbre tbody tr.channel-excluded .timbre-slot-btn,
+.midi-table-timbre tbody tr.channel-excluded .timbre-preview-btn,
+.midi-table-timbre tbody tr.channel-excluded .timbre-pitch-select {
+    pointer-events: none;
+    opacity: 0.4;
+}
+
+/* 延音轨道试听按钮 */
+.sustain-track-preview-btn:hover {
+    background: var(--ctrl-fill-hover) !important;
+    color: var(--accent) !important;
+    border-color: var(--accent) !important;
+}
+.sustain-track-preview-btn.playing {
+    background: var(--accent) !important;
+    color: var(--text-on-accent) !important;
+    border-color: var(--accent) !important;
+}
+
+#sustain-tracks-popup .settings-body {
+    overflow: auto !important;
+    -webkit-overflow-scrolling: touch;
+}
+
+#sustain-tracks-popup .sustain-tracks-list {
+    min-width: 520px;
+}
+
+#sustain-tracks-popup .sustain-track-item {
+    min-width: 520px;
+}
+
+@media (max-width: 768px) {
+    #sustain-tracks-popup .popup-content {
+        width: 96vw;
+        max-width: 96vw !important;
+        max-height: 92vh !important;
+    }
+    #sustain-tracks-popup .settings-body {
+        padding: 8px;
+    }
+    #sustain-tracks-popup .sustain-tracks-list,
+    #sustain-tracks-popup .sustain-track-item {
+        min-width: 460px;
+    }
+    #sustain-tracks-popup .sustain-track-preview-btn {
+        width: 24px !important;
+        height: 24px !important;
+        font-size: 10px !important;
+    }
+}
+
+/* 设置弹窗标签页 */
+.settings-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+    background: rgba(255, 255, 255, 0.02);
+    /* 标签栏不参与 flex 收缩: 弹窗变矮时不能被压扁, 否则文字会被裁掉并与下方子标签重叠 */
+    flex: 0 0 auto;
+    min-height: 30px;
+    position: relative;
+    z-index: 3;
+    /* 窄屏 / 长语种: 标签页横向滚动, 不挤压也不换行 */
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    /* 横向滑动标签页, 同时保留纵向滚动静止区外的默认行为 */
+    touch-action: pan-x pan-y;
+}
+.settings-tabs::-webkit-scrollbar {
+    display: none;
+}
+.settings-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    touch-action: manipulation;
+    transition: all 0.15s;
+    padding: 5px 12px;
+    font-size: 12px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    border-radius: 0;
+    position: relative;
+    font-weight: 500;
+}
+.settings-tab:hover {
+    color: var(--text-primary);
+    background: var(--ctrl-fill-default);
+}
+.settings-tab.active {
+    color: var(--accent);
+    background: transparent;
+}
+.settings-tab.active::after {
+    content: '';
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+}
+.settings-tab-panel {
+    display: none;
+}
+.settings-tab-panel.active {
+    display: block;
+}
+.settings-inline-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.settings-inline-row .settings-label {
+    margin: 0;
+}
+.settings-control {
+    padding: 3px 6px;
+    font-size: 12px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: 4px;
+    background: var(--ctrl-fill-default);
+    color: var(--text-primary);
+}
+#fps-indicator {
+    position: fixed;
+    left: 8px;
+    bottom: 8px;
+    z-index: 10010;
+    display: none;
+    padding: 3px 7px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.68);
+    color: #8ff0c8;
+    font: 12px/1.2 monospace;
+    pointer-events: none;
+}
+
+/* 音色槽左侧小图标 (不加边框/发光/阴影) */
+.timbre-slot-icon {
+    width: 16px;
+    height: 16px;
+    image-rendering: pixelated;
+    display: inline-block;
+    vertical-align: middle;
+    flex-shrink: 0;
+}
+.timbre-slot-icon-none {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    font-size: 10px;
+    color: var(--text-secondary);
+    background: rgba(255,255,255,0.06);
+    border-radius: 3px;
+}
+.timbre-slot-text {
+    display: inline-block;
+    max-width: 70px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+}
+
+.timbre-slot-menu {
+    position: fixed;
+    z-index: 10002;
+    background: rgba(22, 33, 62, 0.97);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    padding: 2px 0;
+    min-width: 150px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    overflow-y: auto;
+    /* 默认最大高度, JS 会根据视口动态覆盖 */
+    max-height: min(260px, calc(100vh - 32px));
+}
+
+/* 右键音色菜单项 (默认舒适模式) */
+.timbre-menu-item {
+    box-sizing: border-box;
+    padding: 4px 10px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+    font-size: 12px;
+    color: var(--text-primary);
+    transition: background 0.12s;
+}
+
+.timbre-menu-item:hover,
+.timbre-menu-item:focus {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.timbre-menu-item.selected {
+    background: rgba(76, 194, 255, 0.15);
+}
+
+/* 紧凑模式: 当菜单被动态标记为 compact 时进一步压缩 */
+.timbre-slot-menu.compact .timbre-menu-item {
+    padding: 2px 8px;
+    min-height: 22px;
+    gap: 6px;
+    font-size: 11px;
+}
+
+.timbre-slot-menu.compact .timbre-menu-icon {
+    width: 16px;
+    height: 16px;
+}
+
+.timbre-menu-icon {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    border-radius: 3px;
+    overflow: hidden;
+    position: relative;
+}
+
+.timbre-menu-icon-none {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.08);
+    color: #888;
+    font-size: 11px;
+    font-style: italic;
+}
+
+.timbre-menu-icon img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+}
+
+.timbre-menu-check {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 9px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+/* 音色拟合行内乐器名称 */
+.midi-inst-name {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-primary);
+    margin-bottom: 2px;
+}
+
+.midi-inst-sub {
+    display: block;
+    font-size: 10px;
+    color: var(--text-tertiary);
+}
+
+@keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.1); }
+}
+
+/* ==================================================================
+   7b. 任务进度弹窗 — WinUI 3 ContentDialog
+   ================================================================== */
+.task-progress-dialog {
+    background: var(--mica-base);
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-dialog);
+    padding: var(--space-6);
+    min-width: 320px;
+    max-width: 420px;
+    animation: dialogShow var(--anim-control);
+}
+
+.task-progress-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 0 var(--space-3) 0;
+    background: transparent;
+    border-bottom: none;
+    font-size: var(--font-size-subtitle);
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.task-progress-header i {
+    font-size: 20px;
+    color: var(--accent);
+    animation: task-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes task-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+}
+
+.task-progress-header h3 {
+    font-size: var(--font-size-subtitle);
+    font-weight: 600;
+    margin: 0;
+    color: var(--text-primary);
+    flex: 1;
+}
+
+.task-progress-body {
+    padding: var(--space-3) 0 0 0;
+}
+
+.task-progress-filename {
+    font-size: var(--font-size-body);
+    color: var(--text-secondary);
+    margin-bottom: var(--space-4);
+    word-break: break-all;
+    line-height: 1.4;
+}
+
+.task-progress-bar-wrap {
+    width: 100%;
+    height: 4px;
+    background: var(--ctrl-fill-default);
+    border-radius: var(--radius-pill);
+    overflow: hidden;
+    margin-bottom: var(--space-2);
+}
+
+.task-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-teal));
+    border-radius: var(--radius-pill);
+    transition: width 0.2s linear;
+    position: relative;
+}
+
+.task-progress-bar::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.3) 50%,
+        transparent 100%
+    );
+    animation: task-shimmer 1.5s linear infinite;
+}
+
+@keyframes task-shimmer {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+}
+
+.task-progress-stats {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--text-dim);
+}
+
+.task-progress-percent {
+    font-weight: 600;
+    color: var(--accent-teal);
+    min-width: 36px;
+}
+
+.task-progress-speed {
+    color: var(--text-dim);
+}
+
+.task-progress-eta {
+    color: var(--text-dim);
+    text-align: right;
+}
+
+
+/* ==================================================================
+   8.5. 设置弹窗 (Settings) — WinUI 3 ContentDialog
+   ================================================================== */
+.settings-dialog {
+    width: 460px;
+    max-width: calc(100vw - 32px);
+    max-height: 86vh;
+    display: flex;
+    flex-direction: column;
+    overflow-y: hidden;
+    padding: 0;
+    background: var(--mica-base);
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-dialog);
+    animation: dialogShow var(--anim-control);
+}
+
+/* 大屏幕: 设置弹窗适度放大 */
+@media (min-width: 1200px) {
+    .settings-dialog {
+        width: 540px;
+        max-height: 92vh;
+    }
+}
+.settings-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--ctrl-stroke-default);
+    background: transparent;
+    flex: 0 0 auto;
+    min-height: 26px;
+}
+.settings-header h4 {
+    flex: 1;
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 14px;
+    line-height: 1.25;
+    font-weight: 600;
+    font-family: var(--font-family);
+}
+.settings-header i {
+    color: var(--accent);
+    font-size: 12px;
+}
+.settings-close-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background var(--anim-fast), color var(--anim-fast);
+    padding: 0;
+    font-size: 12px;
+    line-height: 1;
+}
+.settings-close-btn:hover {
+    background: var(--ctrl-fill-hover);
+    color: var(--text-primary);
+}
+.settings-body {
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+.about-body {
+    padding: 18px 20px 16px;
+    gap: 14px;
+}
+.about-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+.about-logo {
+    flex: 0 0 64px;
+    width: 64px;
+    height: 64px;
+    border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.about-brand-copy {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    text-align: left;
+}
+.about-brand-copy h3,
+.about-brand-copy p,
+.about-details p {
+    margin: 0;
+}
+.about-brand-copy h3 {
+    font-size: 16px;
+    line-height: 1.2;
+}
+.about-brand-copy p {
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.35;
+}
+.about-details {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+.about-details .about-capabilities {
+    margin-bottom: 3px;
+    color: var(--text-tertiary);
+    font-size: 11px;
+}
+.about-details a {
+    color: var(--accent);
+    text-decoration: none;
+}
+.about-details a:hover {
+    text-decoration: underline;
+}
+.about-details .fa-arrow-up-right-from-square {
+    font-size: 10px;
+}
+@media (max-width: 420px) {
+    .about-body { padding: 14px 16px; }
+    .about-brand { gap: 10px; }
+}
+.settings-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.settings-row-block {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+}
+.settings-label {
+    flex: 0 0 auto;
+    min-width: 60px;
+    color: var(--text-primary);
+    font-size: var(--font-size-body);
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* 个性化: 背景图片文件选择按钮 (原生 file input 套用 Fluent 控件样式) */
+.settings-file-input {
+    font-size: 12px;
+    color: transparent; /* 隐藏原生"未选择文件"文字, 文件名由右侧 span 显示 */
+    max-width: 170px;
+    cursor: pointer;
+}
+.settings-file-input::file-selector-button {
+    padding: 5px 12px;
+    font-size: 12px;
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: var(--radius-sm, 6px);
+    background: var(--ctrl-fill-default);
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+.settings-file-input::file-selector-button:hover {
+    background: var(--ctrl-fill-hover);
+    border-color: var(--ctrl-stroke-hover);
+}
+.settings-file-name {
+    font-size: 11px;
+    color: var(--text-secondary);
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.settings-label-icon {
+    color: var(--accent);
+    font-size: 14px;
+    flex-shrink: 0;
+    margin-right: 0;
+}
+.settings-control {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+/* 下拉框紧贴标题文字, 不再靠右拉伸 */
+.settings-inline-row > select.settings-control {
+    min-width: 140px;
+}
+.settings-control-wide {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.settings-control-wide > select {
+    flex: 0 1 auto;
+    max-width: 60%;
+}
+.settings-hint {
+    color: var(--text-tertiary);
+    font-size: var(--font-size-caption);
+    flex: 1;
+}
+
+/* 滑块 + 数字 行 (用于音符间隔等) */
+.settings-range-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+}
+.settings-range-row input[type="range"] {
+    flex: 1;
+    min-width: 0;
+}
+.settings-range-row > span {
+    font-family: var(--font-family-mono);
+    color: var(--accent);
+    font-weight: 600;
+    min-width: 32px;
+    text-align: right;
+}
+.settings-range-row .settings-unit {
+    color: var(--text-tertiary);
+    font-size: var(--font-size-caption);
+    font-weight: normal;
+    min-width: auto;
+}
+
+/* 通用提示文字 (用于弹窗中说明性文字) */
+.hint-text {
+    color: var(--text-tertiary);
+    font-size: var(--font-size-caption);
+    line-height: 1.6;
+    margin: 0;
+}
+
+/* 弹窗内的链接 (WinUI 3 Hyperlink 风格) */
+.popup-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent);
+    text-decoration: none;
+    font-size: var(--font-size-body);
+    padding: 6px 0;
+    transition: color var(--anim-fast);
+    word-break: break-all;
+}
+
+.popup-link:hover {
+    color: var(--accent-hover);
+    text-decoration: underline;
+}
+
+.popup-link i {
+    color: var(--accent);
+    flex-shrink: 0;
+}
+.settings-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    background: var(--accent);
+    color: var(--accent-on-accent);
+    border: 1px solid transparent;
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: var(--font-size-caption);
+    font-family: var(--font-family);
+    font-weight: 500;
+    transition: background var(--anim-fast);
+    min-height: 28px;
+}
+.settings-toggle-btn:hover { background: var(--accent-hover); }
+.settings-toggle-btn:active { background: var(--accent-pressed); }
+
+/* WinUI 3 ToggleSwitch (iOS 风格开关) */
+.settings-switch {
+    position: relative;
+    display: inline-block;
+    width: 40px;
+    height: 20px;
+    flex-shrink: 0;
+}
+.settings-switch input { opacity: 0; width: 0; height: 0; }
+.settings-switch-slider {
+    position: absolute;
+    cursor: pointer;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-color: var(--ctrl-fill-default);
+    border: 1px solid var(--ctrl-stroke-default);
+    border-radius: var(--radius-pill);
+    transition: background var(--anim-fast), border-color var(--anim-fast);
+}
+.settings-switch-slider::before {
+    content: "";
+    position: absolute;
+    height: 14px;
+    width: 14px;
+    left: 2px;
+    top: 2px;
+    background-color: var(--text-secondary);
+    border-radius: 50%;
+    transition: transform var(--anim-fast), background var(--anim-fast);
+}
+.settings-switch:hover .settings-switch-slider {
+    background-color: var(--ctrl-fill-hover);
+}
+.settings-switch input:checked + .settings-switch-slider {
+    background-color: var(--accent);
+    border-color: var(--accent);
+}
+.settings-switch input:checked + .settings-switch-slider::before {
+    transform: translateX(20px);
+    background-color: var(--accent-on-accent);
+}
+
+/* 速度 (TPS) 设置 — WinUI 3 Slider */
+.settings-tempo-block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+}
+.settings-tempo-value {
+    font-size: 26px;
+    font-weight: 600;
+    color: var(--accent);
+    font-family: var(--font-family-mono);
+    text-align: center;
+    letter-spacing: 0.04em;
+}
+.settings-tempo-slider-wrap {
+    width: 100%;
+    padding: var(--space-2) 0;
+}
+
+/* 收音机式 (指针居中) 速度滑块 */
+.settings-tempo-radio-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+}
+.settings-tempo-radio {
+    position: relative;
+    width: 100%;
+    height: 56px;
+    overflow: hidden;
+    background: linear-gradient(180deg, #1a1a24 0%, #0e0e16 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-sm);
+    cursor: ew-resize;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.settings-tempo-radio-track {
+    position: absolute;
+    top: 8px;
+    left: 0;
+    height: 40px;
+    /* 实际宽度由 JS 设置 (511 * 4 = 2044px) */
+    will-change: transform;
+}
+.settings-tempo-tick {
+    position: absolute;
+    top: 0;
+    width: 1px;
+    background: rgba(255, 255, 255, 0.15);
+}
+.settings-tempo-tick-major {
+    height: 24px;
+    background: rgba(255, 255, 255, 0.35);
+    top: 0;
+}
+.settings-tempo-tick-num {
+    position: absolute;
+    top: 26px;
+    font-size: 9px;
+    color: rgba(255, 255, 255, 0.55);
+    font-family: var(--font-family-mono);
+    transform: translateX(-50%);
+    white-space: nowrap;
+    pointer-events: none;
+}
+.settings-tempo-radio-pointer {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 2px;
+    height: 40px;
+    background: var(--accent);
+    transform: translateX(-50%);
+    pointer-events: none;
+    box-shadow: 0 0 6px rgba(76, 194, 255, 0.8);
+}
+.settings-tempo-radio-pointer::before {
+    content: '';
+    position: absolute;
+    top: -6px;
+    left: -5px;
+    width: 12px;
+    height: 12px;
+    background: var(--accent);
+    border: 2px solid #fff;
+    border-radius: 50%;
+}
+.settings-tempo-radio-warning {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #ffb74d;
+    background: rgba(255, 183, 77, 0.08);
+    border: 1px solid rgba(255, 183, 77, 0.3);
+    border-radius: var(--radius-sm);
+    padding: 4px 10px;
+}
+#settings-tempo-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    background: linear-gradient(to right, var(--accent) 0%, var(--accent) var(--p, 20%), var(--ctrl-fill-default) var(--p, 20%), var(--ctrl-fill-default) 100%);
+    border-radius: var(--radius-pill);
+    outline: none;
+    cursor: pointer;
+    border: none;
+}
+#settings-tempo-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px;
+    height: 20px;
+    background: var(--accent);
+    border-radius: 50%;
+    border: 4px solid #fff;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+    transition: transform var(--anim-fast);
+}
+#settings-tempo-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.1);
+}
+#settings-tempo-slider::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    background: var(--accent);
+    border-radius: 50%;
+    border: 2px solid #fff;
+    cursor: pointer;
+}
+.settings-tempo-row {
+    display: flex;
+    justify-content: center;
+}
+.settings-tempo-direct {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--text-dim);
+    width: 100%;
+}
+#settings-tempo-input {
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    background: var(--ctrl-fill-tertiary);
+    border: 1px solid var(--ctrl-stroke-default);
+    border-bottom: 1px solid var(--ctrl-stroke-hover);
+    color: var(--text-primary);
+    font-size: var(--font-size-body);
+    font-family: var(--font-family-mono);
+    border-radius: var(--radius-sm);
+    transition: border-color var(--anim-fast), background var(--anim-fast);
+    outline: none;
+}
+#settings-tempo-input:hover {
+    background: var(--ctrl-fill-default);
+    border-color: var(--ctrl-stroke-hover);
+}
+#settings-tempo-input:focus {
+    border-color: var(--accent);
+    border-bottom-color: var(--accent);
+}
+
+/* WinUI 3 通用输入控件基础样式 */
+input[type="text"],
+input[type="number"],
+input[type="password"],
+input[type="search"],
+input[type="url"],
+input[type="email"],
+textarea,
+select {
+    background: var(--ctrl-fill-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--ctrl-stroke-default);
+    border-bottom: 1px solid var(--ctrl-stroke-hover);
+    border-radius: var(--radius-sm);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--font-size-body);
+    font-family: var(--font-family);
+    transition: border-color var(--anim-fast), background var(--anim-fast);
+    outline: none;
+    min-height: 32px;
+}
+input[type="text"]:hover,
+input[type="number"]:hover,
+input[type="password"]:hover,
+input[type="search"]:hover,
+textarea:hover,
+select:hover {
+    background: var(--ctrl-fill-default);
+    border-color: var(--ctrl-stroke-hover);
+}
+input[type="text"]:focus,
+input[type="number"]:focus,
+input[type="password"]:focus,
+input[type="search"]:focus,
+textarea:focus,
+select:focus {
+    border-color: var(--accent);
+    background: var(--ctrl-fill-default);
+}
+input:disabled,
+select:disabled,
+textarea:disabled {
+    background: var(--ctrl-fill-disabled);
+    color: var(--text-disabled);
+    cursor: not-allowed;
+}
+
+@media (max-width: 768px) {
+    .settings-dialog { width: calc(100vw - 24px); }
+    .settings-label { min-width: 90px; font-size: 12px; }
+    .settings-hint { display: none; }
+}

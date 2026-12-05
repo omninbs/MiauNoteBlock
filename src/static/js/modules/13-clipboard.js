@@ -35,11 +35,16 @@
             offsetTick = targetTick - minTick;
         } else {
             // 优先使用鼠标所在格子作为粘贴起点
-            if (state.pianoRoll._lastMouseX != null && state.pianoRoll._lastMouseY != null) {
-                var mouseTick = state.pianoRoll._screenToTick(state.pianoRoll._lastMouseX);
-                var mouseLayer = state.pianoRoll._screenToLayer(state.pianoRoll._lastMouseY);
-                offsetTick = mouseTick - minTick;
-                offsetLayer = mouseLayer - minLayer;
+            // 鼠标停在音轨栏 / 时间栏时无法换算格子, 退回播放头位置, 避免粘到最前面
+            var pr = state.pianoRoll;
+            var mpx = pr._lastMouseX, mpy = pr._lastMouseY;
+            var inEditArea = (mpx != null && mpy != null
+                && mpx >= pr._currentPanelWidth && mpy >= pr._cfg.timelineHeight);
+            if (inEditArea) {
+                var mouseTick = pr._screenToTick(mpx);
+                var mouseLayer = pr._screenToLayer(mpy);
+                offsetTick = Math.max(0, mouseTick) - minTick;
+                offsetLayer = Math.max(0, mouseLayer) - minLayer;
             } else {
                 offsetTick = state.currentTick - minTick;
                 var selNotes = state.pianoRoll.getSelectedNotes();

@@ -682,26 +682,58 @@
         if (existing) existing.remove();
 
         var html = '<div class="popup active" id="sustain-fill-popup">'
-            + '<div class="popup-content" style="max-width:420px;">'
+            + '<div class="popup-content">'
             + '<div class="settings-header">'
             + '<i class="fa-solid fa-wave-square"></i>'
             + '<h4>延音填充</h4>'
             + '<button class="settings-close-btn" id="sustain-fill-close-x" title="关闭">&times;</button>'
             + '</div>'
             + '<div class="settings-body dlg-body">'
-            + '<div class="dlg-hint" title="按行处理选中的多个音符，在每行中从选择区间开始点往后填充；填充的音符使用上一个原音符的音调与音色，最后一个音符延长 4 个 tick。'
-            + '&#10;例子 (1XXX2X3XXXXX1XX6)：&#10;间隔 0 → 1111223333331116XXXX&#10;间隔 1 → 111X2X33333X11X666&#10;间隔 2 → 11XX2X3333XX1XX66">'
-            + '<i class="fa-solid fa-circle-info"></i><span>按行补齐选中区间，用上一个音符的音调与音色填充空位</span></div>'
+            + '<div class="dlg-hint" title="按行处理选中的多个音符，在每行中从选择区间开始点往后填充；填充的音符使用上一个原音符的音调与音色。">'
+            + '<i class="fa-solid fa-circle-info"></i><span>按行补齐选中区间，复用前一个音符的音调与音色</span></div>'
             + '<div class="dlg-field">'
             + '<span class="dlg-label">音符间隔</span>'
             + '<div class="dlg-slider-row">'
-            + '<input type="range" id="sustain-fill-interval" class="dlg-slider" min="0" max="16" step="1" value="0">'
-            + '<span class="dlg-slider-value" id="sustain-fill-interval-value">0 空位</span>'
+            + '<input type="range" id="sustain-fill-interval" class="dlg-slider" min="0" max="64" step="1" value="0">'
+            + '<input type="number" id="sustain-fill-interval-num" class="dlg-input dlg-num" min="0" max="512" step="1" value="0">'
+            + '<span class="dlg-unit">空位</span>'
+            + '</div>'
+            + '<div class="dlg-preset-row" id="sustain-fill-presets"></div>'
+            + '<span class="dlg-footnote">0 = 紧贴，数值越大越稀疏</span>'
+            + '</div>'
+            + '<div class="dlg-field">'
+            + '<span class="dlg-label">延音间隔</span>'
+            + '<div class="dlg-slider-row">'
+            + '<input type="range" id="sustain-fill-gap" class="dlg-slider" min="0" max="64" step="1" value="0">'
+            + '<input type="number" id="sustain-fill-gap-num" class="dlg-input dlg-num" min="0" max="512" step="1" value="0">'
+            + '<span class="dlg-unit">空位</span>'
+            + '</div>'
+            + '<span class="dlg-footnote">上一段延音末尾到下一个音符的空位</span>'
+            + '</div>'
+            + '<div class="dlg-field">'
+            + '<span class="dlg-label">带音量延音</span>'
+            + '<div class="dlg-preset-row" id="sustain-fill-volmode">'
+            + '<button type="button" class="dlg-preset active" data-volmode="off">无</button>'
+            + '<button type="button" class="dlg-preset" data-volmode="custom">自定义淡出</button>'
+            + '<button type="button" class="dlg-preset" data-volmode="timbre">使用音色数据</button>'
+            + '</div>'
+            + '<div id="sustain-fill-custom-wrap" style="display:none;">'
+            + '<div class="dlg-slider-row">'
+            + '<span class="dlg-sublabel">最小音量</span>'
+            + '<input type="range" id="sustain-fill-minvel" class="dlg-slider" min="0" max="100" step="1" value="30">'
+            + '<span class="dlg-slider-value" id="sustain-fill-minvel-value">30%</span>'
+            + '</div>'
+            + '<div class="dlg-preset-row" id="sustain-fill-ease">'
+            + '<button type="button" class="dlg-preset active" data-ease="linear">线性</button>'
+            + '<button type="button" class="dlg-preset" data-ease="easeIn">缓入</button>'
+            + '<button type="button" class="dlg-preset" data-ease="easeOut">缓出</button>'
+            + '<button type="button" class="dlg-preset" data-ease="quadIn">二次缓入</button>'
+            + '<button type="button" class="dlg-preset" data-ease="quadOut">二次缓出</button>'
+            + '</div>'
+            + '</div>'
+            + '<span class="dlg-footnote">音色数据：按 NBS 音色反推 MIDI 包络</span>'
             + '</div>'
             + '<div class="dlg-meter" id="sustain-fill-meter"></div>'
-            + '<div class="dlg-preset-row" id="sustain-fill-presets"></div>'
-            + '<span class="dlg-footnote">0 = 音符紧贴无空位；数值越大，填充越稀疏</span>'
-            + '</div>'
             + '</div>'
             + '<div class="popup-actions">'
             + '<button class="popup-btn popup-btn-cancel" id="sustain-cancel-btn">取消</button>'
@@ -717,22 +749,54 @@
         if (anchor && N.floatPopupContent) N.floatPopupContent(wrapper, anchor);
 
         var intervalInput = wrapper.querySelector('#sustain-fill-interval');
-        var intervalValue = wrapper.querySelector('#sustain-fill-interval-value');
+        var intervalNum = wrapper.querySelector('#sustain-fill-interval-num');
+        var gapInput = wrapper.querySelector('#sustain-fill-gap');
+        var gapNum = wrapper.querySelector('#sustain-fill-gap-num');
+        var volumeMode = 'off';
+        var easeType = 'linear';
+        var volModeRow = wrapper.querySelector('#sustain-fill-volmode');
+        var customWrap = wrapper.querySelector('#sustain-fill-custom-wrap');
+        var easeRow = wrapper.querySelector('#sustain-fill-ease');
+        var minVelInput = wrapper.querySelector('#sustain-fill-minvel');
+        var minVelValue = wrapper.querySelector('#sustain-fill-minvel-value');
         var meter = wrapper.querySelector('#sustain-fill-meter');
         var presetRow = wrapper.querySelector('#sustain-fill-presets');
 
-        function renderFillPreview(v) {
-            intervalValue.textContent = v === 0 ? '0 空位' : (v + ' 空位');
+        // 空位太多时省略成文字, 避免预览撑宽弹窗
+        function appendGaps(count, keepClass) {
+            if (count >= 4) {
+                var more = document.createElement('span');
+                more.className = 'm-gap-more';
+                more.textContent = '+' + count;
+                meter.appendChild(more);
+                return;
+            }
+            for (var i = 0; i < count; i++) {
+                var gap = document.createElement('span');
+                gap.className = 'm-gap' + (keepClass ? ' m-gap-keep' : '');
+                meter.appendChild(gap);
+            }
+        }
+
+        function renderFillPreview() {
+            var v = parseInt(intervalInput.value, 10) || 0;
+            var keep = parseInt(gapInput.value, 10) || 0;
+            var dim = volumeMode !== 'off';
             meter.innerHTML = '';
-            for (var i = 0; i < 4; i++) {
+            for (var i = 0; i < 3; i++) {
                 var note = document.createElement('span');
                 note.className = 'm-note' + (i % 2 === 1 ? ' m-alt' : '');
                 meter.appendChild(note);
-                for (var g = 0; g < v; g++) {
-                    var gap = document.createElement('span');
-                    gap.className = 'm-gap';
-                    meter.appendChild(gap);
+                // 填充部分: 带音量时越靠后越透明
+                var shown = Math.min(v, 3);
+                for (var g = 0; g < shown; g++) {
+                    var fill = document.createElement('span');
+                    fill.className = 'm-gap';
+                    if (dim) fill.style.opacity = String(1 - (g + 1) / (shown + 1));
+                    meter.appendChild(fill);
                 }
+                if (v >= 4) appendGaps(v);
+                appendGaps(keep, true);
             }
             var last = document.createElement('span');
             last.className = 'm-note';
@@ -742,6 +806,49 @@
                 presets[j].classList.toggle('active', parseInt(presets[j].getAttribute('data-value'), 10) === v);
             }
         }
+
+        function syncPair(rangeEl, numEl) {
+            rangeEl.addEventListener('input', function() {
+                numEl.value = rangeEl.value;
+                renderFillPreview();
+            });
+            numEl.addEventListener('input', function() {
+                var v = parseInt(numEl.value, 10);
+                if (isNaN(v) || v < 0) v = 0;
+                if (v > 512) v = 512;
+                rangeEl.value = String(Math.min(v, parseInt(rangeEl.max, 10)));
+                renderFillPreview();
+            });
+        }
+        syncPair(intervalInput, intervalNum);
+        syncPair(gapInput, gapNum);
+
+        // 带音量延音模式: 无 / 自定义淡出 / 使用音色数据
+        if (volModeRow) {
+            var vmb = volModeRow.querySelectorAll('.dlg-preset');
+            for (var vm = 0; vm < vmb.length; vm++) {
+                vmb[vm].addEventListener('click', function() {
+                    var mode = this.getAttribute('data-volmode') || 'off';
+                    volumeMode = (mode === 'custom' || mode === 'timbre') ? mode : 'off';
+                    for (var q = 0; q < vmb.length; q++) vmb[q].classList.toggle('active', vmb[q] === this);
+                    if (customWrap) customWrap.style.display = volumeMode === 'custom' ? '' : 'none';
+                    renderFillPreview();
+                });
+            }
+        }
+        if (easeRow) {
+            var ebs = easeRow.querySelectorAll('.dlg-preset');
+            for (var eb = 0; eb < ebs.length; eb++) {
+                ebs[eb].addEventListener('click', function() {
+                    easeType = this.getAttribute('data-ease') || 'linear';
+                    for (var q2 = 0; q2 < ebs.length; q2++) ebs[q2].classList.toggle('active', ebs[q2] === this);
+                });
+            }
+        }
+        minVelInput.addEventListener('input', function() {
+            minVelValue.textContent = minVelInput.value + '%';
+            renderFillPreview();
+        });
 
         var fillPresets = [0, 1, 2, 3, 4];
         for (var pi = 0; pi < fillPresets.length; pi++) {
@@ -753,15 +860,13 @@
                 btn.textContent = v === 0 ? '紧贴' : ('留空 ' + v);
                 btn.addEventListener('click', function() {
                     intervalInput.value = String(v);
-                    renderFillPreview(v);
+                    intervalNum.value = String(v);
+                    renderFillPreview();
                 });
                 presetRow.appendChild(btn);
             })(fillPresets[pi]);
         }
-        intervalInput.addEventListener('input', function() {
-            renderFillPreview(parseInt(this.value, 10) || 0);
-        });
-        renderFillPreview(parseInt(intervalInput.value, 10) || 0);
+        renderFillPreview();
 
         function close() {
             var popup = $('sustain-fill-popup');
@@ -771,10 +876,19 @@
         wrapper.querySelector('#sustain-fill-close-x').addEventListener('click', close);
         wrapper.querySelector('#sustain-cancel-btn').addEventListener('click', close);
         wrapper.querySelector('#sustain-ok-btn').addEventListener('click', function() {
-            var interval = parseInt(intervalInput.value, 10);
+            var interval = parseInt(intervalNum.value, 10);
+            var gap = parseInt(gapNum.value, 10);
             if (isNaN(interval) || interval < 0) interval = 0;
-            if (interval > 16) interval = 16;
-            applySustainFill(interval);
+            if (interval > 512) interval = 512;
+            if (isNaN(gap) || gap < 0) gap = 0;
+            if (gap > 512) gap = 512;
+            applySustainFill({
+                interval: interval,
+                gap: gap,
+                volumeMode: volumeMode,
+                ease: easeType,
+                minVelocity: parseInt(minVelInput.value, 10) || 0
+            });
             close();
         });
 

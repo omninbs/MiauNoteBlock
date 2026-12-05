@@ -461,8 +461,12 @@
     // ============ 音色拟合 · 推荐选项 (档位缩放拟合槽数) ============
     // 每个建槽都会为每个源音符额外叠加一个音符 (跨 layer 堆叠), 因此填满 3 槽 = 音符数 x3。
     // 档位用于缩放默认填充的槽数: 少音符=1 / 适量=2 / 多音符=3, 且不超过该音色实际设计出的替代槽数。
-    var FITTING_LEVEL_KEY = 'webnbs_fitting_level';
-    var FITTING_LEVEL_CAP = { few: 1, moderate: 2, many: 3 };
+    // v2: 默认档位从 moderate 改为 few，旧版保存的 moderate 不再沿用
+    var FITTING_LEVEL_KEY = 'webnbs_fitting_level_v2';
+    var FITTING_LEVEL_CAP = { few: 1, moderate: 2, many: 3, smart: 3 };
+    // 副槽音量模式: weighted = 按匹配权重降低副槽音量; flat = 所有槽 100
+    var FITTING_VOLUME_MODE_KEY = 'webnbs_fitting_volume_mode_v1';
+    var _fittingVolumeMode = null;
     var _fittingLevel = null;
     // 当前 MIDI 文件保存的档位 (按文件隔离); null = 用全局默认
     N.shared._midiFittingLevelOverride = null;
@@ -472,8 +476,54 @@
         if (_fittingLevel) return _fittingLevel;
         var v = null;
         try { v = localStorage.getItem(FITTING_LEVEL_KEY); } catch (e) {}
-        _fittingLevel = (v === 'few' || v === 'moderate' || v === 'many') ? v : 'moderate';
+        // 默认「少音符」= 单个最佳音色，不默认叠加副音色
+        _fittingLevel = (v === 'few' || v === 'moderate' || v === 'many' || v === 'smart') ? v : 'few';
         return _fittingLevel;
+    }
+
+    function loadFittingVolumeMode() {
+        if (_fittingVolumeMode) return _fittingVolumeMode;
+        var v = null;
+        try { v = localStorage.getItem(FITTING_VOLUME_MODE_KEY); } catch (e) {}
+        _fittingVolumeMode = (v === 'flat') ? 'flat' : 'weighted';
+        return _fittingVolumeMode;
+    }
+
+    function saveFittingVolumeMode(v) {
+        _fittingVolumeMode = (v === 'flat') ? 'flat' : 'weighted';
+        try { localStorage.setItem(FITTING_VOLUME_MODE_KEY, _fittingVolumeMode); } catch (e) {}
+    }
+
+    function updateFittingVolumeModeUI() {
+        var mode = loadFittingVolumeMode();
+        var btns = document.querySelectorAll('#midi-fitting-volume-mode .fitting-volume-mode-btn');
+        for (var i = 0; i < btns.length; i++) {
+            btns[i].classList.toggle('active', btns[i].getAttribute('data-mode') === mode);
+        }
+    }
+
+    function initFittingVolumeModeControl() {
+        updateFittingVolumeModeUI();
+        var wrap = $('midi-fitting-volume-mode');
+        if (!wrap || wrap.dataset.modeBound) return;
+        wrap.dataset.modeBound = '1';
+        wrap.addEventListener('click', function(e) {
+            var btn = e.target && e.target.closest ? e.target.closest('.fitting-volume-mode-btn') : null;
+            if (!btn || !wrap.contains(btn)) return;
+            var mode = btn.getAttribute('data-mode');
+            if (!mode || mode === loadFittingVolumeMode()) { updateFittingVolumeModeUI(); return; }
+            saveFittingVolumeMode(mode);
+            updateFittingVolumeModeUI();
+            // 清除旋律主槽的已保存音量，让新模式的默认音量生效（打击乐音量保留）
+            var saved = state._midiTimbreFittingSaved || emptyTimbreFittingSaved();
+            state._midiTimbreFittingSaved = {
+                programs: saved.programs || {},
+                drums: saved.drums || {},
+                programVolumes: {},
+                drumVolumes: saved.drumVolumes || {}
+            };
+            if (state._midiInfo) buildTimbreFittingRows(state._midiInfo);
+        });
     }
 
     function saveFittingLevel(v) {
@@ -487,8 +537,17 @@
     //   GM_FITTING_SLOTS[prog] = [highSub, lowSub] 决定该音色的有效替代槽数 (按乐器自动决定)
     //   档位 cap 做缩放; 不足时按设计裁剪, 不留空槽 (不是每个槽都要填满)
     function computeFittingSlots(prog, mainInst) {
-        var cap = FITTING_LEVEL_CAP[loadFittingLevel()] || 2;
-        var fit = (window.NBSClient && NBSClient.GM_FITTING_SLOTS && NBSClient.GM_FITTING_SLOTS[prog]) || null;
+        var lv = loadFittingLevel();
+        var C = window.NBSClient;
+        // 优先使用模型生成的档位组合 (单/双/三音色已按听感相似度筛过)
+        var combo = (C && C.GM_FITTING_COMBOS && C.GM_FITTING_COMBOS[prog]) ? C.GM_FITTING_COMBOS[prog][lv] : null;
+        if (combo && combo.layers && combo.layers.length) {
+            var layers = combo.layers.slice(0, 3);
+            while (layers.length < 3) layers.push(-1);
+            return layers;
+        }
+        var cap = FITTING_LEVEL_CAP[lv] || 2;
+        var fit = (C && C.GM_FITTING_SLOTS && C.GM_FITTING_SLOTS[prog]) || null;
         var subs = [];
         if (fit) {
             for (var i = 0; i < 2; i++) {
@@ -503,6 +562,36 @@
         return slots;
     }
 
+    // 按推荐权重换算默认槽音量 (主槽=100, 其余 = 权重/主权重*100)
+    // 权重来自预训练音频嵌入模型的听感匹配, 避免副音色与主音色同音量。
+    function computeFittingDefaultVolumes(prog, slots) {
+        var lv = loadFittingLevel();
+        var C = window.NBSClient;
+        var weights = null;
+        var combo = (C && C.GM_FITTING_COMBOS && C.GM_FITTING_COMBOS[prog]) ? C.GM_FITTING_COMBOS[prog][lv] : null;
+        // 「不带音量」模式: 推荐组合保留，但所有槽位都用 100 音量
+        if (loadFittingVolumeMode() === 'flat') {
+            return [100, 100, 100];
+        }
+        if (combo && combo.weights && combo.weights.length) {
+            weights = combo.weights;
+        } else if (C) {
+            if (lv === 'many') weights = C.GM_FITTING_WEIGHTS_MANY ? C.GM_FITTING_WEIGHTS_MANY[prog] : null;
+            else if (lv === 'moderate') weights = C.GM_FITTING_WEIGHTS_MODERATE ? C.GM_FITTING_WEIGHTS_MODERATE[prog] : null;
+        }
+        if (!weights || !weights.length) weights = [1];
+        var base = Number(weights[0]) > 0 ? Number(weights[0]) : 1;
+        var vols = [];
+        for (var i = 0; i < 3; i++) {
+            var inst = slots ? slots[i] : -1;
+            if (inst === undefined || inst === null || inst < 0) { vols.push(100); continue; }
+            var w = Number(weights[i]);
+            if (!isFinite(w) || w <= 0) { vols.push(100); continue; }
+            vols.push(Math.max(1, Math.min(100, Math.round(w / base * 100))));
+        }
+        return vols;
+    }
+
     function updateFittingLevelUI() {
         var lv = loadFittingLevel();
         var btns = document.querySelectorAll('#midi-fitting-level .fitting-level-btn');
@@ -513,6 +602,8 @@
 
     function initFittingLevelControl() {
         updateFittingLevelUI();
+        updateFittingVolumeModeUI();
+        initFittingVolumeModeControl();
         var wrap = $('midi-fitting-level');
         if (!wrap || wrap.dataset.levelBound) return;
         wrap.dataset.levelBound = '1';
@@ -621,6 +712,9 @@ function buildTimbreFittingRows(info) {
                 // 旋律: 按推荐档位 + GM 设计组合计算默认槽 (档位越低叠加音符越少)
                 defaultSlots = computeFittingSlots(rowData.program || 0, rowData.defaultInstrument);
             }
+            // 无用户保存音量时, 副槽按推荐权重降低音量
+            var defaultVols = isPercussion ? null
+                : computeFittingDefaultVolumes(rowData.program || 0, defaultSlots);
 
             var row = document.createElement('tr');
             row.className = 'timbre-main-row';
@@ -664,9 +758,14 @@ function buildTimbreFittingRows(info) {
                 var slotVal = defaultSlots[s];
                 if (slotVal === undefined || slotVal === null || isNaN(slotVal)) slotVal = -1;
                 var slotVol = 100;
-                if (savedVols && savedVols[s] !== undefined) {
+                if (loadFittingVolumeMode() === 'flat') {
+                    // 「全部 100」模式: 忽略保存的权重音量
+                    slotVol = 100;
+                } else if (savedVols && savedVols[s] !== undefined) {
                     var _sv = Number(savedVols[s]);
                     if (isFinite(_sv)) slotVol = Math.max(0, Math.min(100, Math.round(_sv)));
+                } else if (defaultVols && defaultVols[s] !== undefined) {
+                    slotVol = defaultVols[s];
                 }
                 var slotCell = document.createElement('td');
                 var displayName = getInstName(slotVal);

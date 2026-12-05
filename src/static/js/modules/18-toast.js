@@ -14,6 +14,9 @@
         return c;
     }
     function showToast(message, options) {
+        if (window.WebNBSVue && window.WebNBSVue.toast) {
+            return window.WebNBSVue.toast.show(message, options);
+        }
         options = options || {};
         var container = _ensureToastContainer();
         var toast = document.createElement('div');
@@ -46,11 +49,17 @@
         return toast;
     }
     function updateToast(toast, message, progress) {
+        if (window.WebNBSVue && window.WebNBSVue.toast) {
+            return window.WebNBSVue.toast.update(toast, message, progress);
+        }
         if (!toast) return;
         if (message !== undefined && toast._content) toast._content.textContent = message;
         if (progress !== undefined && toast._fill) toast._fill.style.width = Math.round(progress) + '%';
     }
     function dismissToast(toast, delay) {
+        if (window.WebNBSVue && window.WebNBSVue.toast) {
+            return window.WebNBSVue.toast.dismiss(toast, delay);
+        }
         if (!toast) return;
         if (delay > 0) { setTimeout(function() { dismissToast(toast, 0); }, delay); return; }
         toast.classList.remove('toast-show');
@@ -61,6 +70,9 @@
     var _centerPoptipEl = null;
     var _centerPoptipTimer = null;
     function showCenterPoptip(message, options) {
+        if (window.WebNBSVue && window.WebNBSVue.toast) {
+            return window.WebNBSVue.toast.centerPoptip(message, options);
+        }
         options = options || {};
         if (!message) return;
         if (!_centerPoptipEl) {

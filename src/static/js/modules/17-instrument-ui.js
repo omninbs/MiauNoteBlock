@@ -14,6 +14,41 @@
 
 
     // ============ 乐器选择器 ============
+    var NOTE_COLORS_FALLBACK = ['#d4a96a','#8b5a2b','#c84b3c','#f0e68c','#dcdcdc','#6b8e23','#87ceeb','#fffacd','#fff0f5','#ffb6c1','#b0c4de','#daa520','#cd853f','#ffd700','#cd5c5c','#e6e6fa','#c46b3d','#8b6f47','#5c8b5c','#3d7a6b'];
+
+    // 构造 Vue 音色菜单所需的数据 (菜单由 Vue 组件渲染)
+    function buildInstrumentMenuItems() {
+        var items = [];
+        var names = getInstrumentNames();
+        var colors = (window.NOTE_COLORS && window.NOTE_COLORS.length >= 20) ? window.NOTE_COLORS : NOTE_COLORS_FALLBACK;
+        var base = (window.STATIC_BASE || 'static');
+        for (var i = 0; i < names.length; i++) {
+            items.push({
+                value: i,
+                name: names[i],
+                color: colors[i] || '#d4a96a',
+                icon: base + '/sprites/spr_instrumenticons/inst_' + i + '.png'
+            });
+        }
+        var customs = (window.CustomInstruments) ? CustomInstruments.list() : [];
+        for (var c = 0; c < customs.length; c++) {
+            items.push({
+                value: customs[c].instrument,
+                name: customs[c].name,
+                color: customs[c].color || '#4aa3ff',
+                icon: ''
+            });
+        }
+        return items;
+    }
+
+    function applyInstrumentSelection(inst) {
+        state.currentInstrument = inst;
+        if (state.pianoRoll) state.pianoRoll.setInstrument(inst);
+        updateInstrumentSelectorUI();
+        markDirty();
+    }
+
     function createInstrumentSelectorDOM() {
         var btn = $('btn-instrument-selector');
         if (!btn) return;
@@ -23,23 +58,81 @@
             toggleInstrumentPopup();
         });
 
+        // Vue 组件可用时, 菜单完全由 Vue 渲染, 不再创建旧 DOM
+        if (window.WebNBSVue && window.WebNBSVue.openInstrumentMenu) return;
+
         // 创建弹窗（如已存在则复用）
         var popup = $('instrument-popup');
         if (popup) return;
         popup = document.createElement('div');
         popup.id = 'instrument-popup';
         popup.className = 'instrument-popup';
+        // 尺寸/滚动/安全区统一交给样式表与 PositionFlyout 处理, 此处不写死高度
         popup.style.cssText = 'position:fixed;z-index:9998;'
             + 'background:rgba(22,33,62,0.96);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);'
             + 'border:1px solid rgba(255,255,255,0.12);border-radius:10px;padding:8px 0;min-width:200px;'
-            + 'box-shadow:0 8px 32px rgba(0,0,0,0.5);color:#eaeaea;font-size:13px;max-height:400px;overflow-y:auto;';
+            + 'box-shadow:0 8px 32px rgba(0,0,0,0.5);color:#eaeaea;font-size:13px;';
         document.body.appendChild(popup);
+        bindInstrumentPopupDismiss();
+
+        // 窗口尺寸变化 (含横竖屏切换) 时重新夹取弹窗, 避免越界
+        window.addEventListener('resize', function () {
+            var p = $('instrument-popup');
+            if (!p || !p.classList.contains('visible')) return;
+            var trigger = $('btn-instrument-selector');
+            if (trigger) positionInstrumentPopup(p, trigger);
+        });
+    }
+
+    // 点击空白处 / 按 Esc 关闭移动端音色弹窗
+    var instrumentDismissBound = false;
+    function bindInstrumentPopupDismiss() {
+        if (instrumentDismissBound) return;
+        instrumentDismissBound = true;
+        document.addEventListener('pointerdown', function (e) {
+            var popup = $('instrument-popup');
+            if (!popup || !popup.classList.contains('visible')) return;
+            // 点击弹窗内部: 不关闭
+            if (popup.contains(e.target)) return;
+            // 点击触发按钮: 交给按钮自身的 toggle 处理, 避免重复开关
+            var trigger = $('btn-instrument-selector');
+            if (trigger && (trigger === e.target || trigger.contains(e.target))) return;
+            popup.classList.remove('visible');
+        }, true);
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape' && e.key !== 'Esc') return;
+            var popup = $('instrument-popup');
+            if (popup && popup.classList.contains('visible')) popup.classList.remove('visible');
+        });
+    }
+
+    // 弹窗定位: 留出 12px 安全边距, 高度不超过可视高度的 2/3
+    function positionInstrumentPopup(popup, trigger) {
+        var btnRect = trigger.getBoundingClientRect();
+        window.WebNBSPositionFlyout(popup, btnRect, {
+            placement: 'top-end',
+            margin: 12,
+            maxHeight: Math.round(window.innerHeight * 2 / 3)
+        });
     }
 
     function toggleInstrumentPopup() {
         // 桌面端使用浮动窗口
         if (window.innerWidth >= 769) {
             showInstrumentFloatingWindow();
+            return;
+        }
+        // 移动端: 交给 Vue 组件渲染 (含点击空白关闭 / 安全区 / 2/3 高度限制)
+        if (window.WebNBSVue && window.WebNBSVue.openInstrumentMenu) {
+            var trigger = $('btn-instrument-selector');
+            var r = trigger ? trigger.getBoundingClientRect() : { left: 0, right: 0, top: 0, bottom: 0 };
+            window.WebNBSVue.openInstrumentMenu({
+                toggleKey: 'instrument',
+                anchor: { left: r.left, right: r.right, top: r.top, bottom: r.bottom },
+                selected: state.currentInstrument,
+                items: buildInstrumentMenuItems(),
+                onSelect: applyInstrumentSelection
+            });
             return;
         }
         var popup = $('instrument-popup');
@@ -51,10 +144,7 @@
         popup.classList.add('visible');
         renderInstrumentPopup();
         var btn = $('btn-instrument-selector');
-        if (btn) {
-            var btnRect = btn.getBoundingClientRect();
-            window.WebNBSPositionFlyout(popup, btnRect, { placement: 'top-end' });
-        }
+        if (btn) positionInstrumentPopup(popup, btn);
     }
 
     function showInstrumentFloatingWindow() {
@@ -289,7 +379,7 @@
         style.id = 'track-panel-style-added';
         style.textContent = ''
             + '.ctx-selected { background: rgba(78,205,196,0.15); }'
-            + '.instrument-popup { position: fixed; z-index: 9998; display: none; background: rgba(22,33,62,0.96); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 8px 0; min-width: 200px; box-shadow: 0 8px 32px rgba(0,0,0,0.5); color: #eaeaea; font-size: 13px; max-height: 400px; overflow-y: auto; }'
+            + '.instrument-popup { position: fixed; z-index: 9998; display: none; background: rgba(22,33,62,0.96); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 8px 0; min-width: 200px; box-shadow: 0 8px 32px rgba(0,0,0,0.5); color: #eaeaea; font-size: 13px; overflow-y: auto; overscroll-behavior: contain; }'
             + '.instrument-popup.active { display: block; }'
             + '.instrument-popup .ctx-item { padding: 8px 14px; cursor: pointer; display: flex; align-items: center; gap: 8px; }'
             + '.instrument-popup .ctx-item:hover { background: rgba(255,255,255,0.08); }'

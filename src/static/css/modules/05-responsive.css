@@ -1,0 +1,1368 @@
+/* 05-responsive.css — 编辑区响应式、滚动条与音符配色 */
+/* ==================================================================
+   9. 滚动条 — WinUI 3 紧凑风格 (8px 细条)
+   ================================================================== */
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: var(--radius-pill);
+    transition: background var(--anim-fast);
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.30);
+}
+
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+/* ==================================================================
+   10. Note渲染提示 —— 钢琴卷帘中的音符块样式
+   canvas 内由 JS 绘制，CSS 仅提供辅助效果
+   ================================================================== */
+.note-block-label {
+    font-size: 9px;
+    font-weight: 700;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    pointer-events: none;
+    font-family: 'Segoe UI', sans-serif;
+}
+
+/* ==================================================================
+   11. 响应式 —— 移动端适配
+   ================================================================== */
+
+/* 横屏抽屉相关元素默认隐藏, 仅在移动横屏时显示 */
+.landscape-menu-btn,
+.landscape-drawer,
+.landscape-drawer-mask {
+    display: none;
+}
+
+/* 工具栏标题与 FAB 默认隐藏，仅在移动端显示 */
+.toolbar-title,
+.mobile-fab-bar,
+.mobile-fab-deselect,
+.mobile-fab-single,
+.fab-context-menu {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    :root {
+        --toolbar-height: 52px;
+        --status-height: 36px;
+        --track-panel-width: 160px;
+        --piano-expanded-height: 90px;
+        --piano-key-white-height: 72px;
+        --piano-key-black-height: 44px;
+    }
+
+    /* ============================================
+       隐私政策弹窗（强制同意）
+       ============================================ */
+    .privacy-popup-mask {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.7);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        /* 隐私弹窗为强制同意流程, 需位于普通弹窗(100200)之上 */
+        z-index: 100300;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px;
+    }
+    .privacy-popup {
+        background: #1e1e2e;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 8px;
+        padding: 14px 16px;
+        max-width: 460px;
+        width: 100%;
+        /* 隐私政策正文较长: 弹窗限高, 正文内部滚动, 同意按钮始终可见 */
+        max-height: calc(100svh - 32px);
+        display: flex;
+        flex-direction: column;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+        text-align: center;
+    }
+    .privacy-popup-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        margin: 0 0 12px;
+        font-size: 13px;
+        line-height: 1.65;
+        color: var(--text-secondary, #d0d0e0);
+        text-align: left;
+        /* pre-line: 保留政策文本中的段落换行, 同时正常折行 */
+        white-space: pre-line;
+    }
+    .privacy-popup-title {
+        font-size: 17px;
+        font-weight: 600;
+        color: #fff;
+        margin: 0 0 8px 0;
+    }
+    .privacy-popup-message {
+        font-size: 13px;
+        line-height: 1.5;
+        color: #d0d0e0;
+        margin: 0 0 10px 0;
+    }
+    .privacy-popup-actions {
+        display: flex;
+        justify-content: center;
+    }
+    .privacy-popup-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 16px;
+        background: var(--accent-teal, #4ecdc4);
+        color: #fff;
+        border: none;
+        border-radius: 4px;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 0.15s;
+    }
+    .privacy-popup-btn:hover {
+        background: #5dd8d0;
+    }
+    .privacy-popup-btn:active {
+        transform: scale(0.97);
+    }
+
+    /* ========== 竖屏模式: 单个悬浮按钮 ========== */
+    /* 默认隐藏（桌面端/横屏） */
+    .mobile-fab-single,
+    .mobile-fab-deselect {
+        display: none;
+    }
+    .fab-context-menu {
+        display: none;
+    }
+
+    @media (max-width: 768px) and (orientation: portrait) {
+        .mobile-fab-deselect {
+            display: flex;
+            position: fixed;
+            right: 72px;
+            bottom: 84px;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: rgba(30, 30, 46, 0.92);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: var(--text-primary, #eaeaea);
+            cursor: pointer;
+            z-index: 9997;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            align-items: center;
+            justify-content: center;
+            font-size: 15px;
+            transition: transform 0.15s, box-shadow 0.15s, background 0.15s;
+        }
+        .mobile-fab-deselect:hover {
+            transform: scale(1.08);
+            background: rgba(40, 40, 60, 0.96);
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+        }
+        .mobile-fab-deselect:active {
+            transform: scale(0.95);
+        }
+        .mobile-fab-deselect-text {
+            width: auto;
+            min-width: 44px;
+            height: 32px;
+            padding: 0 10px;
+            border-radius: 16px;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+        .mobile-fab-single {
+            display: flex;
+            position: fixed;
+            right: 16px;
+            bottom: 80px;
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            background: var(--accent, #4cc2ff);
+            border: none;
+            color: white;
+            cursor: pointer;
+            z-index: 9997;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            transition: transform 0.15s, box-shadow 0.15s;
+        }
+        .mobile-fab-single:hover {
+            transform: scale(1.08);
+            box-shadow: 0 6px 16px rgba(0,0,0,0.4);
+        }
+        .mobile-fab-single:active {
+            transform: scale(0.95);
+        }
+        .fab-context-menu {
+            display: none;
+            position: fixed;
+            right: 16px;
+            bottom: 140px;
+            background: rgba(22, 33, 62, 0.96);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 10px;
+            padding: 6px 0;
+            min-width: 140px;
+            z-index: 9998;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+        }
+        .fab-context-menu.visible {
+            display: block;
+            animation: flyoutShow 100ms cubic-bezier(0, 0, 0, 1);
+        }
+        .fab-context-menu-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 14px;
+            cursor: pointer;
+            transition: background 0.12s;
+            font-size: 13px;
+            color: var(--text-primary, #eaeaea);
+        }
+        .fab-context-menu-item:hover {
+            background: rgba(255, 255, 255, 0.08);
+        }
+        .fab-context-menu-item i {
+            width: 16px;
+            text-align: center;
+            color: var(--text-secondary, #888);
+            font-size: 13px;
+        }
+        .fab-context-menu-item:hover i {
+            color: var(--accent, #4cc2ff);
+        }
+        .fab-context-menu-item.fab-danger {
+            color: #ff6b6b;
+        }
+        .fab-context-menu-item.fab-danger i {
+            color: #ff6b6b;
+        }
+        .fab-context-menu-item.fab-danger:hover {
+            background: rgba(255, 107, 107, 0.15);
+        }
+    }
+
+    /* 工具栏：仅图标 */
+    .toolbar {
+        padding: 0 8px;
+        gap: 6px;
+    }
+
+    .toolbar-btn .label {
+        display: none;
+    }
+
+    .toolbar-btn {
+        padding: 8px;
+    }
+
+    .toolbar-tempo {
+        padding: 4px 8px;
+        gap: 4px;
+    }
+
+    .toolbar-tempo label {
+        display: none;
+    }
+
+    #tempo-slider {
+        width: 50px;
+    }
+
+    #tempo-value {
+        min-width: 40px;
+        font-size: 11px;
+    }
+
+    .toolbar-divider {
+        margin: 0 1px;
+    }
+
+    /* 左侧面板：覆盖层 */
+    .track-panel {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        z-index: 200;
+        transform: translateX(-100%);
+        transition: transform 0.3s ease;
+        box-shadow: 2px 0 16px rgba(0, 0, 0, 0.5);
+    }
+
+    .track-panel.open {
+        transform: translateX(0);
+    }
+
+    /* 状态栏 */
+    .status-bar {
+        padding: 0 6px;
+        gap: 6px;
+        font-size: 11px;
+        flex-wrap: wrap;
+    }
+
+    /* .status-song-name (已移除)
+    .status-song-name {
+        max-width: 100px;
+    }
+*/
+
+    .status-pos {
+        display: none;
+    }
+
+    .progress-time {
+        min-width: 60px;
+        font-size: 10px;
+    }
+
+    .inst-name {
+        display: none;
+    }
+
+    .status-btn {
+        padding: 6px 8px;
+    }
+
+    /* 钢琴键盘 (已移除)
+    .piano-white-key {
+        min-width: 20px;
+    }
+
+    .piano-black-key {
+        width: 14px;
+    }
+
+    .piano-white-key .key-label {
+        font-size: 7px;
+    }
+
+    .piano-black-key .key-label {
+        font-size: 6px;
+    }
+*/
+
+    /* 乐器选择器 */
+    #btn-instrument-selector {
+        display: flex !important;
+        align-items: center !important;
+        white-space: nowrap !important;
+        min-width: auto !important;
+        flex-shrink: 0;
+    }
+    #btn-instrument-selector #inst-name-text {
+        display: inline !important;
+        white-space: nowrap !important;
+    }
+    #inst-color-dot {
+        flex-shrink: 0;
+    }
+
+    /* 弹窗 */
+    .popup-content {
+        padding: 6px;
+        min-width: auto;
+        width: 90vw;
+    }
+
+    .context-menu {
+        min-width: 160px;
+    }
+
+    .context-menu-item {
+        padding: 10px 14px;
+        font-size: 14px;
+    }
+
+    .instrument-popup {
+        /* 左右各留 12px 安全区, 避免贴边难点击 */
+        max-width: calc(100vw - 24px);
+        /* 高度不超过可视高度的 2/3, 超出部分滚动 */
+        max-height: 66.66vh;
+    }
+
+    /* MIDI 导入弹窗移动端 */
+    .midi-import-dialog {
+        width: 94vw;
+        max-width: 94vw;
+        max-height: 90vh;
+        border-radius: 12px;
+    }
+
+    .midi-import-header {
+        padding: 6px 10px;
+    }
+
+    .midi-import-header h3 {
+        font-size: 15px;
+    }
+
+    .midi-import-body {
+        padding: 8px;
+    }
+
+    .midi-file-info {
+        padding: 6px 10px;
+    }
+
+    .midi-setting-item {
+        padding: 8px;
+    }
+
+    .midi-import-footer {
+        padding: 8px 10px;
+        gap: 8px;
+    }
+
+    .midi-btn {
+        padding: 6px 12px;
+        font-size: 13px;
+        flex: 1;
+        justify-content: center;
+    }
+
+    /* 任务进度弹窗移动端 */
+    .task-progress-dialog {
+        width: 88vw;
+        max-width: 88vw;
+    }
+
+    .task-progress-body {
+        padding: 16px 18px;
+    }
+}
+
+/* 小屏手机 */
+@media (max-width: 480px) {
+    :root {
+        --toolbar-height: 48px;
+        --status-height: 34px;
+        --track-panel-width: 140px;
+    }
+
+    .toolbar-btn {
+        padding: 6px;
+        min-width: 40px;
+        min-height: 40px;
+    }
+
+    .toolbar-btn .icon {
+        font-size: 16px;
+    }
+
+    #tempo-slider {
+        width: 40px;
+    }
+
+    /* .status-song-name (已移除)
+    .status-song-name {
+        max-width: 80px;
+        font-size: 10px;
+    }
+*/
+
+    .progress-time {
+        min-width: 50px;
+        font-size: 9px;
+    }
+}
+
+/* ==================================================================
+   11a. 桌面端工具栏增强
+   ================================================================== */
+@media (min-width: 769px) {
+    :root {
+        --toolbar-height: 48px;
+    }
+    .toolbar {
+        padding: 0 12px;
+        gap: 6px;
+    }
+    .toolbar-btn {
+        min-width: 36px;
+        min-height: 36px;
+        font-size: 14px;
+    }
+    .toolbar-btn .icon {
+        font-size: 18px;
+    }
+    .toolbar-collapsible[data-group="overflow"] {
+        display: inline-flex !important;
+    }
+    .toolbar-more-btn {
+        display: none !important;
+    }
+    #btn-open, #btn-file, #btn-about {
+        display: inline-flex !important;
+    }
+}
+
+/* ==================================================================
+   12. 安全区域适配 (iPhone notch)
+   ================================================================== */
+@supports (padding: env(safe-area-inset-bottom)) {
+    .status-bar {
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    /* .piano-keyboard-wrap (已移除)
+    .piano-keyboard-wrap {
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+    */
+
+    body {
+        padding: env(safe-area-inset-top) 0 0 0;
+    }
+}
+
+/* ==================================================================
+   13. 触摸设备优化
+   ================================================================== */
+@media (pointer: coarse) {
+    .toolbar-btn,
+    .track-panel-list .instrument-btn,
+    .track-panel-add,
+    .popup-content button:not(.settings-close-btn):not(.lq-step):not(.lq-btn):not(.lyric-editor-pop-btn):not(.lyric-editor-pop-close):not(.lyric-editor-pop-icon),
+    .context-menu-item,
+    .instrument-popup-item,
+    .status-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    /* 关闭按钮: 保持紧凑视觉, 用伪元素把触控热区扩到 44×44 (不撑高标题栏) */
+    .popup-content .settings-close-btn {
+        min-width: 0;
+        min-height: 0;
+        width: 28px;
+        height: 28px;
+        position: relative;
+    }
+    .popup-content .settings-close-btn::after {
+        content: '';
+        position: absolute;
+        inset: -8px;
+    }
+
+    .progress-bar {
+        min-height: 12px;
+    }
+
+    /* ========== 竖屏模式: 单个悬浮按钮 ========== */
+    /* 默认隐藏（桌面端/横屏） */
+    .mobile-fab-single {
+        display: none;
+    }
+    .fab-context-menu {
+        display: none;
+    }
+
+    @media (max-width: 768px) and (orientation: portrait) {
+        .mobile-fab-single {
+            display: flex;
+            position: fixed;
+            right: 16px;
+            bottom: 80px;
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            background: var(--accent, #4cc2ff);
+            border: none;
+            color: white;
+            cursor: pointer;
+            z-index: 9997;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            transition: transform 0.15s, box-shadow 0.15s;
+        }
+        .mobile-fab-single:hover {
+            transform: scale(1.08);
+            box-shadow: 0 6px 16px rgba(0,0,0,0.4);
+        }
+        .mobile-fab-single:active {
+            transform: scale(0.95);
+        }
+        .fab-context-menu {
+            display: none;
+            position: fixed;
+            right: 16px;
+            bottom: 140px;
+            background: rgba(22, 33, 62, 0.96);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 10px;
+            padding: 6px 0;
+            min-width: 140px;
+            z-index: 9998;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+        }
+        .fab-context-menu.visible {
+            display: block;
+            animation: flyoutShow 100ms cubic-bezier(0, 0, 0, 1);
+        }
+        .fab-context-menu-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 14px;
+            cursor: pointer;
+            transition: background 0.12s;
+            font-size: 13px;
+            color: var(--text-primary, #eaeaea);
+        }
+        .fab-context-menu-item:hover {
+            background: rgba(255, 255, 255, 0.08);
+        }
+        .fab-context-menu-item i {
+            width: 16px;
+            text-align: center;
+            color: var(--text-secondary, #888);
+            font-size: 13px;
+        }
+        .fab-context-menu-item:hover i {
+            color: var(--accent, #4cc2ff);
+        }
+        .fab-context-menu-item.fab-danger {
+            color: #ff6b6b;
+        }
+        .fab-context-menu-item.fab-danger i {
+            color: #ff6b6b;
+        }
+        .fab-context-menu-item.fab-danger:hover {
+            background: rgba(255, 107, 107, 0.15);
+        }
+    }
+
+    /* 工具栏：仅图标 */
+    .toolbar {
+        padding: 0 8px;
+        gap: 6px;
+    }
+
+    .toolbar-btn .label {
+        display: none;
+    }
+
+    .toolbar-btn {
+        padding: 8px;
+    }
+
+    .toolbar-tempo {
+        padding: 4px 8px;
+        gap: 4px;
+    }
+
+    .toolbar-tempo label {
+        display: none;
+    }
+
+    #tempo-slider {
+        width: 50px;
+    }
+
+    #tempo-value {
+        min-width: 40px;
+        font-size: 11px;
+    }
+
+    .toolbar-divider {
+        margin: 0 1px;
+    }
+
+    /* 左侧面板：覆盖层 */
+    .track-panel {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        z-index: 200;
+        transform: translateX(-100%);
+        transition: transform 0.3s ease;
+        box-shadow: 2px 0 16px rgba(0, 0, 0, 0.5);
+    }
+
+    .track-panel.open {
+        transform: translateX(0);
+    }
+
+    /* 状态栏 */
+    .status-bar {
+        padding: 0 6px;
+        gap: 6px;
+        font-size: 11px;
+        flex-wrap: wrap;
+    }
+
+    .status-pos {
+        display: none;
+    }
+
+    .progress-time {
+        min-width: 60px;
+        font-size: 10px;
+    }
+
+    .inst-name {
+        display: none;
+    }
+
+    .status-btn {
+        padding: 6px 8px;
+    }
+
+    /* 弹窗 */
+    .popup-content {
+        padding: 10px;
+        min-width: auto;
+        width: 90vw;
+    }
+
+    .context-menu {
+        min-width: 160px;
+    }
+
+    .context-menu-item {
+        padding: 10px 14px;
+        font-size: 14px;
+    }
+
+    .instrument-popup {
+        max-width: calc(100vw - 24px);
+        max-height: 66.66vh;
+    }
+
+    /* MIDI 导入弹窗移动端 */
+    .midi-import-dialog {
+        width: 94vw;
+        max-width: 94vw;
+        max-height: 90vh;
+        border-radius: 12px;
+    }
+
+    .midi-import-header {
+        padding: 10px 12px;
+    }
+
+    .midi-import-header h3 {
+        font-size: 15px;
+    }
+
+    .midi-import-body {
+        padding: 14px;
+    }
+
+    .midi-file-info {
+        padding: 12px;
+    }
+
+    .midi-setting-item {
+        padding: 12px;
+    }
+
+    .midi-import-footer {
+        padding: 12px 14px;
+        gap: 8px;
+    }
+
+    .midi-btn {
+        padding: 10px 16px;
+        font-size: 13px;
+        flex: 1;
+        justify-content: center;
+    }
+
+    /* 任务进度弹窗移动端 */
+    .task-progress-dialog {
+        width: 88vw;
+        max-width: 88vw;
+    }
+
+    .task-progress-body {
+        padding: 16px 18px;
+    }
+
+    /* ========== 横屏模式：短高度设备（手机横屏） ========== */
+    @media (max-width: 768px) and (orientation: landscape) {
+        :root {
+            --toolbar-height: 36px;
+            --status-height: 28px;
+        }
+
+        /* 顶部工具栏：横屏时移入侧边栏抽屉, 顶栏本身隐藏 */
+        .toolbar {
+            display: none;
+        }
+
+        /* 工具栏按钮：更紧凑 */
+        .toolbar-btn {
+            padding: 4px 8px;
+            min-width: 28px;
+            min-height: 28px;
+            font-size: 12px;
+        }
+
+        .toolbar-tempo-btn {
+            padding: 0 6px;
+        }
+
+        /* 横屏居中显示标题 */
+        .toolbar-title {
+            display: block;
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            font-family: 'Press Start 2P', 'Consolas', monospace;
+            font-size: 11px;
+            color: #ff3b30;
+            text-shadow:
+                1px 1px 0 rgba(0, 0, 0, 0.6),
+                0 0 8px rgba(255, 59, 48, 0.4);
+            letter-spacing: 1px;
+            pointer-events: none;
+            z-index: 1;
+            white-space: nowrap;
+        }
+
+        /* 横屏右上角菜单按钮 */
+        .landscape-menu-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            position: fixed;
+            top: 4px;
+            right: 6px;
+            width: 30px;
+            height: 28px;
+            border-radius: 4px;
+            background: transparent;
+            border: 1px solid var(--ctrl-stroke-default);
+            color: var(--text-primary);
+            font-size: 14px;
+            cursor: pointer;
+            z-index: 9996;
+        }
+        .landscape-menu-btn:hover {
+            background: var(--ctrl-fill-hover);
+        }
+        .landscape-menu-btn:active {
+            transform: scale(0.92);
+        }
+
+        /* 横屏右侧抽屉: 宽度为屏幕的一半 */
+        .landscape-drawer {
+            display: block;
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            width: 50vw;
+            background: var(--mica-base);
+            border-left: 1px solid var(--ctrl-stroke-default);
+            z-index: 9998;
+            transform: translateX(100%);
+            transition: transform 0.2s ease-out;
+            overflow-y: auto;
+        }
+        .landscape-drawer.visible {
+            transform: translateX(0);
+        }
+        .landscape-drawer-mask {
+            display: block;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.35);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            z-index: 9997;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease-out;
+        }
+        .landscape-drawer-mask.visible {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .landscape-drawer-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--ctrl-stroke-default);
+        }
+        .landscape-drawer-title {
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+        .landscape-drawer-close {
+            width: 28px;
+            height: 28px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: transparent;
+            border: none;
+            border-radius: 4px;
+            color: var(--text-primary);
+            font-size: 16px;
+            cursor: pointer;
+        }
+        .landscape-drawer-close:hover {
+            background: var(--ctrl-fill-hover);
+        }
+        .landscape-drawer-body {
+            padding: 8px;
+        }
+        .landscape-drawer-body .toolbar-section {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 4px;
+            margin-bottom: 10px;
+        }
+        .landscape-drawer-body .toolbar-btn {
+            width: 100%;
+            justify-content: flex-start;
+            padding: 8px 12px;
+            gap: 12px;
+            min-height: 36px;
+        }
+        .landscape-drawer-body .toolbar-btn .label {
+            display: inline;
+            font-size: 13px;
+        }
+        .landscape-drawer-body .toolbar-divider {
+            display: none;
+        }
+
+        /* 状态栏：横屏时作为播放控制 + 进度条区域 */
+        .status-bar {
+            height: 28px;
+            padding: 0 8px;
+            gap: 8px;
+            font-size: 11px;
+        }
+
+        .status-left {
+            display: none;
+        }
+
+        .status-controls {
+            gap: 4px;
+            flex: 0 0 auto;
+        }
+
+        .status-control-btn {
+            width: 22px;
+            height: 22px;
+            font-size: 10px;
+        }
+
+        .status-control-btn.status-play-btn {
+            width: 24px;
+            height: 24px;
+        }
+
+        /* 进度文字：显示 tick 进度 */
+        .status-time,
+        .progress-time {
+            min-width: auto;
+            font-size: 11px;
+            font-family: var(--font-family-mono);
+            color: var(--text-secondary);
+            margin-left: auto;
+            padding-right: 8px;
+        }
+
+        .status-right {
+            display: none;
+        }
+
+        /* 横屏：FAB 按钮位置上移，适配更矮的视口 */
+        .mobile-fab-deselect {
+            bottom: 46px !important;
+            right: 68px !important;
+            width: 38px !important;
+            height: 38px !important;
+        }
+        .mobile-fab-single {
+            bottom: 44px !important;
+            right: 16px !important;
+            width: 44px !important;
+            height: 44px !important;
+        }
+        .fab-context-menu {
+            bottom: 96px !important;
+            right: 16px !important;
+        }
+    }
+}
+
+/* ==================================================================
+   横屏模式：独立媒体查询（覆盖宽度 > 768px 且高度 <= 500px 的设备）
+   ================================================================== */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 769px) {
+    :root {
+        --toolbar-height: 36px;
+        --status-height: 28px;
+    }
+
+    /* 顶部工具栏：更紧凑 */
+    .toolbar {
+        padding: 0 12px;
+        min-height: 36px;
+        height: 36px;
+    }
+
+    .toolbar-btn {
+        padding: 4px 10px;
+        min-width: 28px;
+        min-height: 28px;
+        font-size: 13px;
+    }
+
+    /* 横屏居中标题 */
+    .toolbar-title {
+        display: block;
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        font-family: 'Press Start 2P', 'Consolas', monospace;
+        font-size: 11px;
+        color: #ff3b30;
+        text-shadow:
+            1px 1px 0 rgba(0, 0, 0, 0.6),
+            0 0 8px rgba(255, 59, 48, 0.4);
+        letter-spacing: 1px;
+        pointer-events: none;
+        z-index: 1;
+        white-space: nowrap;
+    }
+
+    /* 折叠抽屉仅手机横屏 (≤768px) 使用, 桌面/平板端隐藏, 避免遮挡工具栏右侧功能按钮 */
+    .landscape-menu-btn {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        position: fixed;
+        top: 4px;
+        right: 8px;
+        width: 32px;
+        height: 28px;
+        border-radius: 4px;
+        background: transparent;
+        border: 1px solid var(--ctrl-stroke-default);
+        color: var(--text-primary);
+        font-size: 14px;
+        cursor: pointer;
+        z-index: 9996;
+    }
+    .landscape-menu-btn:hover {
+        background: var(--ctrl-fill-hover);
+    }
+    .landscape-menu-btn:active {
+        transform: scale(0.92);
+    }
+
+    /* 横屏右侧抽屉 (桌面端隐藏) */
+    .landscape-drawer {
+        display: none;
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 280px;
+        max-width: 70vw;
+        background: var(--mica-base);
+        border-left: 1px solid var(--ctrl-stroke-default);
+        z-index: 9998;
+        transform: translateX(100%);
+        transition: transform 0.2s ease-out;
+        overflow-y: auto;
+    }
+    .landscape-drawer.visible {
+        transform: translateX(0);
+    }
+    .landscape-drawer-mask {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.35);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        z-index: 9997;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease-out;
+    }
+    .landscape-drawer-mask.visible {
+        opacity: 1;
+        pointer-events: auto;
+    }
+    .landscape-drawer-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--ctrl-stroke-default);
+    }
+    .landscape-drawer-title {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--text-primary);
+    }
+    .landscape-drawer-close {
+        width: 28px;
+        height: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: transparent;
+        border: none;
+        border-radius: 4px;
+        color: var(--text-primary);
+        font-size: 16px;
+        cursor: pointer;
+    }
+    .landscape-drawer-close:hover {
+        background: var(--ctrl-fill-hover);
+    }
+    .landscape-drawer-body {
+        padding: 8px;
+    }
+    .landscape-drawer-body .toolbar-section {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 4px;
+        margin-bottom: 10px;
+    }
+    .landscape-drawer-body .toolbar-btn {
+        width: 100%;
+        justify-content: flex-start;
+        padding: 8px 12px;
+        gap: 12px;
+        min-height: 36px;
+    }
+    .landscape-drawer-body .toolbar-btn .label {
+        display: inline;
+        font-size: 13px;
+    }
+    .landscape-drawer-body .toolbar-divider {
+        display: none;
+    }
+
+    /* 状态栏：横屏时作为播放控制 + 进度条区域 */
+    .status-bar {
+        height: 28px;
+        padding: 0 12px;
+        gap: 12px;
+        font-size: 11px;
+    }
+
+    .status-left {
+        display: none;
+    }
+
+    .status-controls {
+        gap: 6px;
+        flex: 0 0 auto;
+    }
+
+    .status-control-btn {
+        width: 22px;
+        height: 22px;
+        font-size: 11px;
+    }
+
+    .status-control-btn.status-play-btn {
+        width: 24px;
+        height: 24px;
+    }
+
+    /* 进度文字：显示 tick 进度 */
+    .status-time,
+    .progress-time {
+        font-size: 11px;
+        font-family: var(--font-family-mono);
+        color: var(--text-secondary);
+        margin-left: auto;
+        padding-right: 10px;
+        min-width: auto;
+    }
+
+    .status-right {
+        flex-shrink: 0;
+    }
+
+    /* 横屏：右侧轨道面板不需要覆盖样式，保持默认 */
+    .track-panel {
+        position: static;
+        width: var(--track-panel-width);
+        transform: none;
+        box-shadow: none;
+    }
+
+    .track-panel-toggle {
+        display: none;
+    }
+
+    /* 横屏：隐藏移动端悬浮操作按钮，改为使用单按钮菜单 */
+    .mobile-fab-bar {
+        display: none;
+    }
+
+    /* 横屏：显示单个悬浮按钮 + 菜单（与竖屏一致的交互） */
+    .mobile-fab-deselect {
+        display: flex;
+        position: fixed;
+        right: 68px;
+        bottom: 46px;
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        background: rgba(30, 30, 46, 0.92);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: var(--text-primary, #eaeaea);
+        cursor: pointer;
+        z-index: 9997;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        transition: transform 0.15s, box-shadow 0.15s, background 0.15s;
+    }
+    .mobile-fab-deselect:hover {
+        transform: scale(1.08);
+        background: rgba(40, 40, 60, 0.96);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+    }
+    .mobile-fab-deselect:active {
+        transform: scale(0.95);
+    }
+    .mobile-fab-deselect-text {
+        width: auto;
+        min-width: 44px;
+        height: 30px;
+        padding: 0 10px;
+        border-radius: 15px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+    .mobile-fab-single {
+        display: flex;
+        position: fixed;
+        right: 16px;
+        bottom: 44px;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: var(--accent, #4cc2ff);
+        border: none;
+        color: white;
+        cursor: pointer;
+        z-index: 9997;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+        transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .mobile-fab-single:hover {
+        transform: scale(1.08);
+        box-shadow: 0 6px 16px rgba(0,0,0,0.45);
+    }
+    .mobile-fab-single:active {
+        transform: scale(0.95);
+    }
+    .fab-context-menu {
+        display: none;
+        position: fixed;
+        right: 16px;
+        bottom: 96px;
+        background: rgba(22, 33, 62, 0.96);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 10px;
+        padding: 6px 0;
+        min-width: 150px;
+        z-index: 9998;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    }
+    .fab-context-menu.visible {
+        display: block;
+        animation: flyoutShow 100ms cubic-bezier(0, 0, 0, 1);
+    }
+    .fab-context-menu-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 14px;
+        cursor: pointer;
+        transition: background 0.12s;
+        font-size: 13px;
+        color: var(--text-primary, #eaeaea);
+    }
+    .fab-context-menu-item:hover {
+        background: rgba(255, 255, 255, 0.08);
+    }
+    .fab-context-menu-item i {
+        width: 16px;
+        text-align: center;
+        color: var(--text-secondary, #888);
+        font-size: 13px;
+    }
+    .fab-context-menu-item:hover i {
+        color: var(--accent, #4cc2ff);
+    }
+    .fab-context-menu-item.fab-danger {
+        color: #ff6b6b;
+    }
+    .fab-context-menu-item.fab-danger i {
+        color: #ff6b6b;
+    }
+    .fab-context-menu-item.fab-danger:hover {
+        background: rgba(255, 107, 107, 0.15);
+    }
+
+    /* 横屏：为底部状态栏区域让出空间，不与画布重叠 */
+    .main-content {
+        padding-bottom: 0;
+    }
+}

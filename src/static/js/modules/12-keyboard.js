@@ -1189,7 +1189,7 @@
             } else if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
                 e.preventDefault();
                 if (findPanelVisible()) closeFindPanel();
-                else openFindPanel();
+                else openFindPanel('find');
             } else if (window.innerWidth < 768 && e.key === 'm' && !e.ctrlKey && !e.metaKey) {
                 e.preventDefault();
                 toggleMuteSelectedTrack();

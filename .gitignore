@@ -1,26 +1,31 @@
 node_modules/
-package.json
-package-lock.json
 .reasonix/
 /src-tauri/
 .git/
 __pycache__/
 *.pyc
-# 本地离线构建产物 (node build_local.js 生成, 可删除后重建)
-blbl-toy/
-# 打包构建工作目录与本地构建脚本: 不上传远端, 避免其他服务器自动更新的备份过大
-packaging/
-build_local.bat
-build_local.js
 .codegraph/
 .screenshots/
 .trae-html-share-packages/
 .trae/
-tools/
-test/
+# AI 临时工作区 (脚本/截图/报告/夹具), 不属于项目源码
+tools/_workspace/
+# 本地离线构建产物 (node tools/build/build_local.js 生成, 可删除后重建)
+tools/blbl-toy/
+# 打包编译缓存与产物 (可由 tools/build + tools/packaging 重新生成)
+tools/packaging/src-tauri/target/
+tools/packaging/src-tauri/gen/
+tools/packaging/dist/
+tools/packaging/output/
 # 大体积音色库 (SoundFont) 不入库, 避免仓库膨胀导致无法推送
 *.sf2
 *.sf3
-# 自动更新: 本地备份归档与更新状态
+# 自动更新: 本地备份归档、状态/锁/待清理标记与配置迁移备份
 backup/
 .auto_update_state.json
+.auto_update.lock
+.auto_update_pending.json
+config.yaml.bak
+
+# Python 虚拟环境 (音色分析脚本依赖: torch/transformers)
+tools/.venv/

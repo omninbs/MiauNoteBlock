@@ -8,10 +8,10 @@ __pycache__/
 *.pyc
 # 本地离线构建产物 (node build_local.js 生成, 可删除后重建)
 blbl-toy/
-# 打包构建工作目录 (packaging): 忽略依赖、产物与日志, 保留工程配置
-packaging/src-tauri/target/
-packaging/dist/
-packaging/*.log
+# 打包构建工作目录与本地构建脚本: 不上传远端, 避免其他服务器自动更新的备份过大
+packaging/
+build_local.bat
+build_local.js
 .codegraph/
 .screenshots/
 .trae-html-share-packages/
@@ -21,3 +21,6 @@ test/
 # 大体积音色库 (SoundFont) 不入库, 避免仓库膨胀导致无法推送
 *.sf2
 *.sf3
+# 自动更新: 本地备份归档与更新状态
+backup/
+.auto_update_state.json

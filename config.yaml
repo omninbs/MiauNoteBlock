@@ -100,9 +100,20 @@ seo:
   # 默认: Minecraft, 音符盒, Note Block, NBS, 编曲, 编辑器, 音乐制作, MIDI, 在线工具, Music, Editor, Note block music
   keywords: "Minecraft,nbs,Note Block Web,Note Block Studio,编曲,红石音乐,我的世界,midi,music,editor,在线工具,音乐制作,音符盒,Note Block"
 
-# 自动更新配置 (也可使用 --auto-update 命令行参数开启)
+# 自动更新配置 (也可使用 --auto-update 命令行参数强制启用轮询)
 auto_update:
-  # 是否开启自动更新: 定期从 GitHub 仓库拉取 main 分支最新代码并重启服务
-  enabled: false
-  # 检查间隔 (秒), 默认 3600 即 1 小时, 最小 60 秒
+  # 更新来源仓库 (owner/repo), 需与 GitHub Webhook 所在仓库一致
+  # 部署自己的 fork 时改成对应仓库, 否则推送会被忽略
+  repo: "omninbs/MiauNoteBlock"
+  # 更新方式三选一:
+  #   off     - 不自动更新, 更新代码需手动 git pull 后重启 (默认)
+  #   poll    - 定时轮询 GitHub main 分支, 发现新提交就拉取并重启
+  #   webhook - 由 GitHub Push 推送触发, 提交后数秒内更新并重启
+  mode: "off"
+  # 检查间隔 (秒), 仅 poll 模式使用; 默认 3600 即 1 小时, 最小 60 秒
   interval: 3600
+  webhook:
+    # GitHub Webhook 的 Secret (webhook 模式必填; 留空时停用 webhook 更新)
+    # 需与仓库 Settings -> Webhooks 中填写的 Secret 完全一致
+    # 也可用环境变量 MIAU_WEBHOOK_SECRET 覆盖, 避免 secret 写入版本控制
+    secret: ""

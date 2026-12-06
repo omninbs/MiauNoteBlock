@@ -110,13 +110,12 @@ pip install fastapi uvicorn pyyaml
 python app.py
 ```
 
-启动带自动更新的服务（不推荐）：
-```bash
-# 自动服务仓库Release检查更新，配置文件可配置间隔
-python app.py --auto-update
-```
+`auto_update.mode`：`off`（默认）/ `poll`（`interval` 秒）/
+`webhook`（`/api/update/webhook`，需 secret）；
+`--auto-update` 强制 `poll`。
+
 > [!WARNING]
-> 处于安全考虑，**不要开启自动更新功能！**除非你的服务器不重要！
+> 出于安全考虑，**不要开启自动更新功能！**除非你的服务器不重要！
 
 访问 `http://127.0.0.1:8000`。首次启动会自动生成 `config.yaml`，用于配置监听地址与端口、隐私声明、应用内更新日志、SoundFont 下载地址以及 SEO 元数据。
 

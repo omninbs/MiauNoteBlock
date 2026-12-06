@@ -110,13 +110,12 @@ Start the service normally:
 python app.py
 ```
 
-Start the service with auto-update (not recommended):
-```bash
-# Automatically check the repository Releases for updates; the interval is configurable in the config file
-python app.py --auto-update
-```
+Auto-update: `auto_update.mode` = `off` (default) | `poll` (`interval`
+seconds) | `webhook` (push to `/api/update/webhook`, `webhook.secret`);
+`--auto-update` forces `poll`.
+
 > [!WARNING]
-> For security reasons, **do NOT enable auto-update!** unless your server is unimportant!
+> Auto-update replaces files and restarts the service.
 
 Visit `http://127.0.0.1:8000`. On first launch, `config.yaml` is generated automatically for configuring the listening address and port, privacy notice, in-app update log, SoundFont download URL, and SEO metadata.
 

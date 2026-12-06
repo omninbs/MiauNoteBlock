@@ -7,19 +7,21 @@ FastAPI 静态托管服务
 """
 import os
 import re
+import hmac
 import json
 import sys
 import time
 import signal
 import shutil
+import hashlib
 import zipfile
 import tempfile
 import threading
 import subprocess
 import urllib.request
 
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 
@@ -89,12 +91,23 @@ server:
 # - false : 本地/受控模式, 仅受信任用户访问
 public: true
 
-# 自动更新配置 (也可使用 --auto-update 命令行参数开启)
+# 自动更新配置 (也可使用 --auto-update 命令行参数强制启用轮询)
 auto_update:
-  # 是否开启自动更新: 定期从 GitHub 仓库拉取 main 分支最新代码并重启服务
-  enabled: false
-  # 检查间隔 (秒), 默认 3600 即 1 小时, 最小 60 秒
+  # 更新来源仓库 (owner/repo), 需与 GitHub Webhook 所在仓库一致
+  # 部署自己的 fork 时改成对应仓库, 否则推送会被忽略
+  repo: "omninbs/MiauNoteBlock"
+  # 更新方式三选一:
+  #   off     - 不自动更新, 更新代码需手动 git pull 后重启 (默认)
+  #   poll    - 定时轮询 GitHub main 分支, 发现新提交就拉取并重启
+  #   webhook - 由 GitHub Push 推送触发, 提交后数秒内更新并重启
+  mode: "off"
+  # 检查间隔 (秒), 仅 poll 模式使用; 默认 3600 即 1 小时, 最小 60 秒
   interval: 3600
+  webhook:
+    # GitHub Webhook 的 Secret (webhook 模式必填; 留空时停用 webhook 更新)
+    # 需与仓库 Settings -> Webhooks 中填写的 Secret 完全一致
+    # 也可用环境变量 MIAU_WEBHOOK_SECRET 覆盖, 避免 secret 写入版本控制
+    secret: ""
 
 # 隐私政策 (首次访问时强制同意)
 privacy:
@@ -178,7 +191,8 @@ SEO_DEFAULTS = {
 _DEFAULT_CONFIG = {
     'server': {'host': '0.0.0.0', 'port': 8000},
     'public': True,
-    'auto_update': {'enabled': False, 'interval': 3600},
+    # 不在此处写 mode/enabled: 旧配置只有 enabled 时需要兼容, 迁移也不能覆盖用户原有开关
+    'auto_update': {'interval': 3600, 'webhook': {'secret': ''}},
     'privacy': {'enabled': True, 'message': _PRIVACY_MESSAGE},
     'release': {
         'version': '2.4.9',
@@ -459,22 +473,57 @@ SERVER_PORT = CONFIG.get('server', {}).get('port', 8000)
 IS_PUBLIC = CONFIG.get('public', True)
 
 # ============ 自动更新 ============
-# 开启方式 (二选一):
-#   1) 命令行: python app.py --auto-update
-#   2) config.yaml: auto_update.enabled: true
-# 开启后: 启动即检查一次 main 分支, 之后按间隔 (默认 1 小时) 检查。
-# 发现新提交时, 备份当前目录为 backup/backup_时间戳.zip, 清空目录(保留
-# config.yaml 与 .git), 下载仓库 main 分支代码覆盖, 然后重启服务。
+# 开启方式 (任选其一):
+#   1) config.yaml: auto_update.mode = off / poll / webhook
+#   2) 命令行: python app.py --auto-update (强制 poll 模式)
+# poll 模式: 启动即检查一次 main 分支, 之后按间隔 (默认 1 小时) 检查。
+# webhook 模式: 只响应 GitHub 推送到 /api/update/webhook 的 push 事件,
+#   校验 X-Hub-Signature-256 签名通过后立即在后台更新。
+# 两种模式发现新提交时都会: 备份当前目录为 backup/backup_时间戳.zip, 清空
+# 目录(保留 config.yaml 与 .git), 下载仓库 main 分支代码覆盖, 然后重启服务。
 # 新服务确认能正常响应 /api/config 后, 才删除备份包。
 # 支持直接运行与 gunicorn 多 worker 部署: 用文件锁保证同一时刻只有一个进程
 # 执行更新; gunicorn 下更新完成后由 master 平滑重启所有 worker。
 _auto_update_cfg = CONFIG.get('auto_update')
 if not isinstance(_auto_update_cfg, dict):
     _auto_update_cfg = {}
-AUTO_UPDATE = ('--auto-update' in sys.argv[1:]) or bool(_auto_update_cfg.get('enabled', False))
+_webhook_cfg = _auto_update_cfg.get('webhook')
+if not isinstance(_webhook_cfg, dict):
+    _webhook_cfg = {}
 
-UPDATE_REPO = 'omninbs/MiauNoteBlock'
+UPDATE_REPO = str(
+    _auto_update_cfg.get('repo') or 'omninbs/MiauNoteBlock'
+).strip() or 'omninbs/MiauNoteBlock'
 UPDATE_BRANCH = 'main'
+UPDATE_MODES = ('off', 'poll', 'webhook')
+UPDATE_WEBHOOK_PATH = '/api/update/webhook'
+UPDATE_WEBHOOK_MAX_BODY = 5 * 1024 * 1024
+# webhook 模式必填的校验密钥; 空白值视为未配置, 其余原样参与 HMAC 计算
+UPDATE_WEBHOOK_SECRET = str(_webhook_cfg.get('secret') or '')
+if not UPDATE_WEBHOOK_SECRET.strip():
+    UPDATE_WEBHOOK_SECRET = ''
+# 环境变量优先, 避免把 secret 写进被版本控制的 config.yaml
+UPDATE_WEBHOOK_SECRET = os.environ.get('MIAU_WEBHOOK_SECRET') or UPDATE_WEBHOOK_SECRET
+
+
+def _resolve_update_mode(cfg):
+    """解析自动更新方式: off 不更新 / poll 定时轮询 / webhook 由推送触发
+    合同: --auto-update 强制 poll; 未写 mode 的旧配置按 enabled 兼容"""
+    if '--auto-update' in sys.argv[1:]:
+        if str(cfg.get('mode') or '').strip().lower() == 'webhook':
+            print('[更新] 命令行 --auto-update 覆盖了 webhook 配置, 本次按轮询运行', flush=True)
+        return 'poll'
+    mode = str(cfg.get('mode') or '').strip().lower()
+    if mode in UPDATE_MODES:
+        return mode
+    if mode:
+        print('[警告] 未知的 auto_update.mode=%s, 已按 off 处理' % mode, flush=True)
+        return 'off'
+    return 'poll' if cfg.get('enabled') else 'off'
+
+
+UPDATE_MODE = _resolve_update_mode(_auto_update_cfg)
+AUTO_UPDATE = UPDATE_MODE != 'off'
 try:
     UPDATE_INTERVAL = int(_auto_update_cfg.get('interval') or 3600)
 except (TypeError, ValueError):
@@ -498,6 +547,7 @@ _UPDATE_BACKUP_PATH = os.path.join(BASE_DIR, UPDATE_BACKUP_DIR)
 _UPDATE_LOCK_PATH = os.path.join(BASE_DIR, UPDATE_LOCK_FILE)
 _UPDATE_PENDING_PATH = os.path.join(BASE_DIR, UPDATE_PENDING_FILE)
 _BACKGROUND_STARTED = False
+_UPDATE_LOCK_FD = None
 
 
 def _server_mode():
@@ -551,8 +601,8 @@ def _read_update_state():
 
 
 def _write_update_state(state):
-    tmp_path = _UPDATE_STATE_PATH + '.tmp'
-    with open(tmp_path, 'w', encoding='utf-8') as f:
+    fd, tmp_path = tempfile.mkstemp(prefix='.auto_update_state.', suffix='.tmp', dir=BASE_DIR)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
         json.dump(state, f, ensure_ascii=False, indent=2)
     os.replace(tmp_path, _UPDATE_STATE_PATH)
 
@@ -652,7 +702,8 @@ def _make_backup():
     跳过备份目录自身和本地构建/工具目录 (见 UPDATE_BACKUP_SKIP)"""
     os.makedirs(_UPDATE_BACKUP_PATH, exist_ok=True)
     archive = os.path.join(
-        _UPDATE_BACKUP_PATH, 'backup_' + time.strftime('%Y%m%d_%H%M%S') + '.zip'
+        _UPDATE_BACKUP_PATH,
+        'backup_%s_%d.zip' % (time.strftime('%Y%m%d_%H%M%S'), os.getpid())
     )
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zf:
         for entry in os.scandir(BASE_DIR):
@@ -691,9 +742,10 @@ def _download_repo_zip(dest):
 
 
 def _clear_current_dir(preserve):
-    """删除当前目录内容, 保留指定文件/目录 (config.yaml、.git 与备份目录)"""
+    """删除当前目录内容, 保留指定条目与备份时跳过的本地目录
+    合同: 备份没收录的目录不能被删除, 否则更新会丢失本地构建产物"""
     for entry in os.scandir(BASE_DIR):
-        if entry.name in preserve or entry.name == UPDATE_BACKUP_DIR:
+        if entry.name in preserve or entry.name in UPDATE_BACKUP_SKIP:
             continue
         try:
             if entry.is_dir(follow_symlinks=False):
@@ -717,62 +769,48 @@ def _copy_new_tree(src, dst, skip):
             shutil.copy2(os.path.join(root, name), os.path.join(target_dir, name))
 
 
-def _pid_alive(pid):
-    """判断进程是否存活; Windows 下无法安全探测时返回 None (交给时间过期判断)"""
-    if pid <= 0:
+def _acquire_update_lock():
+    """获取跨进程更新锁, 同一时刻只允许一个进程执行更新
+    合同: 成功返回 True 并持有锁; 失败返回 False; 进程退出或 execv 时自动释放"""
+    global _UPDATE_LOCK_FD
+    if _UPDATE_LOCK_FD is not None:
         return False
-    if os.name == 'nt':
-        return None
+    fd = os.open(_UPDATE_LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o644)
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
+        if os.name == 'nt':
+            import msvcrt
+            os.lseek(fd, 0, os.SEEK_SET)
+            if os.fstat(fd).st_size == 0:
+                os.write(fd, b'0')
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
+        os.close(fd)
         return False
+    try:
+        os.ftruncate(fd, 0)
+        os.write(fd, json.dumps({'pid': os.getpid(), 'time': time.time()}).encode('utf-8'))
+    except OSError:
+        pass
+    _UPDATE_LOCK_FD = fd
     return True
 
 
-def _acquire_update_lock():
-    """基于锁文件实现跨进程互斥, 保证 gunicorn 多 worker 下只有一个进程执行更新"""
-    for _ in range(2):
-        try:
-            fd = os.open(_UPDATE_LOCK_PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                json.dump({'pid': os.getpid(), 'time': time.time()}, f)
-            return True
-        except FileExistsError:
-            # 锁已存在: 持锁进程已退出或锁过期才接管
-            try:
-                with open(_UPDATE_LOCK_PATH, 'r', encoding='utf-8') as f:
-                    info = json.load(f)
-                pid = int(info.get('pid') or 0)
-                created = float(info.get('time') or 0)
-            except Exception:
-                pid, created = 0, 0
-            alive = _pid_alive(pid)
-            stale = alive is False or (alive is None and time.time() - created > 1800)
-            if not stale:
-                return False
-            try:
-                os.remove(_UPDATE_LOCK_PATH)
-            except OSError:
-                return False
-    return False
-
-
 def _release_update_lock():
-    try:
-        os.remove(_UPDATE_LOCK_PATH)
-    except OSError:
-        pass
+    """释放更新锁: 关闭 fd 即释放, 不删除锁文件, 避免误删其他进程刚建立的锁"""
+    global _UPDATE_LOCK_FD
+    fd, _UPDATE_LOCK_FD = _UPDATE_LOCK_FD, None
+    if fd is not None:
+        os.close(fd)
 
 
 def _write_pending(backup_path):
     """记录待清理的备份包, 供重启后的新进程删除"""
-    tmp_path = _UPDATE_PENDING_PATH + '.tmp'
-    with open(tmp_path, 'w', encoding='utf-8') as f:
+    fd, tmp_path = tempfile.mkstemp(prefix='.auto_update_pending.', suffix='.tmp', dir=BASE_DIR)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
         json.dump({'backup': backup_path}, f, ensure_ascii=False)
     os.replace(tmp_path, _UPDATE_PENDING_PATH)
 
@@ -873,7 +911,8 @@ def _perform_update(remote_sha, remote_msg):
 def _cleanup_pending_backup(backup_path, claim_path, host, port):
     """新服务启动后轮询自身接口, 确认能正常提供服务再删除备份包"""
     host = '127.0.0.1' if host in ('0.0.0.0', '::', '') else host
-    url = 'http://%s:%s/api/config' % (host, port)
+    # 首页依赖完整的前端文件, 比 /api/config 更能说明新代码可用
+    url = 'http://%s:%s/' % (host, port)
     deadline = time.time() + 180
     ready = False
     while time.time() < deadline:
@@ -903,8 +942,9 @@ def _cleanup_pending_backup(backup_path, claim_path, host, port):
         print('[更新] 新版本未在预期时间内启动, 保留备份: %s' % backup_path, flush=True)
 
 
-def _check_for_update():
-    """检查 main 分支是否有新提交, 有则更新并返回备份包路径"""
+def _check_for_update(seed_missing=True):
+    """检查 main 分支是否有新提交, 有则更新并返回备份包路径
+    合同: seed_missing 为真时, 无基线先记录而不替换; 为假时直接按远端最新提交更新"""
     # 每次检查同时同步 release 的版本号与更新日志 (失败不影响更新检查)
     _refresh_release_info()
 
@@ -914,7 +954,7 @@ def _check_for_update():
     state = _read_update_state()
     last_commit = str(state.get('last_commit') or '')
 
-    if not last_commit:
+    if not last_commit and seed_missing:
         # 首次运行: 优先用本地 git HEAD 作为基线; 没有 git 则记录远端提交,
         # 避免第一次检查就整体替换目录
         last_commit = _local_git_head()
@@ -935,23 +975,102 @@ def _check_for_update():
     return _perform_update(remote_sha, remote_msg)
 
 
+def _verify_webhook_signature(payload, signature):
+    """校验 GitHub 推送签名 (HMAC-SHA256)
+    合同: 未配置 secret、签名含非 ASCII 字符或与 body 不匹配时一律返回 False"""
+    if not UPDATE_WEBHOOK_SECRET or not signature:
+        return False
+    try:
+        provided = signature.strip().encode('ascii')
+    except UnicodeEncodeError:
+        return False
+    expected = ('sha256=' + hmac.new(
+        UPDATE_WEBHOOK_SECRET.encode('utf-8'), payload, hashlib.sha256
+    ).hexdigest()).encode('ascii')
+    return hmac.compare_digest(expected, provided)
+
+
+async def _read_webhook_body(request):
+    """流式读取推送体并限制大小, 超限返回 None
+    合同: 必须先于签名校验调用, 避免未鉴权请求把整个 body 留在内存"""
+    length = request.headers.get('content-length', '')
+    if length.isdigit() and int(length) > UPDATE_WEBHOOK_MAX_BODY:
+        return None
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > UPDATE_WEBHOOK_MAX_BODY:
+            return None
+        chunks.append(chunk)
+    return b''.join(chunks)
+
+
+def _webhook_commit(payload):
+    """从 push 载荷取出 (提交 sha, 提交标题); 删除分支等无效推送返回 ('', '')"""
+    sha = str(payload.get('after') or '')
+    if not sha or set(sha) == {'0'}:
+        return '', ''
+    head = payload.get('head_commit')
+    if not isinstance(head, dict):
+        head = {}
+    lines = str(head.get('message') or '').splitlines()
+    return sha, (lines[0] if lines else '')
+
+
+def _run_update_once():
+    """抢锁后检查并执行一次更新, 返回备份包路径
+    合同: 未抢到锁或无需更新时返回 None; 锁必须在重启前释放"""
+    if not _acquire_update_lock():
+        return None
+    try:
+        return _check_for_update()
+    except Exception as e:
+        print('[更新] 检查更新失败: %s' % e, flush=True)
+        return None
+    finally:
+        # 必须先释放锁再重启: execv 不会执行 finally, 否则锁文件会残留
+        _release_update_lock()
+
+
 def _auto_update_loop():
-    print('[更新] 自动更新已开启 (每 %d 秒检查一次 %s 分支, 启动方式: %s)'
+    print('[更新] 轮询模式已开启 (每 %d 秒检查一次 %s 分支, 启动方式: %s)'
           % (UPDATE_INTERVAL, UPDATE_BRANCH, _server_mode()), flush=True)
     while True:
-        backup = None
-        if _acquire_update_lock():
-            try:
-                backup = _check_for_update()
-            except Exception as e:
-                print('[更新] 检查更新失败: %s' % e, flush=True)
-            finally:
-                # 必须先释放锁再重启: execv 不会执行 finally, 否则锁文件会残留
-                _release_update_lock()
+        backup = _run_update_once()
         if backup:
             _restart_server(backup)
             return
         time.sleep(UPDATE_INTERVAL)
+
+
+def _webhook_update_worker():
+    """后台执行 webhook 触发的更新
+    合同: 短时间内重试获取更新锁, 避免与启动对账撞车时漏掉推送"""
+    for _ in range(6):
+        if _acquire_update_lock():
+            break
+        time.sleep(2)
+    else:
+        print('[更新] 等待更新锁超时, 跳过本次推送', flush=True)
+        return
+    backup = None
+    try:
+        backup = _check_for_update(seed_missing=False)
+    except Exception as e:
+        print('[更新] webhook 更新失败: %s' % e, flush=True)
+    finally:
+        _release_update_lock()
+    if backup:
+        _restart_server(backup)
+
+
+def _webhook_startup_check():
+    """启动时对齐远端版本: 补上停机或并发更新期间可能错过的推送
+    合同: 无新提交时只同步 release 信息, 不重启服务"""
+    backup = _run_update_once()
+    if backup:
+        _restart_server(backup)
 
 
 def _start_background_tasks():
@@ -960,8 +1079,16 @@ def _start_background_tasks():
     if _BACKGROUND_STARTED:
         return
     _BACKGROUND_STARTED = True
-    if AUTO_UPDATE:
+    if UPDATE_MODE == 'poll':
         threading.Thread(target=_auto_update_loop, name='auto-update', daemon=True).start()
+    elif UPDATE_MODE == 'webhook':
+        print('[更新] webhook 模式已开启: POST %s (密钥%s)'
+              % (UPDATE_WEBHOOK_PATH,
+                 '已配置' if UPDATE_WEBHOOK_SECRET else '未配置, 更新已停用'), flush=True)
+        if UPDATE_WEBHOOK_SECRET:
+            threading.Thread(
+                target=_webhook_startup_check, name='webhook-startup', daemon=True
+            ).start()
     pending = _claim_pending()
     if pending and pending[0]:
         threading.Thread(
@@ -1009,6 +1136,54 @@ async def get_config():
             "name": str(CONFIG.get('soundfont', {}).get('name', ''))
         }
     }
+
+
+@app.post(UPDATE_WEBHOOK_PATH, include_in_schema=False)
+async def github_webhook(request: Request):
+    """GitHub 推送入口: 校验签名并触发后台更新
+    契约: 仅 webhook 模式且配置密钥时开放, 否则与未开启无差别 (404);
+    签名错误 401, 非 push 事件或非目标分支直接忽略; 更新在后台线程完成"""
+    if UPDATE_MODE != 'webhook' or not UPDATE_WEBHOOK_SECRET:
+        return JSONResponse({'ok': False}, status_code=404)
+    body = await _read_webhook_body(request)
+    if body is None:
+        return JSONResponse({'ok': False, 'error': 'payload too large'}, status_code=413)
+    if not _verify_webhook_signature(body, request.headers.get('x-hub-signature-256', '')):
+        print('[更新] 拒绝 webhook: 签名校验失败', flush=True)
+        return JSONResponse({'ok': False, 'error': 'invalid signature'}, status_code=401)
+    event = request.headers.get('x-github-event', '')
+    if event == 'ping':
+        return {'ok': True, 'pong': True, 'mode': UPDATE_MODE}
+    if event != 'push':
+        return {'ok': True, 'ignored': 'event ' + (event or 'unknown')}
+    try:
+        payload = json.loads(body.decode('utf-8'))
+    except Exception:
+        return JSONResponse({'ok': False, 'error': 'invalid payload'}, status_code=400)
+    if not isinstance(payload, dict):
+        return JSONResponse({'ok': False, 'error': 'invalid payload'}, status_code=400)
+    ref = str(payload.get('ref') or '')
+    if ref != 'refs/heads/' + UPDATE_BRANCH:
+        return {'ok': True, 'ignored': 'ref ' + ref}
+    repo_info = payload.get('repository')
+    if not isinstance(repo_info, dict):
+        repo_info = {}
+    repo = str(repo_info.get('full_name') or '')
+    if repo.lower() != UPDATE_REPO.lower():
+        print('[更新] 忽略其他仓库的推送: %s (期望 %s)' % (repo or 'unknown', UPDATE_REPO), flush=True)
+        return {'ok': True, 'ignored': 'repository ' + repo}
+    sha, msg = _webhook_commit(payload)
+    if not sha:
+        return {'ok': True, 'ignored': 'no commit'}
+    if sha == str(_read_update_state().get('last_commit') or ''):
+        return {'ok': True, 'up_to_date': True, 'commit': sha[:7]}
+    print('[更新] 收到推送 %s (%s), 开始后台更新' % (sha[:7], msg), flush=True)
+    threading.Thread(
+        target=_webhook_update_worker, name='webhook-update', daemon=True
+    ).start()
+    return JSONResponse(
+        {'ok': True, 'updating': True, 'commit': sha[:7]}, status_code=202
+    )
 
 
 # 被 gunicorn/uvicorn 等服务器导入时 (非 __main__), 在模块加载阶段启动后台任务

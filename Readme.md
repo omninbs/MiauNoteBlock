@@ -20,7 +20,7 @@
 
 <div align="center">
 
-### 🎹 [**Open nbs.kemya.net/**](https://nbs.kemya.net/) · 🎹 [**Bilibili Toy Edition**](https://www.bilibili.com/toy/webnbs)
+### 🎹 [**Open webnbs.com**](https://webnbs.com/) · 🎹 [**Backup: nbs.kemya.net**](https://nbs.kemya.net/) · 🎹 [**Bilibili Toy Edition**](https://www.bilibili.com/toy/webnbs)
 
 </div>
 
@@ -132,11 +132,52 @@ The output is in `blbl-toy/`: 20 OGG timbre samples are embedded as base64; doub
 
 MiauNoteBlock can be embedded with an `iframe` as either a **read-only preview** or an **inline editor**. NBS files are passed through `postMessage` and are never uploaded to a server.
 
-### Read-only preview (no JS required)
+The primary site is `webnbs.com`. It may occasionally be slow or unreachable when under heavy load, so we recommend automatically falling back to `nbs.kemya.net`. The backup site provides the same functionality.
+
+### Site selection and automatic fallback
+
+The editor sends `nbs:ready` to the host once initialization completes. If the primary site has not sent this event within about 6 seconds, switch the iframe to the backup site:
+
+```html
+<iframe id="nbs" style="width:100%;height:520px;border:0" title="NBS"></iframe>
+<script>
+const PRIMARY = 'https://webnbs.com';
+const BACKUP = 'https://nbs.kemya.net';
+const QUERY = '/?embed=1&mode=preview'; // append &src=... when needed
+const frame = document.getElementById('nbs');
+
+let host = PRIMARY;
+let ready = false;
+frame.src = PRIMARY + QUERY;
+
+const fallbackTimer = setTimeout(() => {
+  if (ready) return;
+  host = BACKUP;
+  frame.src = BACKUP + QUERY;
+}, 6000);
+
+window.addEventListener('message', (e) => {
+  if (e.source !== frame.contentWindow) return;
+  if (e.origin !== PRIMARY && e.origin !== BACKUP) return;
+  if (e.data && e.data.type === 'nbs:ready') {
+    ready = true;
+    host = e.origin; // use the actual origin for later postMessage calls
+    clearTimeout(fallbackTimer);
+  }
+});
+
+// When sending a file:
+// frame.contentWindow.postMessage(msg, host, [transfer]);
+</script>
+```
+
+> 6 seconds is a suggestion; adjust it based on your network conditions. If the primary site is merely slow, allow a longer timeout. The examples below use `webnbs.com` by default; when adding fallback logic, replace `NBS_ORIGIN` with the actual `host`.
+
+### Read-only preview (simplest)
 
 ```html
 <iframe
-  src="https://nbs.kemya.net/?embed=1&mode=preview&src=https://example.com/song.nbs"
+  src="https://webnbs.com/?embed=1&mode=preview&src=https://example.com/song.nbs"
   style="width:100%;height:520px;border:0"
   loading="lazy"
   title="NBS Preview"></iframe>
@@ -149,10 +190,10 @@ The `src` URL must allow cross-origin access (CORS). This is the quickest option
 Wait for `nbs:ready`, then send `nbs:load`; send `nbs:update` when the file changes. `ArrayBuffer` payloads are transferred with zero copy.
 
 ```html
-<iframe id="nbs" src="https://nbs.kemya.net/?embed=1&mode=preview"
+<iframe id="nbs" src="https://webnbs.com/?embed=1&mode=preview"
         style="width:100%;height:520px;border:0"></iframe>
 <script>
-const NBS_ORIGIN = 'https://nbs.kemya.net';
+const NBS_ORIGIN = 'https://webnbs.com';
 const frame = document.getElementById('nbs');
 
 window.addEventListener('message', async (e) => {
@@ -173,7 +214,7 @@ window.addEventListener('message', async (e) => {
 With `mode=edit`, the editor starts read-only until the host sends `nbs:hello { canSaveInPlace: true }`. When saving, the editor sends `nbs:save`, and the host writes the bytes back with the File System Access API:
 
 ```js
-const NBS_ORIGIN = 'https://nbs.kemya.net';
+const NBS_ORIGIN = 'https://webnbs.com';
 const frame = document.getElementById('nbs');
 let fileHandle = null;
 

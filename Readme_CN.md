@@ -20,7 +20,7 @@
 
 <div align="center">
 
-### 🎹 [**打开 nbs.kemya.net/**](https://nbs.kemya.net/) · 🎹 [**B 站 Toy 版**](https://www.bilibili.com/toy/webnbs)
+### 🎹 [**在线使用 webnbs.com**](https://webnbs.com/) · 🎹 [**备用 nbs.kemya.net**](https://nbs.kemya.net/) · 🎹 [**B 站 Toy 版**](https://www.bilibili.com/toy/webnbs)
 
 </div>
 
@@ -132,11 +132,52 @@ node build_local.js    # Windows 下也可直接双击 build_local.bat
 
 MiauNoteBlock 支持通过 `iframe` 嵌入，可作为**只读预览**或**内嵌编辑器**使用。NBS 文件通过 `postMessage` 传递，不会上传到服务器。
 
-### 只读预览（零 JS）
+默认使用主站 `webnbs.com`。主站偶尔可能因访问量过大导致性能不足、短时间无法打开，建议按下面的方式在超时后自动切换到备用站 `nbs.kemya.net`。备用站功能与主站一致。
+
+### 站点选择与自动回退
+
+编辑器初始化完成后会向宿主发送 `nbs:ready`。如果主站在约 6 秒内没有发出这个事件，就切换 iframe 到备用站：
+
+```html
+<iframe id="nbs" style="width:100%;height:520px;border:0" title="NBS"></iframe>
+<script>
+const PRIMARY = 'https://webnbs.com';
+const BACKUP = 'https://nbs.kemya.net';
+const QUERY = '/?embed=1&mode=preview'; // 按需追加 &src=...
+const frame = document.getElementById('nbs');
+
+let host = PRIMARY;
+let ready = false;
+frame.src = PRIMARY + QUERY;
+
+const fallbackTimer = setTimeout(() => {
+  if (ready) return;
+  host = BACKUP;
+  frame.src = BACKUP + QUERY;
+}, 6000);
+
+window.addEventListener('message', (e) => {
+  if (e.source !== frame.contentWindow) return;
+  if (e.origin !== PRIMARY && e.origin !== BACKUP) return;
+  if (e.data && e.data.type === 'nbs:ready') {
+    ready = true;
+    host = e.origin; // 后续 postMessage 使用实际来源
+    clearTimeout(fallbackTimer);
+  }
+});
+
+// 传入文件时:
+// frame.contentWindow.postMessage(msg, host, [transfer]);
+</script>
+```
+
+> 6 秒只是建议值，可按网络情况调整；如果主站只是加载较慢，可以适当延长。下面的示例默认使用主站 `webnbs.com`，接入回退逻辑时请把 `NBS_ORIGIN` 换成实际来源 `host`。
+
+### 只读预览（最简方式）
 
 ```html
 <iframe
-  src="https://nbs.kemya.net/?embed=1&mode=preview&src=https://example.com/song.nbs"
+  src="https://webnbs.com/?embed=1&mode=preview&src=https://example.com/song.nbs"
   style="width:100%;height:520px;border:0"
   loading="lazy"
   title="NBS Preview"></iframe>
@@ -149,10 +190,10 @@ MiauNoteBlock 支持通过 `iframe` 嵌入，可作为**只读预览**或**内�
 宿主页面收到 `nbs:ready` 后发送 `nbs:load`；文件变化时再发送 `nbs:update`。`ArrayBuffer` 通过 transfer 零拷贝传递。
 
 ```html
-<iframe id="nbs" src="https://nbs.kemya.net/?embed=1&mode=preview"
+<iframe id="nbs" src="https://webnbs.com/?embed=1&mode=preview"
         style="width:100%;height:520px;border:0"></iframe>
 <script>
-const NBS_ORIGIN = 'https://nbs.kemya.net';
+const NBS_ORIGIN = 'https://webnbs.com';
 const frame = document.getElementById('nbs');
 
 window.addEventListener('message', async (e) => {
@@ -173,7 +214,7 @@ window.addEventListener('message', async (e) => {
 `mode=edit` 时编辑器默认只读，宿主发送 `nbs:hello { canSaveInPlace: true }` 后才解锁编辑。保存时编辑器发送 `nbs:save`，由宿主使用 File System Access API 写回原文件：
 
 ```js
-const NBS_ORIGIN = 'https://nbs.kemya.net';
+const NBS_ORIGIN = 'https://webnbs.com';
 const frame = document.getElementById('nbs');
 let fileHandle = null;
 

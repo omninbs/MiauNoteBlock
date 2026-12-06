@@ -863,19 +863,11 @@
                     <div class="settings-group">
                         <div class="settings-group-title">背景</div>
                         <div class="settings-row settings-inline-row">
-                            <label class="settings-label">背景图片</label>
+                            <label class="settings-label">背景图片 / 视频</label>
                             <div class="settings-control settings-control-wide">
-                                <input type="file" id="settings-bg-image" accept="image/*" class="settings-file-input">
-                                <span id="settings-bg-filename" class="settings-file-name"></span>
-                                <button id="settings-bg-clear" class="settings-mini-btn">清除</button>
-                            </div>
-                        </div>
-                        <div class="settings-row settings-inline-row">
-                            <label class="settings-label">背景视频</label>
-                            <div class="settings-control settings-control-wide">
-                                <input type="file" id="settings-bg-video" accept="video/*" class="settings-file-input">
-                                <span id="settings-bg-video-filename" class="settings-file-name"></span>
-                                <button id="settings-bg-video-clear" class="settings-mini-btn">清除</button>
+                                <input type="file" id="settings-bg-media" accept="image/*,video/*" class="settings-file-input">
+                                <span id="settings-bg-media-filename" class="settings-file-name"></span>
+                                <button id="settings-bg-media-clear" class="settings-mini-btn">清除</button>
                             </div>
                         </div>
                         <div class="settings-row settings-bg-video-meta-row" id="settings-bg-video-meta-row" style="display:none;">
@@ -1903,7 +1895,7 @@
 <script src="static/js/sf3_player.js?v=20260808a"></script>
 <script src="static/js/spessa_player.js?v=20260918a"></script>
 <script src="static/js/soundfont_loader.js?v=20260808b"></script>
-<script src="static/js/piano_roll.js?v=20261205d"></script>
+<script src="static/js/piano_roll.js?v=20261206a"></script>
 <!-- 本地化第三方库: ZIP 打包 (jszip) / MP3 编码 (lamejs) / 取色器 (iro.js) -->
 <script src="static/vendor/jszip.min.js?v=20260905a"></script>
 <script src="static/vendor/lame.min.js?v=20260905a"></script>
@@ -1924,18 +1916,18 @@
 <script src="static/js/modules/05-segments.js?v=20261205b"></script>
 <script src="static/js/modules/06-notes-index.js?v=20261113a"></script>
 <script src="static/js/modules/07-tabs.js?v=20261113a"></script>
-<script src="static/js/modules/08-app-init.js?v=20261212b"></script>
+<script src="static/js/modules/08-app-init.js?v=20261206a"></script>
 <script src="static/js/modules/09-piano-roll.js?v=20261205b"></script>
 <script src="static/js/modules/10-assist.js?v=20261205b"></script>
 <script src="static/js/modules/11-find.js?v=20261205b"></script>
-<script src="static/js/modules/12-keyboard.js?v=20261205b"></script>
+<script src="static/js/modules/12-keyboard.js?v=20261206a"></script>
 <script src="static/js/modules/13-clipboard.js?v=20261205f"></script>
 <script src="static/js/modules/14-playback.js?v=20261207a"></script>
 <script src="static/js/modules/15-tracks.js?v=20261205f"></script>
 <script src="static/js/modules/16-custom-inst.js?v=20261113a"></script>
 <script src="static/js/modules/17-instrument-ui.js?v=20261204a"></script>
 <script src="static/js/modules/18-toast.js?v=20261113a"></script>
-<script src="static/js/modules/19-soundfont.js?v=20261113a"></script>
+<script src="static/js/modules/19-soundfont.js?v=20261206a"></script>
 <script src="static/js/modules/20-mobile.js?v=20261205b"></script>
 <script src="static/js/modules/21-lyrics.js?v=20261113a"></script>
 <script src="static/js/modules/22-audio.js?v=20261114a"></script>
@@ -1943,20 +1935,22 @@
 <script src="static/js/modules/23-json-io.js?v=20261205b"></script>
 <script src="static/js/modules/24-features-a.js?v=20261205f"></script>
 <script src="static/js/modules/25-features-b.js?v=20261205d"></script>
-<script src="static/js/modules/26-piano-keyboard.js?v=20261113a"></script>
+<script src="static/js/modules/26-piano-keyboard.js?v=20261206a"></script>
 <script src="static/js/modules/27-file-io.js?v=20261113a"></script>
 <script src="static/js/modules/28-midi-dialog.js?v=20261113a"></script>
 <script src="static/js/modules/29-midi-tracks.js?v=20261113a"></script>
 <script src="static/js/modules/30-timbre.js?v=20261205d"></script>
 <script src="static/js/modules/31-midi-config.js?v=20261207a"></script>
-<script src="static/js/modules/32-storage.js?v=20261113a"></script>
+<script src="static/js/modules/32-storage.js?v=20261206a"></script>
 <script src="static/js/modules/33-export.js?v=20261113a"></script>
-<script src="static/js/modules/34-autosave.js?v=20261115b"></script>
+<script src="static/js/modules/34-autosave.js?v=20261206a"></script>
 <script src="static/js/modules/35-lyrics-quick.js?v=20261113a"></script>
 <script src="static/js/modules/36-color-picker.js?v=20261113a"></script>
 <script src="static/js/modules/37-mgsong-export.js?v=20261115c"></script>
 <!-- 桌面外壳桥接: 仅在 Tauri/MSIX 环境生效, 浏览器与服务器部署下自动空转 -->
 <script src="static/js/modules/40-desktop-bridge.js?v=20261113a"></script>
+<!-- 嵌入桥接: 仅在 ?embed=1 时生效, 普通访问空转 -->
+<script src="static/js/modules/41-embed.js?v=20261206a"></script>
 <!-- Vue 浮层组件 (音色菜单等), 构建产物见 src/static/vue/ -->
 <script src="static/vue/dist/app.js?v=20261205a"></script>
 <script src="static/js/main.js?v=20261212b"></script>

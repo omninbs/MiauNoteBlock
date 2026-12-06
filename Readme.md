@@ -128,6 +128,122 @@ node build_local.js    # On Windows, you can also double-click build_local.bat
 
 The output is in `blbl-toy/`: 20 OGG timbre samples are embedded as base64; double-click `index.html` to open it under `file://`, **no server and no installation required**.
 
+## 🧩 Embedding into Other Websites
+
+MiauNoteBlock can be embedded with an `iframe` as either a **read-only preview** or an **inline editor**. NBS files are passed through `postMessage` and are never uploaded to a server.
+
+### Read-only preview (no JS required)
+
+```html
+<iframe
+  src="https://nbs.kemya.net/?embed=1&mode=preview&src=https://example.com/song.nbs"
+  style="width:100%;height:520px;border:0"
+  loading="lazy"
+  title="NBS Preview"></iframe>
+```
+
+The `src` URL must allow cross-origin access (CORS). This is the quickest option for static pages.
+
+### Sending and updating files via postMessage
+
+Wait for `nbs:ready`, then send `nbs:load`; send `nbs:update` when the file changes. `ArrayBuffer` payloads are transferred with zero copy.
+
+```html
+<iframe id="nbs" src="https://nbs.kemya.net/?embed=1&mode=preview"
+        style="width:100%;height:520px;border:0"></iframe>
+<script>
+const NBS_ORIGIN = 'https://nbs.kemya.net';
+const frame = document.getElementById('nbs');
+
+window.addEventListener('message', async (e) => {
+  if (e.origin !== NBS_ORIGIN) return;
+  if (e.data.type === 'nbs:ready') {
+    const buf = await fetch('/song.nbs').then(r => r.arrayBuffer());
+    frame.contentWindow.postMessage(
+      { type: 'nbs:load', data: buf, filename: 'song.nbs', revision: 1 },
+      NBS_ORIGIN, [buf]
+    );
+  }
+});
+</script>
+```
+
+### Inline editing with in-place save
+
+With `mode=edit`, the editor starts read-only until the host sends `nbs:hello { canSaveInPlace: true }`. When saving, the editor sends `nbs:save`, and the host writes the bytes back with the File System Access API:
+
+```js
+const NBS_ORIGIN = 'https://nbs.kemya.net';
+const frame = document.getElementById('nbs');
+let fileHandle = null;
+
+async function openLocalNbs() {
+  [fileHandle] = await showOpenFilePicker({
+    types: [{ description: 'NBS', accept: { 'application/octet-stream': ['.nbs'] } }]
+  });
+  const perm = await fileHandle.requestPermission({ mode: 'readwrite' }).catch(() => 'denied');
+  const file = await fileHandle.getFile();
+  const buf = await file.arrayBuffer();
+
+  frame.contentWindow.postMessage(
+    { type: 'nbs:hello', mode: 'edit', canSaveInPlace: perm === 'granted' },
+    NBS_ORIGIN
+  );
+  frame.contentWindow.postMessage(
+    { type: 'nbs:load', data: buf, filename: file.name, revision: 1 },
+    NBS_ORIGIN, [buf]
+  );
+}
+
+window.addEventListener('message', async (e) => {
+  if (e.origin !== NBS_ORIGIN || e.data.type !== 'nbs:save') return;
+  try {
+    if (await fileHandle.queryPermission({ mode: 'readwrite' }) !== 'granted') {
+      throw Object.assign(new Error('Permission required'), { code: 'permission-prompt' });
+    }
+    const w = await fileHandle.createWritable();
+    await w.write(e.data.data);
+    await w.close();
+    frame.contentWindow.postMessage(
+      { type: 'nbs:saved', revision: e.data.revision },
+      NBS_ORIGIN
+    );
+  } catch (err) {
+    frame.contentWindow.postMessage({
+      type: 'nbs:save-error',
+      revision: e.data.revision,
+      code: err.code || 'write-failed',
+      message: err.message
+    }, NBS_ORIGIN);
+  }
+});
+```
+
+### Parameters and messages
+
+| Parameter | Description |
+| --- | --- |
+| `embed=1` | Enable embed mode |
+| `mode=preview` | Read-only preview (default) |
+| `mode=edit` | Inline editor; requires host save-capability confirmation |
+| `fallback=readonly` | Switch to read-only if in-place save is unavailable (default) |
+| `fallback=download` | Allow editing and save via download when unavailable |
+| `src=URL` | Read-only NBS URL fallback; requires CORS |
+| `parentOrigin=URL` | Optional; restrict accepted parent origin |
+| `autosave=host` | Auto-send saves after edits in edit mode |
+
+| Message | Direction | Description |
+| --- | --- | --- |
+| `nbs:ready` | Editor → Host | Editor initialized |
+| `nbs:hello` | Host → Editor | Mode, save capability, and fallback |
+| `nbs:load` / `nbs:update` | Host → Editor | Send or update NBS (`ArrayBuffer`) |
+| `nbs:loaded` | Editor → Host | Load complete, with song metadata |
+| `nbs:save` | Editor → Host | Edited bytes (`ArrayBuffer`) for the host to persist |
+| `nbs:saved` / `nbs:save-error` | Host → Editor | Save result |
+| `nbs:command` | Host → Editor | `play` / `pause` / `stop` / `save` |
+
+> File System Access API is currently available only in desktop Chromium-based browsers. Other browsers fall back to read-only or download according to `fallback`. Use HTTPS for cross-origin embedding and always validate `event.origin`. The server does not send `X-Frame-Options` by default, so embedding works out of the box; if you use a reverse proxy or custom CSP, allow `frame-ancestors`.
+
 ## 👥 Contributing
 
 Contributions of any size are welcome—reporting bugs, fixing translations, adding features, or suggesting designs.

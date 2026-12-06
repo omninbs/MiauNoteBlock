@@ -72,6 +72,8 @@
     }
 
     function autoSaveLocal() {
+        // 嵌入模式的数据由宿主页面管理, 不写入本机工程库
+        if (N.shared.embed && N.shared.embed.enabled) return;
         try {
             var data = {
                 notes: state.notes,
@@ -523,6 +525,8 @@
     }
 
     function initWelcomeScreen() {
+        // 嵌入模式直接跳过欢迎引导层
+        if (N.shared.embed && N.shared.embed.enabled) return;
         var el = $('welcome-screen');
         if (!el) return;
         var newBtn = $('welcome-new');

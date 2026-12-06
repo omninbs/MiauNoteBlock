@@ -282,10 +282,11 @@
     }
 
     // 应用解析出的 NBS 歌曲数据到编辑器 (resolveMissingCustomInstruments 通过后调用)
-    function applyLoadedSongData(data, file, inputEl) {
+    // options.replaceTab: 嵌入态更新时替换当前标签页, 不新开标签页
+    function applyLoadedSongData(data, file, inputEl, options) {
         if (!data || !data.song) return;
         // 打开文件: 若当前标签页已有内容, 则用新标签页打开
-        tabOpenInNewTabIfNeeded();
+        if (!(options && options.replaceTab)) tabOpenInNewTabIfNeeded();
         var song = data.song;
         state.song = song;
         state.notes = song.notes || [];
@@ -406,7 +407,7 @@
         var _openedTab = tabGetActive();
         if (_openedTab) _openedTab.dirty = false;
         renderTabs();
-        inputEl.value = '';
+        if (inputEl) inputEl.value = '';
     }
 
     function handleSave() {

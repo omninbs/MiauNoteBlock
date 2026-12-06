@@ -1198,6 +1198,13 @@
         this._drawProgressPlayheadMark(ctx, displayTick, this.totalTicks);
     };
 
+    // 只读判定: 嵌入预览 / 宿主不支持原位保存时由 41-embed.js 设置
+    PianoRoll.prototype.isReadOnlyMode = function() {
+        if (this.readOnly) return true;
+        var N = window.WebNBS;
+        return !!(N && N.state && N.state.readonly);
+    };
+
     // ============ 事件绑定 ============
     PianoRoll.prototype._bindEvents = function() {
         var self = this;
@@ -1252,6 +1259,8 @@
         });
         // 歌词临时轨道: 双击片段编辑文本 / 双击空白新建片段
         this.canvas.addEventListener('dblclick', function(e) {
+            // 只读模式不进入歌词编辑
+            if (self.isReadOnlyMode()) return;
             // 音量旋钮双击: 复位到 100%
             if (self._tryVolumeKnobDoubleClick(e)) return;
             self._onLyricLaneDblClick(e);
@@ -4958,6 +4967,9 @@
             return;
         }
 
+        // 只读模式下片段编辑模式整体不可用
+        if (this.segmentsEditMode && this.isReadOnlyMode()) return;
+
         // 片段编辑模式: 片段绘画区内的左键交给片段时间线处理
         // (中键保留原平移逻辑, 与 NBS 模式一致)
         if (this.segmentsEditMode && e.button === 0 && this._segAreaContains(y)) {
@@ -4997,6 +5009,7 @@
         // 歌词轨道行: 片段选中/拖动 (必须在网格/标尺分支之前判定)
         var lyricLane = this._lyricLaneAtY(y);
         if (e.button === 0 && lyricLane >= 0 && x >= pw) {
+            if (this.isReadOnlyMode()) return;
             var lhit = this._hitLyricClip(x, y);
             if (lhit) {
                 this._beginLyricDrag(lhit, x, y);
@@ -5021,6 +5034,7 @@
         // 音频轨道行: 片段选中/拖动 (必须在网格/标尺分支之前判定)
         var audioLane = this._audioLaneAtY(y);
         if (e.button === 0 && audioLane >= 0 && x >= pw) {
+            if (this.isReadOnlyMode()) return;
             var ahit = this._hitAudioClip(x, y);
             if (ahit) {
                 this._beginAudioDrag(ahit, x, y);
@@ -5075,6 +5089,9 @@
                 return;
             }
         }
+
+        // 只读模式: 仅保留平移/进度条/标尺/播放头拖动, 其余编辑与轨道面板操作全部跳过
+        if (this.isReadOnlyMode()) return;
 
         // 左侧音轨信息区按钮点击 (桌面端)
         if (!this.segmentsEditMode && x < pw && y >= this._cfg.timelineHeight && e.button === 0) {
@@ -5253,6 +5270,8 @@
     };
 
     PianoRoll.prototype._onContextMenu = function(e) {
+        // 只读模式不弹编辑菜单
+        if (this.isReadOnlyMode()) { e.preventDefault(); return; }
         // 右键只弹应用内上下文菜单: 不再参与平移, 也不改动 _mouseDown / 播放头
         e.preventDefault();
         e.stopPropagation();
@@ -5791,7 +5810,7 @@
         // 空滚动事件 (部分设备会发出 delta 全为 0 的事件): 直接忽略
         if (!dy && !dx) return;
         // 音轨信息栏音量旋钮: 滚轮微调 (±2)
-        if (!this.segmentsEditMode) {
+        if (!this.segmentsEditMode && !this.isReadOnlyMode()) {
             var wHit = this._hitTestTrackPanel(e.offsetX, e.offsetY);
             if (wHit && wHit.type === 'volume') {
                 var wInfo = this.getTrackInfo(wHit.layer);
@@ -5807,7 +5826,7 @@
         var ay = isFinite(e.offsetY) ? e.offsetY : (this.displayHeight / 2);
 
         // 选中音符 + 悬浮其上: 滚轮调整音调 (Alt = 八度), 优先于滚动/缩放
-        if (!e.ctrlKey && !e.metaKey && !e.shiftKey
+        if (!this.isReadOnlyMode() && !e.ctrlKey && !e.metaKey && !e.shiftKey
             && this._tryWheelPitchAdjust(ax, ay, dy, !!e.altKey)) {
             return;
         }
@@ -5925,6 +5944,34 @@
             this._pinchMidY = (t1.clientY + t2.clientY) / 2 - rect.top;
             this._lastTouchX = this._pinchMidX;
             this._lastTouchY = this._pinchMidY;
+            return;
+        }
+
+        // 只读模式: 单指仅平移/拖动时间栏, 不放置或修改音符
+        if (e.touches.length === 1 && this.isReadOnlyMode()) {
+            var roTouch = e.touches[0];
+            var roRect = this.canvas.getBoundingClientRect();
+            var roX = roTouch.clientX - roRect.left;
+            var roY = roTouch.clientY - roRect.top;
+            this._touchStartX = roX;
+            this._touchStartY = roY;
+            this._lastTouchX = roX;
+            this._lastTouchY = roY;
+            this._touchMoved = false;
+            var roZone = this._timelineZoneAt(roY);
+            if (roZone === 'progress') {
+                this._isDraggingProgressBar = true;
+                this._touchMode = 'progress-drag';
+                this._scrollFromSliderX(roX, true);
+            } else if (roZone === 'ruler') {
+                this._isTimelineDrag = true;
+                this._touchMode = 'timeline-drag';
+                this._timelineDragStartX = roX;
+                this._timelineDragMoved = false;
+                this._timelineDragFloatTick = null;
+            } else {
+                this._touchMode = 'pan';
+            }
             return;
         }
 

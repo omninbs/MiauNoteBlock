@@ -251,6 +251,8 @@
     var _autoSaveIntervalTimer = null;
 
     function startAutoSaveInterval() {
+        // 嵌入模式不启动本地自动保存
+        if (N.shared.embed && N.shared.embed.enabled) return;
         if (_autoSaveIntervalTimer) clearInterval(_autoSaveIntervalTimer);
         _autoSaveIntervalTimer = setInterval(function() {
             // 只在有音符且不在播放时自动保存 (避免播放时序列化阻塞)
@@ -265,6 +267,7 @@
 
     // 播放时保存 (延迟执行, 避免阻塞播放启动)
     function saveOnPlay() {
+        if (N.shared.embed && N.shared.embed.enabled) return;
         if (state.notes && state.notes.length > 0) {
             setTimeout(function() {
                 saveFileToLocalStorage(true);

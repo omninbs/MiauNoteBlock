@@ -2185,26 +2185,30 @@
         resetToNewFile(false);
         syncTrackPanelToggleButton();
 
-        // 启动自动保存定时器 (每 15 秒)
-        startAutoSaveInterval();
+        // 嵌入模式不启动本地自动保存、欢迎层与历史迁移 (由宿主页面管理数据)
+        var embedded = !!(N.shared.embed && N.shared.embed.enabled);
+        if (!embedded) {
+            // 启动自动保存定时器 (每 15 秒)
+            startAutoSaveInterval();
 
-        // 显示欢迎引导界面 (每次打开都显示, 可从引导层恢复上一次的项目)
-        initWelcomeScreen();
+            // 显示欢迎引导界面 (每次打开都显示, 可从引导层恢复上一次的项目)
+            initWelcomeScreen();
 
-        // 迁移旧版 localStorage 历史数据到 IndexedDB, 再清理孤儿文件。
-        // 迁移完成后刷新最近歌曲列表, 之前被标记「已清理」的作品会重新可用。
-        migrateProjectsToIndexedDB().then(function(migrated) {
-            cleanupOrphanedFiles();
-            if (migrated && $('welcome-screen')) {
-                renderWelcomeRecent();
-                updateWelcomeResumeHint();
-            }
-        }).catch(function() {
-            cleanupOrphanedFiles();
-        });
+            // 迁移旧版 localStorage 历史数据到 IndexedDB, 再清理孤儿文件。
+            // 迁移完成后刷新最近歌曲列表, 之前被标记「已清理」的作品会重新可用。
+            migrateProjectsToIndexedDB().then(function(migrated) {
+                cleanupOrphanedFiles();
+                if (migrated && $('welcome-screen')) {
+                    renderWelcomeRecent();
+                    updateWelcomeResumeHint();
+                }
+            }).catch(function() {
+                cleanupOrphanedFiles();
+            });
 
-        // 本地缓存占用检查 (超过阈值时提示用户清理)
-        checkStorageUsage();
+            // 本地缓存占用检查 (超过阈值时提示用户清理)
+            checkStorageUsage();
+        }
 
         // 初始化按钮 Tooltip 系统
         if (window.attachTooltips) window.attachTooltips();
@@ -2213,79 +2217,110 @@
         initBackgroundVideoPicker();
         // 恢复已保存的背景图片 / 视频 (只执行一次)
         initBackgroundMedia();
+
+        // 通知嵌入桥接层: 应用已初始化完成, 可以接收文件
+        N.__inited = true;
+        try {
+            window.dispatchEvent(new CustomEvent('webnbs:ready'));
+        } catch (e) {
+            console.warn('[MiauNoteBlock] 派发 ready 事件失败:', e);
+        }
     }
 
-    // 背景视频选择: 独立于 init() 绑定, 避免 init 中途异常导致无法选择视频
-    function initBackgroundVideoPicker() {
-        var BG_VIDEO_LIMIT_MB = 200;
-        // 视频体积优化: 超过该体积时自动转码为短循环片段 (降低分辨率/码率)
-        var BG_VIDEO_OPTIMIZE_MB = 8;
+    // 视频压缩: 截取前 N 秒 + 限制最长边, 用 MediaRecorder 重新编码为体积更小的 WebM。
+    // 浏览器不支持时 reject, 调用方回退使用原文件。
+    function optimizeBgVideo(file) {
         var BG_VIDEO_MAX_SECONDS = 12;
         var BG_VIDEO_MAX_WIDTH = 1280;
-        var bgVideoInput = $('settings-bg-video');
-        if (!bgVideoInput || bgVideoInput._bgBound) return;
-        bgVideoInput._bgBound = true;
-        bgVideoInput.addEventListener('change', function(e) {
-            var file = e.target.files && e.target.files[0];
-            if (!file) return;
-            if (file.type && file.type.indexOf('video/') !== 0) {
-                if (N.showAppAlert) N.showAppAlert('请选择视频文件。', { title: '背景视频' });
-                bgVideoInput.value = '';
+        return new Promise(function(resolve, reject) {
+            if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) {
+                reject(new Error('当前浏览器不支持视频转码'));
                 return;
             }
-            var mb = file.size / 1048576;
-            if (mb > BG_VIDEO_LIMIT_MB) {
-                if (N.showAppAlert) N.showAppAlert('视频体积约 ' + mb.toFixed(1) + ' MB，超过 ' + BG_VIDEO_LIMIT_MB + ' MB 上限。\n请先用视频工具压缩或截取更短的循环片段。', { title: '背景视频' });
-                bgVideoInput.value = '';
-                return;
-            }
-            // 选择视频即提示性能开销, 由用户决定是否继续
-            var warnMsg = '动态视频背景会持续解码播放，可能带来额外的 CPU/GPU 占用、耗电与发热，'
-                + '低端设备或移动端可能出现卡顿。\n\n当前视频约 ' + mb.toFixed(1) + ' MB。';
-            if (mb > BG_VIDEO_OPTIMIZE_MB) {
-                warnMsg += '\n体积偏大，继续后将自动压缩为 ' + BG_VIDEO_MAX_SECONDS + ' 秒内的短循环片段'
-                    + '（最长边 ' + BG_VIDEO_MAX_WIDTH + 'px），以降低开销。';
-            }
-            warnMsg += '\n\n是否继续使用该视频作为背景？';
-            var confirmP = N.showAppConfirm
-                ? N.showAppConfirm(warnMsg, { title: '背景视频', icon: 'fa-solid fa-triangle-exclamation', okText: '继续使用' })
-                : Promise.resolve(true);
-            confirmP.then(function(ok) {
-                if (!ok) {
-                    bgVideoInput.value = '';
+            var video = document.createElement('video');
+            video.muted = true;
+            video.playsInline = true;
+            video.preload = 'auto';
+            var srcUrl = URL.createObjectURL(file);
+            var settled = false;
+            var timer = null;
+            var cleanup = function() {
+                if (timer) { clearTimeout(timer); timer = null; }
+                try { URL.revokeObjectURL(srcUrl); } catch (e) {}
+                video.removeAttribute('src');
+                try { video.load(); } catch (e) {}
+            };
+            var fail = function(err) {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                reject(err);
+            };
+            var done = function(blob) {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                resolve(blob);
+            };
+            video.onerror = function() { fail(new Error('视频解码失败')); };
+            video.onloadedmetadata = function() {
+                var duration = Math.min(video.duration || BG_VIDEO_MAX_SECONDS, BG_VIDEO_MAX_SECONDS);
+                var scale = Math.min(1, BG_VIDEO_MAX_WIDTH / (video.videoWidth || BG_VIDEO_MAX_WIDTH));
+                var w = Math.max(2, Math.round((video.videoWidth || BG_VIDEO_MAX_WIDTH) * scale));
+                var h = Math.max(2, Math.round((video.videoHeight || 720) * scale));
+                var canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                var ctx = canvas.getContext('2d');
+                var stream;
+                try {
+                    stream = canvas.captureStream(24);
+                } catch (e) {
+                    fail(e);
                     return;
                 }
-                // 体积较大时先转码压缩, 失败则回退使用原文件
-                var prepareP = (mb > BG_VIDEO_OPTIMIZE_MB)
-                    ? optimizeBgVideo(file).catch(function(err) {
-                        console.warn('[Background] 视频压缩失败, 使用原文件:', err);
-                        return null;
-                    })
-                    : Promise.resolve(null);
-                return prepareP.then(function(optimized) {
-                    var useFile = optimized || file;
-                    var note = optimized
-                        ? '已压缩: ' + mb.toFixed(1) + ' MB → ' + (optimized.size / 1048576).toFixed(1) + ' MB'
-                        : '';
-                    applyPageBgVideo(useFile);
-                    return _bgPut('video', useFile).then(function() {
-                        updateBgVideoMeta(file.name, useFile.size, note);
-                        try {
-                            localStorage.setItem('bg_video_name', file.name);
-                            localStorage.setItem('bg_video_size', String(useFile.size));
-                        } catch(err) {}
-                    }).catch(function() {
-                        // 存储失败 (配额不足): 本次仍可预览, 但刷新后失效
-                        updateBgVideoMeta(file.name, useFile.size, note);
-                        var meta = $('settings-bg-video-meta');
-                        if (meta) meta.textContent += ' · 本地存储空间不足，刷新后需重新选择';
-                    });
-                });
-            }).catch(function(err) {
-                console.warn('[Background] 应用背景视频失败:', err);
-                if (N.showAppAlert) N.showAppAlert('无法使用该视频作为背景，请换一个视频文件。', { title: '背景视频' });
-            });
+                var mime = '';
+                var candidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+                for (var i = 0; i < candidates.length; i++) {
+                    if (MediaRecorder.isTypeSupported(candidates[i])) { mime = candidates[i]; break; }
+                }
+                var recorder;
+                try {
+                    recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 1500000 } : undefined);
+                } catch (e2) {
+                    fail(e2);
+                    return;
+                }
+                var chunks = [];
+                recorder.ondataavailable = function(ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+                recorder.onstop = function() {
+                    var blob = new Blob(chunks, { type: 'video/webm' });
+                    if (!blob.size) { fail(new Error('转码结果为空')); return; }
+                    done(blob);
+                };
+                var draw = function() {
+                    if (settled || video.paused || video.ended) return;
+                    ctx.drawImage(video, 0, 0, w, h);
+                    requestAnimationFrame(draw);
+                };
+                video.onended = function() {
+                    if (recorder.state !== 'inactive') recorder.stop();
+                };
+                recorder.start();
+                video.play().then(function() {
+                    draw();
+                    timer = setTimeout(function() {
+                        if (recorder.state !== 'inactive') recorder.stop();
+                    }, duration * 1000 + 200);
+                }).catch(fail);
+            };
+            video.src = srcUrl;
         });
+    }
+
+    // 兼容旧入口: 背景图片/视频的选择与恢复统一由 initBackgroundMedia() 处理
+    function initBackgroundVideoPicker() {
+        initBackgroundMedia();
     }
 
     // 恢复已保存的背景图片 / 视频 (IndexedDB), 并迁移旧版 localStorage 图片。
@@ -2296,11 +2331,16 @@
         _bgMediaRestored = true;
         var bgLayer = $('page-bg');
         var bgVideo = $('page-bg-video');
+        var bgMediaInput = $('settings-bg-media');
+        var bgMediaClear = $('settings-bg-media-clear');
         var panelOpacitySlider = $('settings-panel-opacity');
         var trackPanelOpacitySlider = $('settings-track-panel-opacity');
         var currentBgImage = null;
         var currentBgVideo = null;
         var currentVideoUrl = null;
+        var BG_VIDEO_LIMIT_MB = 200;
+        // 视频体积优化: 超过该体积时自动转码为短循环片段 (降低分辨率/码率)
+        var BG_VIDEO_OPTIMIZE_MB = 8;
 
         var BG_DB = 'webnbs_bg';
         function openDb() {
@@ -2333,6 +2373,16 @@
                     tx.onerror = function(e) { reject(e.target.error); };
                 });
             });
+        }
+        function bgDelete(key) {
+            return openDb().then(function(db) {
+                return new Promise(function(resolve) {
+                    var tx = db.transaction(['kv'], 'readwrite');
+                    tx.objectStore('kv').delete(key);
+                    tx.oncomplete = function() { resolve(); };
+                    tx.onerror = function() { resolve(); };
+                });
+            }).catch(function() {});
         }
 
         function syncPanelAlpha() {
@@ -2392,15 +2442,14 @@
             syncBgActiveState();
         }
         function updateFilename(name) {
-            var el = $('settings-bg-filename');
+            var el = $('settings-bg-media-filename');
             if (el) el.textContent = name ? ('已选择: ' + name) : '';
         }
-        function updateVideoMeta(name, size) {
-            var nameEl = $('settings-bg-video-filename');
+        function updateVideoMeta(name, size, extra) {
+            var nameEl = $('settings-bg-media-filename');
             var row = $('settings-bg-video-meta-row');
             var meta = $('settings-bg-video-meta');
             if (!name) {
-                if (nameEl) nameEl.textContent = '';
                 if (row) row.style.display = 'none';
                 if (meta) meta.textContent = '';
                 return;
@@ -2411,6 +2460,7 @@
                 var mb = (size || 0) / 1048576;
                 var s = '视频 ' + (mb >= 10 ? mb.toFixed(1) : mb.toFixed(2)) + ' MB';
                 s += ' · 自动静音循环 · 仅保存在本机';
+                if (extra) s += ' · ' + extra;
                 if (mb > 30) s += ' · 体积较大，建议换成 10 秒内的短循环视频';
                 meta.textContent = s;
             }
@@ -2452,6 +2502,141 @@
             }
         }).catch(function(err) {
             console.warn('[Background] 恢复背景媒体失败:', err);
+        });
+
+        // ---- 选择背景图片 ----
+        // 图片与视频互斥: 选图片会清掉已有视频, 避免两层背景叠加
+        function selectImage(file) {
+            var reader = new FileReader();
+            reader.onload = function(ev) {
+                var dataUrl = ev.target.result;
+                applyImage(dataUrl);
+                bgPut('image', dataUrl).catch(function() {});
+                updateFilename(file.name);
+                try { localStorage.setItem('bg_filename', file.name); } catch (e) {}
+                // 清除视频背景
+                applyVideo(null);
+                bgDelete('video');
+                updateVideoMeta('', 0);
+                try {
+                    localStorage.removeItem('bg_video_name');
+                    localStorage.removeItem('bg_video_size');
+                } catch (e) {}
+            };
+            reader.onerror = function() {
+                if (N.showAppAlert) N.showAppAlert('无法读取该图片文件，请换一个试试。', { title: '背景图片' });
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // ---- 选择背景视频: 先提示性能开销, 体积偏大时自动压缩 ----
+        function selectVideo(file) {
+            var mb = file.size / 1048576;
+            if (mb > BG_VIDEO_LIMIT_MB) {
+                if (N.showAppAlert) N.showAppAlert('视频体积约 ' + mb.toFixed(1) + ' MB，超过 ' + BG_VIDEO_LIMIT_MB + ' MB 上限。\n请先用视频工具压缩或截取更短的循环片段。', { title: '背景视频' });
+                return;
+            }
+            var warnMsg = '动态视频背景会持续解码播放，可能带来额外的 CPU/GPU 占用、耗电与发热，'
+                + '低端设备或移动端可能出现卡顿。\n\n当前视频约 ' + mb.toFixed(1) + ' MB。';
+            if (mb > BG_VIDEO_OPTIMIZE_MB) {
+                warnMsg += '\n体积偏大，继续后将自动压缩为 12 秒内的短循环片段（最长边 1280px），以降低开销。';
+            }
+            warnMsg += '\n\n是否继续使用该视频作为背景？';
+            var confirmP = N.showAppConfirm
+                ? N.showAppConfirm(warnMsg, { title: '背景视频', icon: 'fa-solid fa-triangle-exclamation', okText: '继续使用' })
+                : Promise.resolve(true);
+            confirmP.then(function(ok) {
+                if (!ok) return;
+                // 体积较大时先转码压缩, 失败则回退使用原文件
+                var prepareP = (mb > BG_VIDEO_OPTIMIZE_MB)
+                    ? optimizeBgVideo(file).catch(function(err) {
+                        console.warn('[Background] 视频压缩失败, 使用原文件:', err);
+                        return null;
+                    })
+                    : Promise.resolve(null);
+                return prepareP.then(function(optimized) {
+                    var useFile = optimized || file;
+                    var note = optimized
+                        ? '已压缩: ' + mb.toFixed(1) + ' MB → ' + (optimized.size / 1048576).toFixed(1) + ' MB'
+                        : '';
+                    // 清除图片背景
+                    applyImage(null);
+                    bgDelete('image');
+                    updateFilename('');
+                    try { localStorage.removeItem('bg_filename'); } catch (e) {}
+                    applyVideo(useFile);
+                    return bgPut('video', useFile).then(function() {
+                        updateVideoMeta(file.name, useFile.size, note);
+                        try {
+                            localStorage.setItem('bg_video_name', file.name);
+                            localStorage.setItem('bg_video_size', String(useFile.size));
+                        } catch (err) {}
+                    }).catch(function() {
+                        // 存储失败 (配额不足): 本次仍可预览, 但刷新后失效
+                        updateVideoMeta(file.name, useFile.size, note);
+                        var meta = $('settings-bg-video-meta');
+                        if (meta) meta.textContent += ' · 本地存储空间不足，刷新后需重新选择';
+                    });
+                });
+            }).catch(function(err) {
+                console.warn('[Background] 应用背景视频失败:', err);
+                if (N.showAppAlert) N.showAppAlert('无法使用该视频作为背景，请换一个视频文件。', { title: '背景视频' });
+            });
+        }
+
+        // ---- 统一文件选择器: 按文件类型分流到图片 / 视频 ----
+        if (bgMediaInput && !bgMediaInput._bgBound) {
+            bgMediaInput._bgBound = true;
+            bgMediaInput.addEventListener('change', function(e) {
+                var file = e.target.files && e.target.files[0];
+                if (!file) return;
+                var type = file.type || '';
+                var name = (file.name || '').toLowerCase();
+                if (type.indexOf('image/') === 0) {
+                    selectImage(file);
+                } else if (type.indexOf('video/') === 0) {
+                    selectVideo(file);
+                } else if (/\.(png|jpe?g|gif|webp|bmp|avif|svg)$/.test(name)) {
+                    // 部分系统对未知扩展名返回空 type, 用扩展名兜底
+                    selectImage(file);
+                } else if (/\.(mp4|webm|mov|m4v|ogv|avi|mkv)$/.test(name)) {
+                    selectVideo(file);
+                } else if (N.showAppAlert) {
+                    N.showAppAlert('请选择图片或视频文件。', { title: '背景' });
+                }
+                // 允许重复选择同一个文件
+                bgMediaInput.value = '';
+            });
+        }
+
+        // ---- 清除背景: 图片与视频一起移除 ----
+        if (bgMediaClear && !bgMediaClear._bgBound) {
+            bgMediaClear._bgBound = true;
+            bgMediaClear.addEventListener('click', function() {
+                applyImage(null);
+                applyVideo(null);
+                bgDelete('image');
+                bgDelete('video');
+                updateFilename('');
+                updateVideoMeta('', 0);
+                if (bgMediaInput) bgMediaInput.value = '';
+                try {
+                    localStorage.removeItem('bg_filename');
+                    localStorage.removeItem('bg_video_name');
+                    localStorage.removeItem('bg_video_size');
+                } catch (e) {}
+            });
+        }
+
+        // 页面隐藏时暂停背景视频, 降低解码与电量消耗
+        document.addEventListener('visibilitychange', function() {
+            if (!bgVideo || !currentBgVideo) return;
+            if (document.hidden) {
+                bgVideo.pause();
+            } else {
+                var p = bgVideo.play();
+                if (p && p.catch) p.catch(function() {});
+            }
         });
     }
 

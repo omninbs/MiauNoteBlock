@@ -128,6 +128,122 @@ node build_local.js    # Windows 下也可直接双击 build_local.bat
 
 产物在 `blbl-toy/`：20 个 OGG 音色样本以 base64 内嵌，双击 `index.html` 即可在 `file://` 下打开，**不需要服务器，也不需要安装**。
 
+## 🧩 嵌入到其他网站
+
+MiauNoteBlock 支持通过 `iframe` 嵌入，可作为**只读预览**或**内嵌编辑器**使用。NBS 文件通过 `postMessage` 传递，不会上传到服务器。
+
+### 只读预览（零 JS）
+
+```html
+<iframe
+  src="https://nbs.kemya.net/?embed=1&mode=preview&src=https://example.com/song.nbs"
+  style="width:100%;height:520px;border:0"
+  loading="lazy"
+  title="NBS Preview"></iframe>
+```
+
+`src` 指向的 NBS 文件需要允许跨域访问（CORS），适合静态页面快速展示。
+
+### 通过 postMessage 传入与更新
+
+宿主页面收到 `nbs:ready` 后发送 `nbs:load`；文件变化时再发送 `nbs:update`。`ArrayBuffer` 通过 transfer 零拷贝传递。
+
+```html
+<iframe id="nbs" src="https://nbs.kemya.net/?embed=1&mode=preview"
+        style="width:100%;height:520px;border:0"></iframe>
+<script>
+const NBS_ORIGIN = 'https://nbs.kemya.net';
+const frame = document.getElementById('nbs');
+
+window.addEventListener('message', async (e) => {
+  if (e.origin !== NBS_ORIGIN) return;
+  if (e.data.type === 'nbs:ready') {
+    const buf = await fetch('/song.nbs').then(r => r.arrayBuffer());
+    frame.contentWindow.postMessage(
+      { type: 'nbs:load', data: buf, filename: 'song.nbs', revision: 1 },
+      NBS_ORIGIN, [buf]
+    );
+  }
+});
+</script>
+```
+
+### 内嵌编辑与原位保存
+
+`mode=edit` 时编辑器默认只读，宿主发送 `nbs:hello { canSaveInPlace: true }` 后才解锁编辑。保存时编辑器发送 `nbs:save`，由宿主使用 File System Access API 写回原文件：
+
+```js
+const NBS_ORIGIN = 'https://nbs.kemya.net';
+const frame = document.getElementById('nbs');
+let fileHandle = null;
+
+async function openLocalNbs() {
+  [fileHandle] = await showOpenFilePicker({
+    types: [{ description: 'NBS', accept: { 'application/octet-stream': ['.nbs'] } }]
+  });
+  const perm = await fileHandle.requestPermission({ mode: 'readwrite' }).catch(() => 'denied');
+  const file = await fileHandle.getFile();
+  const buf = await file.arrayBuffer();
+
+  frame.contentWindow.postMessage(
+    { type: 'nbs:hello', mode: 'edit', canSaveInPlace: perm === 'granted' },
+    NBS_ORIGIN
+  );
+  frame.contentWindow.postMessage(
+    { type: 'nbs:load', data: buf, filename: file.name, revision: 1 },
+    NBS_ORIGIN, [buf]
+  );
+}
+
+window.addEventListener('message', async (e) => {
+  if (e.origin !== NBS_ORIGIN || e.data.type !== 'nbs:save') return;
+  try {
+    if (await fileHandle.queryPermission({ mode: 'readwrite' }) !== 'granted') {
+      throw Object.assign(new Error('需要重新授权'), { code: 'permission-prompt' });
+    }
+    const w = await fileHandle.createWritable();
+    await w.write(e.data.data);
+    await w.close();
+    frame.contentWindow.postMessage(
+      { type: 'nbs:saved', revision: e.data.revision },
+      NBS_ORIGIN
+    );
+  } catch (err) {
+    frame.contentWindow.postMessage({
+      type: 'nbs:save-error',
+      revision: e.data.revision,
+      code: err.code || 'write-failed',
+      message: err.message
+    }, NBS_ORIGIN);
+  }
+});
+```
+
+### 参数与消息
+
+| 参数 | 说明 |
+| --- | --- |
+| `embed=1` | 启用嵌入模式 |
+| `mode=preview` | 只读预览（默认） |
+| `mode=edit` | 内嵌编辑器，需宿主确认保存能力 |
+| `fallback=readonly` | 宿主不支持原位保存时切换只读（默认） |
+| `fallback=download` | 宿主不支持时允许编辑，保存走下载 |
+| `src=URL` | 只读预览的 NBS 直链兜底，需 CORS |
+| `parentOrigin=URL` | 可选，限定接收消息的父页来源 |
+| `autosave=host` | 编辑模式内容变化后自动回传保存 |
+
+| 消息 | 方向 | 说明 |
+| --- | --- | --- |
+| `nbs:ready` | 编辑器 → 宿主 | 编辑器初始化完成 |
+| `nbs:hello` | 宿主 → 编辑器 | 告知模式、是否可原位保存、降级方式 |
+| `nbs:load` / `nbs:update` | 宿主 → 编辑器 | 传入或更新 NBS（`ArrayBuffer`） |
+| `nbs:loaded` | 编辑器 → 宿主 | 加载完成，附歌曲元信息 |
+| `nbs:save` | 编辑器 → 宿主 | 编辑结果（`ArrayBuffer`），由宿主落盘 |
+| `nbs:saved` / `nbs:save-error` | 宿主 → 编辑器 | 保存结果 |
+| `nbs:command` | 宿主 → 编辑器 | `play` / `pause` / `stop` / `save` |
+
+> File System Access API 目前仅桌面 Chromium 系支持；其他浏览器会按 `fallback` 切换为只读或下载。跨域嵌入请使用 HTTPS，并始终校验 `event.origin`。服务端默认不发送 `X-Frame-Options`，可直接嵌入；若使用反向代理或自定义 CSP，请允许 `frame-ancestors`。
+
 ## 👥 参与贡献
 
 欢迎任何规模的贡献——报 Bug、修翻译、加功能、提设计建议都行。

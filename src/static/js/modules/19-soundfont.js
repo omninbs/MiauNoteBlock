@@ -148,16 +148,19 @@
         var btn = $('privacy-popup-agree');
         if (!mask || !btn) return;
 
+        // 嵌入模式不显示隐私弹窗与更新日志 (由宿主页面承担告知义务)
+        var embedded = !!(N.shared.embed && N.shared.embed.enabled);
+
         // 拉取服务器配置
         fetch('/api/config').then(function(r) { return r.json(); }).then(function(cfg) {
             if (cfg && cfg.release) {
-                showReleaseNotes(cfg.release);
+                if (!embedded) showReleaseNotes(cfg.release);
                 // 同步"关于"弹窗版本号 (与 config.yaml 的 release.version 保持一致)
                 var aboutVer = $('about-version');
                 if (aboutVer && cfg.release.version) aboutVer.textContent = cfg.release.version;
             }
             // 公开模式且首次访问才显示隐私弹窗
-            if (!alreadyAgreed && cfg && cfg.privacy && cfg.privacy.enabled && cfg.is_public) {
+            if (!embedded && !alreadyAgreed && cfg && cfg.privacy && cfg.privacy.enabled && cfg.is_public) {
                 // 政策正文: 优先使用服务端 config.yaml 提供的文本, 未提供则沿用页面内置的完整政策
                 if (msgEl && cfg.privacy.message) {
                     msgEl.textContent = String(cfg.privacy.message);
@@ -169,7 +172,7 @@
         }).catch(function() {
             // 离线打开 (file:// 协议) 或配置接口不可用时, 同样展示隐私声明:
             // 正文使用页面内置的完整政策 (同时覆盖"在线访问"与"离线软件"两种使用方式)
-            if (!alreadyAgreed) mask.style.display = 'flex';
+            if (!embedded && !alreadyAgreed) mask.style.display = 'flex';
         });
 
         btn.addEventListener('click', function() {

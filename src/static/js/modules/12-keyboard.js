@@ -993,6 +993,23 @@
                 return;
             }
 
+            // 只读模式: 仅保留播放/停止, 其余编辑快捷键全部忽略
+            if (state.readonly) {
+                if (!isEditableTarget(e.target)) {
+                    if (e.code === 'Space' && !e.repeat) {
+                        e.preventDefault();
+                        handlePlayToggle();
+                        return;
+                    }
+                    if (e.key === 'Escape') {
+                        e.preventDefault();
+                        handleStop();
+                        return;
+                    }
+                }
+                return;
+            }
+
             var editableTarget = isEditableTarget(e.target);
 
             // ---- 片段编辑快捷键 (仅片段模式, 输入框内不拦截) ----

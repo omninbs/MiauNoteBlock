@@ -105,17 +105,13 @@ auto_update:
   # Source repository (owner/repo), must match the GitHub Webhook repository
   # Point this at your fork, otherwise pushes are ignored
   repo: "omninbs/MiauNoteBlock"
-  # Source branch: used when the repo has no Release/tag, and to filter push events
+  # Source branch: updates always follow this branch head; push events must match
   branch: "main"
   # Update mode:
   #   off     - no auto-update; pull and restart manually (default)
   #   poll    - poll the remote version, download and restart on a new version
-  #   webhook - triggered by GitHub Release/Push after signature verification
+  #   webhook - triggered by GitHub Push after signature verification
   mode: "off"
-  # Subscribed channels (multi-select): release (plain versions) / all /
-  # any other string matches as a tag substring (e.g. aaaa matches v1.4.0-aaaa)
-  # Only the highest version in the selected range is installed; default: release
-  channels: ["release"]
   # Poll mode: random wait within [min, max] after each check, default 1-2 days
   # Durations accept seconds or 90s / 30m / 12h / 1d
   poll:

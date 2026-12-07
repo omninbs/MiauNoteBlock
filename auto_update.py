@@ -6,9 +6,8 @@ service and updates stay independent.
 When the file exists and auto_update.mode is not off, install() registers the webhook route and
 starts scheduling; only install(app) and release_info() are exposed externally; after deleting this
 file, the service keeps running without retaining routes, threads, or state. Versions are resolved
-from GitHub Releases, tags, and branch heads by subscription channel, and only the highest one is
-installed; after an update, user configuration and local data are preserved, the service is
-restarted, and the backup is kept for manual rollback.
+from the configured branch head, and a new commit is installed; after an update, user configuration
+and local data are preserved, the service is restarted, and the backup is kept for manual rollback.
 """
 import hashlib
 import hmac
@@ -38,12 +37,6 @@ MODES = ('off', 'poll', 'webhook')
 DEFAULT_REPO = 'omninbs/MiauNoteBlock'
 DEFAULT_BRANCH = 'main'
 DEFAULT_WINDOW = (86400, 172800)
-# Version stage levels: larger numbers are newer; rc belongs to the beta channel
-_STAGES = {'alpha': 0, 'beta': 1, 'rc': 2, 'release': 3}
-_STAGE_CHANNELS = {'alpha': 'alpha', 'beta': 'beta', 'rc': 'beta', 'release': 'release'}
-# Unknown suffixes are treated as prereleases at the same level as beta; a release still wins for
-# the same version number
-_CUSTOM_STAGE = 1
 
 STATE_FILE = '.auto_update_state.json'
 LOCK_FILE = '.auto_update.lock'
@@ -130,34 +123,14 @@ def _window(value, default):
     return max(low, 60), max(high, 60)
 
 
-def _channels(value):
-    """Parse the list of subscribed channels
-
-    Allows any tag suffix to be configured without enumerating channel names in advance.
-
-    Accepts a list or a comma/whitespace-separated string; converts to lowercase and removes
-    duplicates, ignoring empty items; defaults to [release] when no valid items remain; release and
-    all are reserved names.
-    """
-    items = re.split(r'[\s,]+', value) if isinstance(value, str) else value
-    if not isinstance(items, (list, tuple)):
-        return ['release']
-    picked = []
-    for item in items:
-        name = str(item).strip().lower()
-        if name and name not in picked:
-            picked.append(name)
-    return picked or ['release']
-
-
 def _load_settings():
     """Read and normalize the auto_update configuration
 
     Reduces user configuration to the shape scheduling logic can use directly.
 
     mode accepts only off / poll / webhook, with unknown values treated as off; --auto-update forces
-    poll; legacy enabled and interval settings are supported; channels is non-empty, and both wait
-    windows are (lower, upper) seconds.
+    poll; legacy enabled and interval settings are supported; both wait windows are
+    (lower, upper) seconds.
     """
     section = _read_yaml().get('auto_update')
     raw = section if isinstance(section, dict) else {}
@@ -180,7 +153,6 @@ def _load_settings():
         'repo': str(raw.get('repo') or DEFAULT_REPO).strip() or DEFAULT_REPO,
         'branch': str(raw.get('branch') or DEFAULT_BRANCH).strip() or DEFAULT_BRANCH,
         'mode': mode,
-        'channels': _channels(raw.get('channels')),
         'poll': _window(poll.get('interval', raw.get('interval')), DEFAULT_WINDOW),
         'webhook': {
             'secret': secret if secret.strip() else '',
@@ -246,81 +218,21 @@ def release_info():
 
 
 # ============ Version model ============
-def _version_key(tag, prerelease=False):
-    """Parse a tag's version key, channel, and stage
+def _version_candidate(repo, branch, sha, notes=''):
+    """Build a description for the current branch head
 
-    Lets any suffix participate in comparison while preserving the existing alpha/beta/rc/release
-    order.
+    Lets scheduling and state logic compare installation identity and build the download URL.
 
-    The version key is (4 numeric parts, stage level, stage number); alpha < beta < rc < release,
-    and unknown suffixes rank with beta; the key is None when the tag contains no number; the stage
-    is release/alpha/beta/rc/custom, and the suffix text is returned as well.
+    Identity is branch@sha and version is branch@short-sha; the archive follows the branch head.
     """
-    text = str(tag or '').strip().lstrip('vV')
-    match = re.search(r'\d+(?:\.\d+)*', text)
-    if not match:
-        return None, 'release', 'release', ''
-    numbers = [int(part) for part in match.group(0).split('.')][:4]
-    numbers += [0] * (4 - len(numbers))
-    suffix = text[match.end():].strip().lstrip('._-+').strip().lower()
-    stage = 'release'
-    for name in ('alpha', 'beta', 'rc'):
-        if re.search(r'(?:^|[._-])' + name + r'(?:[._-]?\d+)?$', text, re.I):
-            stage = name
-            break
-    if stage == 'release' and prerelease and not suffix:
-        stage = 'beta'
-    if stage == 'release' and suffix:
-        stage = 'custom'
-    number = 0
-    marker = None
-    if stage == 'custom':
-        marker = re.search(r'(\d+)$', suffix)
-    elif stage != 'release':
-        marker = re.search(stage + r'[._-]?(\d+)', text, re.I)
-    if marker:
-        number = int(marker.group(1))
-    if stage == 'custom':
-        return tuple(numbers + [_CUSTOM_STAGE, number]), suffix, stage, suffix
-    return tuple(numbers + [_STAGES[stage], number]), _STAGE_CHANNELS[stage], stage, suffix
-
-
-def _version_candidate(source, repo, tag='', branch='', sha='', prerelease=False,
-                       notes='', url=''):
-    """Build a comparable description for a release, tag, or branch version
-
-    Lets scheduling logic use one data structure to determine version precedence and download URLs.
-
-    Returns None when a tag has no parseable version number; branch versions have no version key and
-    use the commit sha as identity; stage and suffix are used only for subscription matching.
-    """
-    if tag:
-        key, channel, stage, suffix = _version_key(tag, prerelease)
-        if key is None:
-            return None
-        version = tag[1:] if tag[:1] in ('v', 'V') else tag
-        identity = '%s:%s' % (channel, tag)
-        archive = 'https://github.com/%s/archive/refs/tags/%s.zip' % (
-            repo, quote(tag, safe=''))
-    else:
-        key, channel, stage, suffix = None, 'release', 'release', ''
-        version = '%s@%s' % (branch, (sha or '')[:7])
-        identity = '%s@%s' % (branch, sha)
-        archive = 'https://github.com/%s/archive/refs/heads/%s.zip' % (
-            repo, quote(branch, safe=''))
     return {
-        'source': source,
-        'identity': identity,
-        'version': version,
-        'tag': tag,
+        'identity': '%s@%s' % (branch, sha),
+        'version': '%s@%s' % (branch, (sha or '')[:7]),
         'sha': sha,
-        'channel': channel,
-        'stage': stage,
-        'suffix': suffix,
-        'sort_key': key,
         'notes': notes,
-        'url': url,
-        'archive': archive,
+        'url': '',
+        'archive': 'https://github.com/%s/archive/refs/heads/%s.zip' % (
+            repo, quote(branch, safe='')),
     }
 
 
@@ -336,101 +248,34 @@ def _github_json(path):
     ).decode('utf-8'))
 
 
-def _remote_versions(repo, branch):
-    """Return the preferred remote source and its candidates
+def _remote_head(repo, branch):
+    """Return the current commit at the configured branch head
 
-    Applies the Releases -> tags -> branch-head fallback in one place.
+    Makes every check follow one branch instead of releases or tags.
 
-    Returns (level, candidates); branch candidates appear only when no release or tag parses.
+    Returns a candidate, or None when the API response has no sha; raises on network or JSON errors.
     """
-    data = _github_json('%s/releases?per_page=30' % repo)
-    items = []
-    for raw in data if isinstance(data, list) else []:
-        if not isinstance(raw, dict) or raw.get('draft'):
-            continue
-        candidate = _version_candidate(
-            'release', repo, tag=str(raw.get('tag_name') or '').strip(),
-            prerelease=bool(raw.get('prerelease')),
-            notes=str(raw.get('body') or '').strip(),
-            url=str(raw.get('html_url') or ''),
-        )
-        if candidate:
-            items.append(candidate)
-    if items:
-        return 'release', items
-    data = _github_json('%s/tags?per_page=100' % repo)
-    items = []
-    for raw in data if isinstance(data, list) else []:
-        if not isinstance(raw, dict):
-            continue
-        commit = raw.get('commit') if isinstance(raw.get('commit'), dict) else {}
-        candidate = _version_candidate(
-            'tag', repo, tag=str(raw.get('name') or '').strip(),
-            sha=str(commit.get('sha') or ''),
-        )
-        if candidate:
-            items.append(candidate)
-    if items:
-        return 'tag', items
     data = _github_json('%s/commits/%s' % (repo, quote(branch, safe='')))
     sha = str(data.get('sha') or '') if isinstance(data, dict) else ''
     if not sha:
-        return 'branch', []
+        return None
     commit = data.get('commit') if isinstance(data.get('commit'), dict) else {}
     notes = str(commit.get('message') or '').splitlines()
-    return 'branch', [_version_candidate(
-        'branch', repo, branch=branch, sha=sha,
-        notes=notes[0] if notes else '',
-    )]
-
-
-def _matches_channel(candidate, channels):
-    """Determine whether a version falls within the subscription scope
-
-    Lets a version match either a built-in channel name or any tag substring.
-
-    all matches everything; release matches only versions without a suffix; other names match the
-    full tag case-insensitively as substrings; rc remains a prerelease alias for beta.
-    """
-    if 'all' in channels:
-        return True
-    if candidate.get('stage') == 'release':
-        return 'release' in channels
-    names = [name for name in channels if name not in ('release', 'all')]
-    if not candidate.get('suffix'):
-        return candidate.get('channel') in channels
-    tag = str(candidate.get('tag') or '').lower()
-    return any(name in tag for name in names) or (
-        candidate.get('stage') == 'rc' and 'beta' in names
-    )
+    return _version_candidate(repo, branch, sha, notes[0] if notes else '')
 
 
 def _resolve_target(settings):
-    """Select the version to deploy according to subscribed channels
+    """Select the branch head to deploy
 
-    Centralizes source fallback and channel filtering so scheduling only cares whether a target
-    exists.
+    Centralizes remote lookup so scheduling only cares whether a target exists.
 
-    Releases come first, then tags, and the branch head is used only when both are empty; filtering
-    by subscription applies within one source only, with no fallback to another source on no match;
-    returns the highest version key among them, or None when no version is available.
+    Returns the current branch head, or None when the lookup fails.
     """
-    repo, channels = settings['repo'], settings['channels']
     try:
-        level, items = _remote_versions(repo, settings['branch'])
+        return _remote_head(settings['repo'], settings['branch'])
     except Exception as e:
-        print('[update] Failed to fetch remote versions: %s' % e, flush=True)
+        print('[update] Failed to fetch the remote branch head: %s' % e, flush=True)
         return None
-    if level == 'branch':
-        branch = items[0] if items else None
-        accepted = branch and ('release' in channels or 'all' in channels)
-        return branch if accepted else None
-    picked = [item for item in items if _matches_channel(item, channels)]
-    if not picked:
-        print('[update] Remote returned %d %s candidates, but none match the subscribed channels (%s)'
-              % (len(items), level, '/'.join(channels)), flush=True)
-        return None
-    return max(picked, key=lambda item: item['sort_key'])
 
 
 # ============ State ============
@@ -482,22 +327,17 @@ def _now_text():
 
 
 def _state_entry(candidate):
-    """Build a state record for a candidate version
+    """Build a state record for a branch-head candidate
 
     Lets the frontend and the next scheduling run reuse the installed and latest versions in the
     state file.
 
-    Includes identity, version, channel, source, tag, sha, version key, release notes, and url; the
-    version key is stored as a list.
+    Includes identity, version, sha, release notes, and url.
     """
     return {
         'identity': candidate['identity'],
         'version': candidate['version'],
-        'channel': candidate['channel'],
-        'source': candidate['source'],
-        'tag': candidate['tag'],
         'sha': candidate['sha'],
-        'sort_key': list(candidate['sort_key']) if candidate['sort_key'] else None,
         'notes': candidate['notes'],
         'url': candidate['url'],
         'at': _now_text(),
@@ -525,43 +365,15 @@ def _local_baseline():
 
     Prevents the first check from replacing the entire directory with the remote version.
 
-    Prefers the nearest tag, otherwise uses the branch head; returns an empty dictionary without git
-    information, leaving fallback to the caller.
+    Uses the local HEAD commit as identity; returns an empty dictionary without git information.
     """
     sha = _git('rev-parse', 'HEAD')
     if not sha:
         return {}
-    tag = _git('describe', '--tags', '--abbrev=0')
-    candidate = _version_candidate(
-        'tag', _SETTINGS['repo'], tag=tag, sha=sha
-    ) if tag else None
-    if candidate:
-        entry = _state_entry(candidate)
-    else:
-        entry = _state_entry(_version_candidate(
-            'branch', _SETTINGS['repo'], branch=_SETTINGS['branch'], sha=sha))
+    entry = _state_entry(_version_candidate(
+        _SETTINGS['repo'], _SETTINGS['branch'], sha))
     entry['baseline'] = True
     return entry
-
-
-def _is_newer(target, installed):
-    """Determine whether the target version is newer than the installed one
-
-    Blocks duplicates and downgrades before installation.
-
-    Compares versions when both sides have version keys; treats a target-only key as alignment to a
-    release; compares branch targets by commit identity.
-    """
-    target_key = target.get('sort_key')
-    try:
-        installed_key = tuple(int(part) for part in installed.get('sort_key') or [])
-    except (TypeError, ValueError):
-        installed_key = None
-    if target_key and installed_key:
-        return target_key > installed_key
-    if target_key:
-        return True
-    return target['identity'] != installed.get('identity')
 
 
 # ============ Network and files ============
@@ -885,14 +697,14 @@ def _perform_update(target, state):
             low, high = _SETTINGS['webhook']['cooldown']
             state['cooldown_until'] = time.time() + random.uniform(low, high)
         _write_state(state)
-        print('[update] Installed %s (%s)' % (target['version'], target['channel']), flush=True)
+        print('[update] Installed %s' % target['version'], flush=True)
         return backup_path
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def _check_and_update(seed_missing=True):
-    """Check the subscribed version and deploy once
+    """Check the latest version and deploy once
 
     Combines baseline establishment, downgrade protection, and installation into one complete
     decision.
@@ -926,12 +738,7 @@ def _check_and_update(seed_missing=True):
         _write_state(state)
         print('[update] Already at the latest version %s' % target['version'], flush=True)
         return None
-    if not _is_newer(target, installed):
-        _write_state(state)
-        print('[update] Remote %s is not newer than local %s; skipping'
-              % (target['version'], installed.get('version') or 'unknown'), flush=True)
-        return None
-    print('[update] Found subscribed version %s (%s)' % (target['version'], target['channel']), flush=True)
+    print('[update] Found version %s' % target['version'], flush=True)
     return _perform_update(target, state)
 
 
@@ -980,7 +787,7 @@ def _check_and_restart(seed_missing=True, retries=0):
 def _poll_loop():
     """Main loop for poll mode
 
-    Continuously checks subscribed versions at randomized intervals.
+    Continuously checks the latest remote version at randomized intervals.
 
     Checks immediately on startup, then waits randomly between the bounds each round; ends after an
     update triggers a restart.
@@ -1081,7 +888,7 @@ def _request_update(reason):
 def _webhook_startup():
     """Align the remote version at startup
 
-    Catches releases that may have been missed during downtime or cooldown.
+    Catches pushes that may have been missed during downtime or cooldown.
 
     When an unexpired pending marker exists, only schedules a wake-up; otherwise checks immediately
     and restarts the service if there is an update.
@@ -1104,14 +911,12 @@ def _start_workers():
     """
     settings = _SETTINGS
     if settings['mode'] == 'poll':
-        print('[update] Poll mode enabled: every %d~%d seconds, checking %s (subscribed %s)'
-              % (settings['poll'][0], settings['poll'][1],
-                 settings['repo'], '/'.join(settings['channels'])), flush=True)
+        print('[update] Poll mode enabled: every %d~%d seconds, checking %s'
+              % (settings['poll'][0], settings['poll'][1], settings['repo']), flush=True)
         threading.Thread(target=_poll_loop, name='auto-update', daemon=True).start()
     else:
-        print('[update] Webhook mode enabled: POST %s (subscribed %s, cooldown %d~%d seconds)'
-              % (WEBHOOK_PATH, '/'.join(settings['channels']),
-                 settings['webhook']['cooldown'][0],
+        print('[update] Webhook mode enabled: POST %s (cooldown %d~%d seconds)'
+              % (WEBHOOK_PATH, settings['webhook']['cooldown'][0],
                  settings['webhook']['cooldown'][1]), flush=True)
         threading.Thread(target=_webhook_startup, name='webhook-startup',
                          daemon=True).start()
@@ -1166,8 +971,7 @@ async def _webhook_endpoint(request: Request):
     idempotent.
 
     Returns 401 for a bad signature, 413 for an oversized body, and 400 for invalid JSON; returns
-    ignored for a non-subscribed repository, branch, event, or action; returns 202 for a valid
-    push/release.
+    ignored for another repository, branch, or event; returns 202 for a valid push.
     """
     signature = request.headers.get('x-hub-signature-256', '')
     if not signature:
@@ -1180,8 +984,7 @@ async def _webhook_endpoint(request: Request):
         return JSONResponse({'ok': False, 'error': 'invalid signature'}, status_code=401)
     event = request.headers.get('x-github-event', '')
     if event == 'ping':
-        return {'ok': True, 'pong': True, 'mode': _SETTINGS['mode'],
-                'channels': _SETTINGS['channels']}
+        return {'ok': True, 'pong': True, 'mode': _SETTINGS['mode']}
     try:
         payload = json.loads(body.decode('utf-8'))
     except Exception:
@@ -1198,10 +1001,6 @@ async def _webhook_endpoint(request: Request):
         ref = str(payload.get('ref') or '')
         if ref != 'refs/heads/' + _SETTINGS['branch']:
             return {'ok': True, 'ignored': 'ref ' + ref}
-    elif event == 'release':
-        action = str(payload.get('action') or '')
-        if action not in ('published', 'released', 'prereleased'):
-            return {'ok': True, 'ignored': 'action ' + (action or 'unknown')}
     else:
         return {'ok': True, 'ignored': 'event ' + (event or 'unknown')}
     return _request_update(event)

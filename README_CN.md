@@ -110,9 +110,8 @@ pip install fastapi uvicorn pyyaml
 python app.py
 ```
 
-`auto_update.mode`：`off`（默认）/ `poll`（`poll.interval` 随机等待）/
+自动更新（跟随 `branch` 头）：`auto_update.mode`：`off`（默认）/ `poll`（`poll.interval` 随机等待）/
 `webhook`（`/api/update/webhook` + `webhook.secret`，`webhook.cooldown` 随机等待）；
-`channels` 可选 `release`（纯版本号）/ `all` / 任意 tag 子串（如 `aaaa`）；
 `--auto-update` 强制 `poll`；删除 `auto_update.py` 即卸载。
 
 > [!WARNING]

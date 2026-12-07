@@ -110,9 +110,8 @@ Start the service normally:
 python app.py
 ```
 
-Auto-update: `auto_update.mode` = `off` (default) | `poll` (random `poll.interval`) |
-`webhook` (`/api/update/webhook`, `webhook.secret`, random `webhook.cooldown`);
-`channels` = `release` (plain tags) / `all` / any tag substring (e.g. `aaaa`);
+Auto-update (follows `branch` HEAD): `auto_update.mode` = `off` (default) | `poll` (random
+`poll.interval`) | `webhook` (`/api/update/webhook`, `webhook.secret`, random `webhook.cooldown`);
 `--auto-update` forces `poll`. Deleting `auto_update.py` uninstalls it cleanly.
 
 > [!WARNING]

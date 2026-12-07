@@ -14,7 +14,7 @@
 [![License](https://img.shields.io/github/license/omninbs/MiauNoteBlock?style=for-the-badge&color=3da639)](./LICENSE)
 [![Languages](https://img.shields.io/badge/多语言-10%20种-8a63d2?style=for-the-badge&logo=googletranslate&logoColor=white)](#-支持的界面语言)
 
-[**English**](./Readme.md) · [**简体中文**](./Readme_CN.md)
+[**English**](./README.md) · [**简体中文**](./README_CN.md)
 
 </div>
 
@@ -110,9 +110,10 @@ pip install fastapi uvicorn pyyaml
 python app.py
 ```
 
-`auto_update.mode`：`off`（默认）/ `poll`（`interval` 秒）/
-`webhook`（`/api/update/webhook`，需 secret）；
-`--auto-update` 强制 `poll`。
+`auto_update.mode`：`off`（默认）/ `poll`（`poll.interval` 随机等待）/
+`webhook`（`/api/update/webhook` + `webhook.secret`，`webhook.cooldown` 随机等待）；
+`channels` 可选 `release`（纯版本号）/ `all` / 任意 tag 子串（如 `aaaa`）；
+`--auto-update` 强制 `poll`；删除 `auto_update.py` 即卸载。
 
 > [!WARNING]
 > 出于安全考虑，**不要开启自动更新功能！**除非你的服务器不重要！

@@ -24,7 +24,6 @@ tools/packaging/output/
 backup/
 .auto_update_state.json
 .auto_update.lock
-.auto_update_pending.json
 config.yaml.bak
 
 # Python 虚拟环境 (音色分析脚本依赖: torch/transformers)

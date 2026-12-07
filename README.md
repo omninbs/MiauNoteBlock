@@ -14,7 +14,7 @@
 [![License](https://img.shields.io/github/license/omninbs/MiauNoteBlock?style=for-the-badge&color=3da639)](./LICENSE)
 [![Languages](https://img.shields.io/badge/Languages-10-8a63d2?style=for-the-badge&logo=googletranslate&logoColor=white)](#-supported-ui-languages)
 
-[**English**](./Readme.md) · [**简体中文**](./Readme_CN.md)
+[**English**](./README.md) · [**简体中文**](./README_CN.md)
 
 </div>
 
@@ -110,9 +110,10 @@ Start the service normally:
 python app.py
 ```
 
-Auto-update: `auto_update.mode` = `off` (default) | `poll` (`interval`
-seconds) | `webhook` (push to `/api/update/webhook`, `webhook.secret`);
-`--auto-update` forces `poll`.
+Auto-update: `auto_update.mode` = `off` (default) | `poll` (random `poll.interval`) |
+`webhook` (`/api/update/webhook`, `webhook.secret`, random `webhook.cooldown`);
+`channels` = `release` (plain tags) / `all` / any tag substring (e.g. `aaaa`);
+`--auto-update` forces `poll`. Deleting `auto_update.py` uninstalls it cleanly.
 
 > [!WARNING]
 > For security reasons, **do NOT enable auto-update!** unless your server is unimportant!

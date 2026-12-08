@@ -387,6 +387,8 @@
         this.grid = 1;
         this.playMode = 'sync';
         this.dragging = null;
+        this._auditionTag = '';
+        this._auditionAt = 0;
         this.selection = [];
         this.clipboard = null;
         this.tempTop = null;
@@ -2447,6 +2449,24 @@
         this.hookMove(apply, null);
     };
 
+    // 试听一个音符: 拖动改音高、放置与落点时发声, 同一音色音高 60ms 内不重复触发
+    SegmentWindow.prototype.auditionNote = function (note) {
+        if (!note || !window.AudioEngine || !AudioEngine.playNote) return;
+        var key = note.key;
+        if (!(key >= 0 && key <= 87)) return;
+        var tag = note.instrument + ':' + key;
+        var now = performance.now();
+        if (tag === this._auditionTag && now - this._auditionAt < 60) return;
+        this._auditionTag = tag;
+        this._auditionAt = now;
+        try {
+            AudioEngine.playNote(note.instrument, key,
+                isNum(note.velocity) ? note.velocity : 100,
+                isNum(note.pan) ? note.pan : 50,
+                isNum(note.pitch) ? note.pitch : 0);
+        } catch (e) {}
+    };
+
     SegmentWindow.prototype.previewKey = function (ev, mx, my) {
         var axis = this.yToKey(my);
         var key = this.keyFromAxis(axis, this.currentInstrument);
@@ -2465,7 +2485,7 @@
         this.defaultVelocity = vel;
         this._previewVel = vel;
         if (window.AudioEngine && AudioEngine.playNote) {
-            try { AudioEngine.playNote(this.currentInstrument, key, vel, 100); } catch (e) {}
+            try { AudioEngine.playNote(this.currentInstrument, key, vel, 50); } catch (e) {}
         }
         this._sceneDirty = true;
         var self = this;
@@ -2484,7 +2504,7 @@
                 var vv = Math.round(20 + clamp(x / KEYBAR_W, 0, 1) * 180);
                 self.defaultVelocity = vv;
                 if (window.AudioEngine && AudioEngine.playNote && kk >= 0 && kk <= 87) {
-                    try { AudioEngine.playNote(self.currentInstrument, kk, vv, 100); } catch (er) {}
+                    try { AudioEngine.playNote(self.currentInstrument, kk, vv, 50); } catch (er) {}
                 }
             }
             self._sceneDirty = true;
@@ -2566,10 +2586,11 @@
                 instrument: this.currentInstrument,
                 key: key,
                 velocity: this.defaultVelocity,
-                pan: 100,
+                pan: 50,
                 pitch: 0
             };
             notes.push(note);
+            this.auditionNote(note);
             if (d) d.placedNote = note;
             this.addAnim('place', key, rel, rel, this.currentInstrument);
             this.commitEdit();
@@ -2609,6 +2630,11 @@
         var anchorRel = (hit.group && isFinite(hit.group.start)) ? hit.group.start : minRel;
         var grabTick = startTick - anchorRel;
         this.dragging = { mode: 'move', notes: notes, orig: orig, grabTick: grabTick };
+        // 拖动全程按被按住音符的音高试听: 起拖、每次跨行改音高、落点各响一次
+        var anchor = hit.note;
+        var lastAuditionKey = anchor.key;
+        var movedAny = false;
+        this.auditionNote(anchor);
         this.hookMove(function (e) {
             var r = self.canvas.getBoundingClientRect();
             var rawDelta = self.xToTick(e.clientX - r.left) - startTick;
@@ -2619,13 +2645,20 @@
             var dk = self.yToKey(e.clientY - r.top) - startKey;
             if (dk < -minKey) dk = -minKey;
             if (dk > 87 - maxKey) dk = 87 - maxKey;
+            if (dt !== 0 || dk !== 0) movedAny = true;
             for (var j = 0; j < orig.length; j++) {
                 var o = orig[j];
                 o.note.rel = Math.max(0, o.rel + dt);
                 o.note.key = clamp(o.key + dk, 0, 87);
             }
+            if (anchor.key !== lastAuditionKey) {
+                lastAuditionKey = anchor.key;
+                self.auditionNote(anchor);
+            }
             self.commitEdit(true);
         }, function () {
+            // 真正发生移动才在落点补一次声音, 单纯点击不重复播放
+            if (movedAny) self.auditionNote(anchor);
             self.finishEdit();
         });
     };
@@ -2640,6 +2673,7 @@
         var proto = originals[0];
         var base = group.start;
         var added = [];
+        var lastAuditionLen = Math.max(1, (group.end - group.start) + 1);
         var removedOrigin = false;
 
         function dropOriginals() {
@@ -2665,13 +2699,15 @@
                     instrument: proto.instrument,
                     key: proto.key,
                     velocity: isFinite(proto.velocity) ? proto.velocity : 100,
-                    pan: isFinite(proto.pan) ? proto.pan : 100,
+                    pan: isFinite(proto.pan) ? proto.pan : 50,
                     pitch: proto.pitch || 0
                 };
                 self.seg.notes.push(note);
                 added.push(note);
             }
             self.selection = added.slice();
+            if (len > lastAuditionLen) self.auditionNote(added[added.length - 1]);
+            lastAuditionLen = len;
             self.commitEdit(true);
         }
 
@@ -3012,6 +3048,8 @@
             n.rel = clamp((n.rel || 0) + dt, 0, dur - 1);
             n.key = clamp((n.key || 0) + dk, 0, 87);
         }
+        // 键盘改变音高与拖动一致: 每次跨音级都试听
+        if (dk !== 0) this.auditionNote(this.selection[0]);
         this.commitEdit();
     };
 
@@ -3080,6 +3118,7 @@
             self.addAnim('place', note.key, note.rel, note.rel, note.instrument);
         });
         this.selection = added;
+        this.auditionNote(added[0]);
         this.commitEdit();
     };
 

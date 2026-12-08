@@ -7143,9 +7143,6 @@
             instrument: this.currentInstrument,
             key: useKey, velocity: this._getPlaceVelocity(), pan: 50, pitch: 0
         });
-        if (this.onNotePreview) {
-            this.onNotePreview(this.currentInstrument, useKey);
-        }
     };
 
     // ============ 创作辅助: 配置注入 ============
@@ -7331,8 +7328,8 @@
         var group = this._computeSustainGroup(tick, layer, key);
         if (!group || group.length === 0) return;
         this._executePlaceGroup(group, isStart);
-        // 试听提示音: 仅首音符触发, 延音音符不逐个试听
-        if (isStart && this.onNotePreview) {
+        // 试听提示音: 仅首音符触发; 走 onNoteGroupAdded 时由放置动画统一发声, 避免双重播放
+        if (isStart && !this.onNoteGroupAdded && this.onNotePreview) {
             this.onNotePreview(group[0].instrument, group[0].key);
         }
     };

@@ -1,6 +1,8 @@
 ﻿/**
- * MiauNoteBlock 钢琴卷帘组件 - 完全重写
- * 方块网格对齐、时间轴、长按优化、颜色对比增强
+ * NBS / 分段视图共用的画布引擎
+ *
+ * 方块网格对齐、时间轴、长按优化、颜色对比增强。视图生命周期与三档切换
+ * 位于 static/js/views/；本文件只负责渲染与画布交互。
  */
 (function() {
     'use strict';
@@ -10,6 +12,8 @@
     // 「时间栏视图高度」设置: 小(当前尺寸, 默认) / 中 / 大
     var TIMELINE_BAR_HEIGHTS = { small: 28, medium: 48, large: 72 };
     var RULER_BAR_HEIGHT = 28;              // 时间轴标尺 (显示 tick 数字) 高度, 固定
+    // 主画布设备像素预算: 超过后按 √(预算/显示面积) 降低渲染比例
+    var RENDER_PIXEL_BUDGET = 3200000;
     var gTimelineBarLevel = 'small';
     var gTimelineBarHeight = TIMELINE_BAR_HEIGHTS.small;
 
@@ -66,7 +70,7 @@
     // (旧实现用了另一套自造表, 导致内置音色物理音调整体错位)
     var INSTRUMENT_OFFSET_FALLBACK = {
         0: 0, 1: -24, 5: -12, 6: 12, 7: 24, 8: 24, 9: 24, 10: 0,
-        11: 12, 12: -24, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0, 18: 0, 19: 0
+        11: 12, 12: -24, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0, 18: 0, 19: -12
     };
     var CUSTOM_BASE_KEY = 33;   // 竖琴基准 key (智能替换 offset = 0 的锚点)
 
@@ -269,6 +273,16 @@
         this._renderRAF = null;        // render 的 RAF 句柄
         this._notesByTick = {};        // tick -> [noteIndex...] 空间索引
         this._noteIndexDirty = true;   // 索引是否需要重建
+
+        // 自适应渲染比例: 0 = 尚未初始化, 由 _setupCanvas 按设备像素预算设定
+        // _maxRenderScale 为当前屏幕允许的上限, _renderScale 为实际使用的比例
+        this._renderScale = 0;
+        this._maxRenderScale = 1;
+        this._lastFrameSampleAt = 0;
+        this._frameSamples = [];
+        this._fastFrameSince = 0;
+        this._lastScaleChangeAt = 0;
+        this._overlayHidden = false;
 
         // 离屏 Canvas: 静态层缓存 (背景/网格/标尺/面板/蒙版/钢琴键盘)
         this._staticLayerCanvas = null;
@@ -601,8 +615,8 @@
         // 音量透明度映射 (0-100 → 不透明-80%)
         this.volumeOpacityEnabled = false;
 
-        // 音符触发时轨道高亮: 总开关(默认关) + 子选项(默认开)
-        this.trackHighlightEnabled = false;
+        // 音符触发时轨道高亮: 总开关默认开 + 子选项(默认开)
+        this.trackHighlightEnabled = true;
         this.trackHighlightColorEnabled = true;   // 高亮使用触发音符的音色颜色
         this.trackHighlightPositionMode = 'pitch'; // 高亮中心位置: 'pitch' 按音调(默认) / 'volume' 按音量
         this._trackHighlights = {};               // layer -> [ { startTime, duration, color, volume, key } ] (可并发多个)
@@ -689,29 +703,17 @@
         this.displayWidth = Math.max(1, (rect.width || 800) - padLeft - padRight);
         this.displayHeight = Math.max(1, (rect.height || 400) - padTop - padBottom);
 
-        // 性能优化: 限制 DPR 上限到 2, 平衡清晰度与性能
-        // (DPR=1 手机模糊; DPR=3+ 在 4K 屏上像素量×9 太卡; 上限 2 保证清晰且开销可控)
-        var dpr = Math.min(window.devicePixelRatio || 1, 2);
-        this._lastDpr = dpr;
-        var cw = Math.max(1, Math.round(this.displayWidth * dpr));
-        var ch = Math.max(1, Math.round(this.displayHeight * dpr));
-        // 仅在像素尺寸真正变化时才重设 canvas.width/height:
-        // 赋值会重建后备缓冲区 (清空 + 重新分配), 切窗口/resize 反复触发时是无谓开销
-        if (this.canvas.width !== cw || this.canvas.height !== ch) {
-            this.canvas.width = cw;
-            this.canvas.height = ch;
+        // 自适应渲染比例: 用设备像素预算替代固定 DPR 上限, 大屏/高 DPR 时自动降采样
+        // (上限仍为 min(DPR,2); 预算约 3.2e6 设备像素, 低于 1 会明显发虚, 故下限 1)
+        var maxDpr = Math.min(window.devicePixelRatio || 1, 2);
+        var displayPx = Math.max(1, this.displayWidth * this.displayHeight);
+        if (displayPx * maxDpr * maxDpr > RENDER_PIXEL_BUDGET) {
+            maxDpr = Math.sqrt(RENDER_PIXEL_BUDGET / displayPx);
+            if (maxDpr < 1) maxDpr = 1;
         }
-        this.canvas.style.width = this.displayWidth + 'px';
-        this.canvas.style.height = this.displayHeight + 'px';
-
-        // 浏览器底层渲染优化: alpha:true 透明画布, 透出容器 CSS 背景/网页背景图
-        // (不能使用 alpha:false, 否则 clearRect 会填为不透明黑色, 背景图被遮挡)
-        try {
-            var newCtx = this.canvas.getContext('2d', { alpha: true });
-            if (newCtx) { this.ctx = newCtx; }
-        } catch(e) { /* 降级到默认上下文 */ }
-        this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-        this.ctx.scale(dpr, dpr);
+        this._maxRenderScale = maxDpr;
+        // 自调优降档后保留更低的实际比例; 只有首次/超出新上限时才重置到上限
+        if (!(this._renderScale > 0) || this._renderScale > maxDpr) this._renderScale = maxDpr;
 
         if (!this._overlayCanvas) {
             this._overlayCanvas = document.createElement('canvas');
@@ -725,16 +727,7 @@
             this._overlayCanvas.style.zIndex = '2';
             container.appendChild(this._overlayCanvas);
         }
-        if (this._overlayCanvas.width !== cw || this._overlayCanvas.height !== ch) {
-            this._overlayCanvas.width = cw;
-            this._overlayCanvas.height = ch;
-        }
-        this._overlayCanvas.style.width = this.displayWidth + 'px';
-        this._overlayCanvas.style.height = this.displayHeight + 'px';
-        this._overlayCtx = this._overlayCanvas.getContext('2d', { alpha: true });
-        this._overlayCtx.setTransform(1, 0, 0, 1, 0, 0);
-        this._overlayCtx.scale(dpr, dpr);
-        this._canvasRebuildAt = performance.now();
+        this._resizeCanvasBackingStore();
 
         this._cfg = getConfig();
         if (this.zoom < 0.5) this.zoom = this._cfg.defaultZoom;
@@ -757,6 +750,131 @@
         if (this.segmentsEditMode) this._currentPanelWidth = this.getSegmentPanelWidth();
 
         this._fullRedrawNeeded = true;
+    };
+
+    // 按当前 _renderScale 重建主画布与 overlay 的后备缓冲区并重设坐标缩放
+    //
+    // 自调优只走这里, 不重算布局, 避免 _setupCanvas 内 setTimelinePosition 触发 render 递归
+    //
+    // 调用前必须已有有效的 displayWidth/Height, 且 _overlayCanvas 已创建
+    PianoRoll.prototype._resizeCanvasBackingStore = function() {
+        var dpr = this._renderScale > 0 ? this._renderScale : 1;
+        var cw = Math.max(1, Math.round(this.displayWidth * dpr));
+        var ch = Math.max(1, Math.round(this.displayHeight * dpr));
+        // 仅在像素尺寸真正变化时才重设 canvas.width/height:
+        // 赋值会重建后备缓冲区 (清空 + 重新分配), 切窗口/resize 反复触发时是无谓开销
+        if (this.canvas.width !== cw || this.canvas.height !== ch) {
+            this.canvas.width = cw;
+            this.canvas.height = ch;
+        }
+        this.canvas.style.width = this.displayWidth + 'px';
+        this.canvas.style.height = this.displayHeight + 'px';
+
+        // 浏览器底层渲染优化: alpha:true 透明画布, 透出容器 CSS 背景/网页背景图
+        // (不能使用 alpha:false, 否则 clearRect 会填为不透明黑色, 背景图被遮挡)
+        try {
+            var newCtx = this.canvas.getContext('2d', { alpha: true });
+            if (newCtx) { this.ctx = newCtx; }
+        } catch(e) { /* 降级到默认上下文 */ }
+        this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        this.ctx.scale(dpr, dpr);
+
+        if (this._overlayCanvas) {
+            if (this._overlayCanvas.width !== cw || this._overlayCanvas.height !== ch) {
+                this._overlayCanvas.width = cw;
+                this._overlayCanvas.height = ch;
+            }
+            this._overlayCanvas.style.width = this.displayWidth + 'px';
+            this._overlayCanvas.style.height = this.displayHeight + 'px';
+            this._overlayCtx = this._overlayCanvas.getContext('2d', { alpha: true });
+            this._overlayCtx.setTransform(1, 0, 0, 1, 0, 0);
+            this._overlayCtx.scale(dpr, dpr);
+        }
+        this._canvasRebuildAt = performance.now();
+        // 重建冷却: 自适应调档与窗口 resize 共用, 保证最多约每 2s 重建一次
+        this._lastScaleChangeAt = this._canvasRebuildAt;
+    };
+
+    // 是否处于拖拽手势 (拖拽期间禁止重建画布, 避免掉帧与指针状态错乱)
+    //
+    // 覆盖鼠标拖拽、框选、平移、轨道排序、歌词/音频块拖动等全部手势
+    //
+    // 返回 true 表示本帧不可调整渲染比例
+    PianoRoll.prototype._isDraggingGesture = function() {
+        return !!(this._mouseDown || this._isDraggingNote || this._isDraggingPlayhead
+            || this._isDraggingProgressBar || this._isTimelineDrag || this._isSelecting
+            || this._isPanning || this._isDraggingTrack || this._lyricDrag || this._audioDrag
+            || this._volumeKnobDrag || this._segDrag || this._segLyricDrag || this._segSeekDrag);
+    };
+
+    // 应用新的渲染比例并重建后备缓冲区 (1 为下限, _maxRenderScale 为上限)
+    //
+    // 比例未变化时直接返回, 避免无谓清空画布
+    //
+    // 切换后清空帧样本, 让下一次判断重新积累当前比例下的真实耗时
+    PianoRoll.prototype._setRenderScale = function(scale) {
+        var maxScale = this._maxRenderScale > 0 ? this._maxRenderScale : 1;
+        if (scale > maxScale) scale = maxScale;
+        if (scale < 1) scale = 1;
+        if (!(scale > 0) || Math.abs(scale - this._renderScale) < 0.001) return;
+        this._renderScale = scale;
+        this._resizeCanvasBackingStore();
+        this._fullRedrawNeeded = true;
+        if (this._frameSamples) this._frameSamples.length = 0;
+        this._fastFrameSince = 0;
+        this._lastFrameSampleAt = 0;
+    };
+
+    // 帧耗时自调优: 用相邻 render() 的 performance.now() 差值做滚动平均
+    //
+    // 平均 >26ms 降一档, 平均 <10ms 持续约 1.5s 升一档; 2s 冷却 + 拖拽中冻结
+    //
+    // 空闲/后台间隔 (>200ms) 不计入样本, 只在播放的连续绘制中生效
+    PianoRoll.prototype._trackFrameCost = function() {
+        var now = performance.now();
+        var last = this._lastFrameSampleAt;
+        this._lastFrameSampleAt = now;
+        var samples = this._frameSamples || (this._frameSamples = []);
+        // 动画循环固定 30fps, 会被误判为慢帧, 因此只在播放时调档
+        if (!this.isPlaying) {
+            samples.length = 0;
+            this._fastFrameSince = 0;
+            return;
+        }
+        if (!last) return;
+        var dt = now - last;
+        if (dt > 200) {
+            samples.length = 0;
+            this._fastFrameSince = 0;
+            return;
+        }
+        samples.push(dt);
+        if (samples.length > 30) samples.shift();
+        if (samples.length < 15) return;
+
+        var sum = 0;
+        for (var i = 0; i < samples.length; i++) sum += samples[i];
+        var avg = sum / samples.length;
+        var scale = this._renderScale > 0 ? this._renderScale : 1;
+        var maxScale = this._maxRenderScale > 0 ? this._maxRenderScale : 1;
+        var cooled = (now - (this._lastScaleChangeAt || 0)) >= 2000;
+        var dragging = this._isDraggingGesture();
+
+        // 慢帧: 立即降一档 (0.25), 不低于 1
+        if (avg > 26 && cooled && !dragging && scale > 1) {
+            this._setRenderScale(Math.max(1, scale - 0.25));
+            return;
+        }
+        // 快帧: 需要持续低于 10ms, 再逐步升回当前屏幕允许的上限
+        if (avg < 10) {
+            if (!this._fastFrameSince) this._fastFrameSince = now;
+        } else {
+            this._fastFrameSince = 0;
+        }
+        if (this._fastFrameSince && cooled && !dragging
+            && now - this._fastFrameSince >= 1500 && scale < maxScale - 0.001) {
+            this._setRenderScale(Math.min(maxScale, scale + 0.25));
+        }
     };
 
     PianoRoll.prototype._getMaxScrollX = function() {
@@ -1134,6 +1252,27 @@
         this._playheadAnimRAF = requestAnimationFrame(step);
     };
 
+    // 播放头的屏幕 x: 居中跟随确实锁定时钉在视口左 1/3, 否则落在真实 tick 位置
+    //
+    // 设计目的: 歌曲开头/结尾与过短歌曲会让滚动目标被夹住, 拖拽查看时跟随又被挂起,
+    // 这些时刻居中其实没有生效; 若仍把线钉在 1/3, 扫描线就会脱离正在发声的音符.
+    //
+    // 约定: 仅当跟随开启、非按页、滚动目标未被 [0, maxScrollX] 夹住且无拖拽挂起时钉住.
+    PianoRoll.prototype._playheadDrawX = function(tick) {
+        var w = this.displayWidth;
+        var pw = this._editOriginX();
+        var cellW = this._cfg.cellW * this._zoomX();
+        var real = tick * cellW - this.scrollX + pw;
+        if (!(cellW > 0) || !this.isPlaying) return real;
+        if (this._playbackViewHold || this._playbackReturnRAF) return real;
+        var fs = this._followState();
+        if (!fs.centered) return real;
+        // 与 _followScrollTarget 同一套量化与夹取规则
+        var target = (fs.mode === 'tick' ? Math.floor(tick) : tick) * cellW - (w - pw) / 3;
+        if (target < 0 || target > this._getMaxScrollX()) return real;
+        return pw + (w - pw) / 3;
+    };
+
     // 播放头竖线 + 三角 (主画布与 overlay 共用, 顶部/底部布局自动镜像)
     PianoRoll.prototype._drawPlayheadLine = function(ctx, x) {
         if (!isFinite(x)) return;
@@ -1178,8 +1317,29 @@
         ctx.fillRect(px - 1, pb.top + 2, 2, Math.max(1, pb.height - 4));
     };
 
+    // 切换 overlay 画布显隐 (播放中隐藏, 让合成器只混合主画布一层)
+    //
+    // 播放头改由 render() 直接画进主画布; 暂停后恢复显示并继续由 overlay 绘制
+    //
+    // 仅在 _overlayCanvas 已创建后调用, 重复设置同一状态时不做 DOM 写入
+    PianoRoll.prototype._setOverlayHidden = function(hidden) {
+        hidden = !!hidden;
+        if (this._overlayHidden === hidden) return;
+        this._overlayHidden = hidden;
+        if (this._overlayCanvas) {
+            this._overlayCanvas.style.display = hidden ? 'none' : '';
+        }
+    };
+
     PianoRoll.prototype.redrawPlaybackOverlay = function() {
         if (!this._overlayCtx) return;
+        // 播放中 overlay 已隐藏: 播放头由主画布绘制, 这里跳过全屏清空/重绘
+        if (this._overlayHidden) {
+            if (this.isPlaying) return;
+            // 主画布上还留着播放中绘制的播放头, 由下一帧 render 清除主画布并恢复 overlay
+            this.requestRender();
+            return;
+        }
         var ctx = this._overlayCtx;
         var w = this.displayWidth;
         var h = this.displayHeight;
@@ -1189,9 +1349,8 @@
         if (this.playheadTick === null || this.playheadTick === undefined) return;
 
         var displayTick = this._getDisplayTick();
-        // 居中跟随 (按刻/按帧且跟随开启) 时播放头固定 1/3; 按页/不跟随时按真实位置
-        var centered = this.isPlaying && this._followState().centered;
-        var x = centered ? pw + (w - pw) / 3 : this._tickToScreen(displayTick);
+        // 居中跟随锁定成功时钉在左 1/3, 其余情况按真实位置 (见 _playheadDrawX)
+        var x = this._playheadDrawX(displayTick);
         if (x >= pw && x <= w) {
             this._drawPlayheadLine(ctx, x);
         }
@@ -3681,118 +3840,6 @@
         this.render();
     };
 
-    // 绘制钢琴键盘 (底部水平条, 显示键标签和高亮)
-    PianoRoll.prototype._drawPianoKeyboard = function() {
-        return;
-        if (!this._showKeyLabels && !this._pianoHighlightKeys) return;
-        var hasHighlight = this._pianoHighlightKeys && Object.keys(this._pianoHighlightKeys).length > 0;
-        if (!this._showKeyLabels && !hasHighlight) return;
-
-        var ctx = this.ctx;
-        var w = this.displayWidth;
-        var h = this.displayHeight;
-        var pw = this._currentPanelWidth;
-
-        // 钢琴键盘条参数
-        var kbH = 70;
-        var kbY = h - kbH;
-        var kbX = pw;
-        var kbW = w - pw;
-        if (kbW <= 0) return;
-
-        // 键盘范围 (NBS key 36~67, 对应键盘映射范围)
-        var keyMin = 36;
-        var keyMax = 67;
-
-        var whiteKeyIndices = {0:0, 2:1, 4:2, 5:3, 7:4, 9:5, 11:6};
-        var blackBoundaries = {1:1, 3:2, 6:4, 8:5, 10:6};
-
-        // 计算白键总数
-        var totalWhiteKeys = 0;
-        for (var k = keyMin; k <= keyMax; k++) {
-            if (whiteKeyIndices[k % 12] !== undefined) totalWhiteKeys++;
-        }
-        if (totalWhiteKeys === 0) return;
-
-        var whiteW = kbW / totalWhiteKeys;
-        var whiteH = kbH;
-        var blackW = whiteW * 0.6;
-        var blackH = kbH * 0.6;
-
-        // 背景
-        ctx.fillStyle = '#0e0e22';
-        ctx.fillRect(kbX, kbY, kbW, kbH);
-
-        var highlights = this._pianoHighlightKeys || {};
-        var accentColor = '#4ecdc4';
-
-        // 先画白键
-        var whiteIdx = 0;
-        for (var wk = keyMin; wk <= keyMax; wk++) {
-            if (whiteKeyIndices[wk % 12] === undefined) continue;
-            var wx = kbX + whiteIdx * whiteW;
-            var isHL = highlights[wk];
-
-            // 白键底色
-            if (isHL) {
-                ctx.fillStyle = accentColor;
-            } else {
-                ctx.fillStyle = '#fcfcfc';
-            }
-            ctx.fillRect(wx, kbY, whiteW, whiteH);
-
-            // 边框
-            ctx.strokeStyle = '#888';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(wx + 0.5, kbY + 0.5, whiteW - 1, whiteH - 1);
-
-            // 键标签
-            if (this._showKeyLabels && KEY_LABELS[wk]) {
-                ctx.fillStyle = isHL ? '#ffffff' : 'rgba(0,0,0,0.5)';
-                ctx.font = '10px "Segoe UI", sans-serif';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(KEY_LABELS[wk], wx + whiteW / 2, kbY + whiteH - 10);
-            }
-
-            whiteIdx++;
-        }
-
-        // 再画黑键 (在上层)
-        for (var bk = keyMin; bk <= keyMax; bk++) {
-            var boundary = blackBoundaries[bk % 12];
-            if (boundary === undefined) continue;
-            // 计算该黑键之前的白键数, 以确定水平位置
-            var prevWhiteCount = 0;
-            for (var pk = keyMin; pk < bk; pk++) {
-                if (whiteKeyIndices[pk % 12] !== undefined) prevWhiteCount++;
-            }
-            var bx = kbX + prevWhiteCount * whiteW - blackW / 2;
-            var isHLB = highlights[bk];
-
-            // 黑键底色
-            if (isHLB) {
-                ctx.fillStyle = accentColor;
-            } else {
-                ctx.fillStyle = '#1a1a1a';
-            }
-            ctx.fillRect(bx, kbY, blackW, blackH);
-
-            // 边框
-            ctx.strokeStyle = '#000';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(bx + 0.5, kbY + 0.5, blackW - 1, blackH - 1);
-
-            // 键标签
-            if (this._showKeyLabels && KEY_LABELS[bk]) {
-                ctx.fillStyle = isHLB ? '#ffffff' : 'rgba(255,255,255,0.5)';
-                ctx.font = '10px "Segoe UI", sans-serif';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(KEY_LABELS[bk], bx + blackW / 2, kbY + blackH - 7);
-            }
-        }
-    };
 
     // 选择矩形: 直接接收网格坐标 (tick/layer), 滚动时不会偏移
     PianoRoll.prototype._selectByRect = function(tick1, layer1, tick2, layer2, additive) {
@@ -8414,6 +8461,8 @@
     };
 
     PianoRoll.prototype.render = function() {
+        // 先按上一帧的真实间隔自调优渲染比例 (可能重建后备缓冲区)
+        this._trackFrameCost();
         var ctx = this.ctx;
         var w = this.displayWidth;
         var h = this.displayHeight;
@@ -8428,8 +8477,11 @@
             // 自动翻页: 与 NBS 共用「平滑翻页」设置, 片段模式此前完全没有翻页
             this._applyPlaybackAutoScroll();
             this._renderSegmentEditor();
-            // 播放头只由 overlay 绘制, 这里同步刷新 (滚动/缩放后位置才跟得上)
-            if (this._overlayCanvas) this.redrawPlaybackOverlay();
+            // 片段模式没有主画布播放头分支, overlay 必须保持可见并同步刷新
+            if (this._overlayCanvas) {
+                this._setOverlayHidden(false);
+                this.redrawPlaybackOverlay();
+            }
             this._lastRenderAt = performance.now();
             return;
         }
@@ -8456,8 +8508,10 @@
         // - 无背景图 (body 无 bg-active): 画布绘制默认双色背景, 与重构前观感一致 (网格默认可见)
         // - 有背景图 (body.bg-active): 画布保持透明, 由容器半透明 + 网格材质透出网页背景图片
         if (!document.body.classList.contains('bg-active')) {
+            // 两色区域不重叠: 先铺时间栏横条与左侧音轨栏, 再铺编辑区 (去掉全屏重复覆盖)
             ctx.fillStyle = '#1a1a2e';
-            ctx.fillRect(0, 0, w, h);
+            ctx.fillRect(0, 0, w, cfg.timelineHeight);
+            ctx.fillRect(0, cfg.timelineHeight, pw, h - cfg.timelineHeight);
             ctx.fillStyle = '#16162a';
             ctx.fillRect(pw, cfg.timelineHeight, w - pw, h - cfg.timelineHeight);
         }
@@ -8511,8 +8565,20 @@
         // (信息栏透明时, 音符透过半透明背景可见并逐渐滑出屏幕; 不透明时音符被完全遮挡)
         this._drawTrackPanel();
 
-        if (!this._overlayCanvas) this._drawPlayhead();
-        if (this._overlayCanvas) this.redrawPlaybackOverlay();
+        // 播放中: 播放头与进度标记直接画进主画布, 并隐藏 overlay (少一层全屏合成)
+        // 非播放: 恢复 overlay 显隐并沿用原有重绘路径
+        if (this._overlayCanvas) {
+            if (this.isPlaying) {
+                this._setOverlayHidden(true);
+                this._drawPlayhead();
+                this._drawProgressPlayheadMark(ctx, displayTick, this.totalTicks);
+            } else {
+                this._setOverlayHidden(false);
+                this.redrawPlaybackOverlay();
+            }
+        } else {
+            this._drawPlayhead();
+        }
 
         // 长按时的扩散脉冲指示 (大灰白环, 见 _drawPulseIndicator)
         this._drawPulseIndicator();
@@ -8520,8 +8586,6 @@
         // 框选矩形 (屏幕坐标起终点, 跟手不吸附网格)
         this._drawSelectionRect();
 
-        // 钢琴键盘 (键标签 + 高亮)
-        this._drawPianoKeyboard();
 
         this._lastRenderAt = performance.now();
         // 按钮高亮还在缓动中: 继续下一帧
@@ -8538,18 +8602,12 @@
         var w = this.displayWidth;
         var h = this.displayHeight;
         var cfg = this._cfg;
-        var pw = this._currentPanelWidth;
+        var pw = this._editOriginX();
 
         var displayTick = this._getDisplayTick();
 
-        // 居中跟随 (按刻/按帧且跟随开启): 播放头固定在屏幕左 1/3 处
-        // 按页/不跟随: 使用插值后的 tick, 播放头随 rAF 平滑移动
-        var x;
-        if (this.isPlaying && this._followState().centered) {
-            x = pw + (w - pw) / 3;
-        } else {
-            x = this._tickToScreen(displayTick);
-        }
+        // 居中跟随锁定成功时钉在左 1/3, 其余情况随 rAF 平滑移动 (见 _playheadDrawX)
+        var x = this._playheadDrawX(displayTick);
 
         if (x < pw || x > w) return;
 
@@ -8916,31 +8974,31 @@
         var minorStep = Math.max(1, Math.floor(midStep / 4));
         while (minorStep > 1 && minorStep * cellW < 6) minorStep = Math.max(1, Math.floor(minorStep / 2));
 
-        // 次刻度 (最短小线, 最淡)
+        // 次刻度 (最短小线, 最淡): 同一层级共用一个 path, 避免逐刻度 beginPath/stroke
         ctx.strokeStyle = 'rgba(255,255,255,0.07)';
         ctx.lineWidth = 0.5;
+        ctx.beginPath();
         for (var mt = Math.ceil(tickStart / minorStep) * minorStep; mt <= tickEnd; mt += minorStep) {
             if (mt % midStep === 0) continue;
             var mx = this._tickToScreen(mt);
             if (mx < pw || mx > w) continue;
-            ctx.beginPath();
             ctx.moveTo(mx, rulerBottom - 6);
             ctx.lineTo(mx, rulerBottom - 3);
-            ctx.stroke();
         }
+        ctx.stroke();
 
-        // 中刻度 (中等长度线, 中等亮度)
+        // 中刻度 (中等长度线, 中等亮度): 同样合并为一条 path
         ctx.strokeStyle = 'rgba(255,255,255,0.16)';
         ctx.lineWidth = 0.75;
+        ctx.beginPath();
         for (var mt2 = Math.ceil(tickStart / midStep) * midStep; mt2 <= tickEnd; mt2 += midStep) {
             if (mt2 % majorStep === 0) continue;
             var mx2 = this._tickToScreen(mt2);
             if (mx2 < pw || mx2 > w) continue;
-            ctx.beginPath();
             ctx.moveTo(mx2, rulerBottom - 9);
             ctx.lineTo(mx2, rulerBottom - 3);
-            ctx.stroke();
         }
+        ctx.stroke();
 
         // 主刻度 + 标签 (最长线, 最亮)
         for (var tk = Math.floor(tickStart / majorStep) * majorStep; tk <= tickEnd; tk += majorStep) {
@@ -9683,11 +9741,23 @@
 
             var maxTextW = layout.nameEnd - nameLeft;
             var displayName = trackInfo.name || ('Layer ' + (layer + 1));
-            if (ctx.measureText(displayName).width > maxTextW) {
-                while (displayName.length > 1 && ctx.measureText(displayName + '..').width > maxTextW) {
-                    displayName = displayName.slice(0, -1);
+            // 截断结果按「名称|可用宽度|字体」缓存, 避免每帧对每个可见行逐字符 measureText
+            var nameCache = this._trackNameCache || (this._trackNameCache = {});
+            var nameKey = displayName + '|' + maxTextW + '|' + ctx.font;
+            if (nameCache[nameKey] !== undefined) {
+                displayName = nameCache[nameKey];
+            } else {
+                if (ctx.measureText(displayName).width > maxTextW) {
+                    while (displayName.length > 1 && ctx.measureText(displayName + '..').width > maxTextW) {
+                        displayName = displayName.slice(0, -1);
+                    }
+                    displayName += '..';
                 }
-                displayName += '..';
+                // 上限约 512 条, 超出后整体清空 (与音频块标签缓存策略一致)
+                if (Object.keys(nameCache).length >= 512) {
+                    nameCache = this._trackNameCache = {};
+                }
+                nameCache[nameKey] = displayName;
             }
             ctx.fillText(displayName, nameLeft, textY);
 
@@ -10137,25 +10207,82 @@
 
         // 行交替背景: 一行暗一行亮 (在垂直线之前绘制作为底色)
         //   与 NBS 轨道共用同一套行底色; 拖拽排序时行跟随动画偏移 (含歌词轨道)
-        for (var layerBg = Math.max(0, layerStart); layerBg <= Math.min(this._rowCount() - 1, layerEnd); layerBg++) {
-            var yTop = this._rowScreenY(layerBg);
-            if (yTop + cellH < cfg.timelineHeight || yTop > h) continue;
+        //   相邻同奇偶且同标注色的行先合并成一段, 同奇偶的所有段再共用一条 path 一次 fill
+        var bgRowMin = Math.max(0, layerStart);
+        var bgRowMax = Math.min(this._rowCount() - 1, layerEnd);
+        var annModeBg = this.segmentAnnotationMode || 'lane';
+        var annEnabledBg = (annModeBg === 'notes' || annModeBg === 'both');
+        // 拖拽排序存在行偏移/重叠时退回逐行绘制, 保持原有叠放顺序
+        var batchBg = !(this._trackAnim && this._trackAnim.active);
+        var bgRuns = [[], []];   // 奇偶 -> [top, bottom, ...]
+        var annRuns = [];        // [{ top, bottom, color }]
+        var runActive = false;
+        var runTop = 0, runBottom = 0, runParity = 0, runAnn = null;
+        var fillRowBg = function(parity, top, bottom, ann) {
             // 偶数层 (0, 2, 4...) 较亮, 奇数层较暗; 应用网格透明度
-            ctx.fillStyle = (layerBg % 2 === 0)
+            ctx.fillStyle = (parity === 0)
                 ? 'rgba(255, 255, 255, ' + (0.025 * gridAlpha) + ')'
                 : 'rgba(0, 0, 0, ' + (0.10 * gridAlpha) + ')';
-            ctx.fillRect(pw, yTop, w - pw, cellH);
+            ctx.fillRect(pw, top, w - pw, bottom - top);
             // 标注片段轨道信息 (仅音符面板): 行底色改为所属片段轨道颜色
-            var annModeBg = this.segmentAnnotationMode || 'lane';
-            if (annModeBg === 'notes' || annModeBg === 'both') {
-                var annCol = this._segmentLaneColorForLayer(layerBg);
-                if (annCol) {
-                    ctx.save();
-                    ctx.globalAlpha = 0.14 * gridAlpha;
-                    ctx.fillStyle = annCol;
-                    ctx.fillRect(pw, yTop, w - pw, cellH);
-                    ctx.restore();
+            if (ann) {
+                ctx.save();
+                ctx.globalAlpha = 0.14 * gridAlpha;
+                ctx.fillStyle = ann;
+                ctx.fillRect(pw, top, w - pw, bottom - top);
+                ctx.restore();
+            }
+        };
+        var flushRowBg = function() {
+            if (!runActive) return;
+            if (batchBg) {
+                bgRuns[runParity].push(runTop, runBottom);
+                if (runAnn) annRuns.push({ top: runTop, bottom: runBottom, color: runAnn });
+            } else {
+                fillRowBg(runParity, runTop, runBottom, runAnn);
+            }
+            runActive = false;
+        };
+        for (var layerBg = bgRowMin; layerBg <= bgRowMax; layerBg++) {
+            var yTop = this._rowScreenY(layerBg);
+            if (yTop + cellH < cfg.timelineHeight || yTop > h) continue;
+            var parityBg = layerBg % 2;
+            var annCol = annEnabledBg ? this._segmentLaneColorForLayer(layerBg) : null;
+            // 轨道排序动画可能拉开行间距, 只有真正首尾相接才合并 (保持叠放顺序)
+            if (runActive && parityBg === runParity && annCol === runAnn
+                && Math.abs(yTop - runBottom) < 0.01) {
+                runBottom = yTop + cellH;
+                continue;
+            }
+            flushRowBg();
+            runActive = true;
+            runTop = yTop;
+            runBottom = yTop + cellH;
+            runParity = parityBg;
+            runAnn = annCol;
+        }
+        flushRowBg();
+        if (batchBg) {
+            // 偶数/奇数行各一条 path, 每帧最多两次 fill (替代逐行 fillRect)
+            var fillParityRuns = function(parity, style) {
+                var runs = bgRuns[parity];
+                if (!runs.length) return;
+                ctx.fillStyle = style;
+                ctx.beginPath();
+                for (var ri = 0; ri < runs.length; ri += 2) {
+                    ctx.rect(pw, runs[ri], w - pw, runs[ri + 1] - runs[ri]);
                 }
+                ctx.fill();
+            };
+            fillParityRuns(0, 'rgba(255, 255, 255, ' + (0.025 * gridAlpha) + ')');
+            fillParityRuns(1, 'rgba(0, 0, 0, ' + (0.10 * gridAlpha) + ')');
+            // 片段标注色叠加 (仅音符面板): 在行底色之后绘制
+            for (var ai = 0; ai < annRuns.length; ai++) {
+                ctx.save();
+                ctx.globalAlpha = 0.14 * gridAlpha;
+                ctx.fillStyle = annRuns[ai].color;
+                ctx.fillRect(pw, annRuns[ai].top, w - pw, annRuns[ai].bottom - annRuns[ai].top);
+                ctx.restore();
             }
         }
 

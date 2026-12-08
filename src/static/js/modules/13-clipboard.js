@@ -7,7 +7,6 @@
 
     // ---- 跨模块依赖 ----
     var state = N.state;
-    function buildNoteIndex() { return N.buildNoteIndex.apply(this, arguments); }
     function findTrackByLayer() { return N.findTrackByLayer.apply(this, arguments); }
     function formatError() { return N.formatError.apply(this, arguments); }
     function markDirty() { return N.markDirty.apply(this, arguments); }
@@ -16,6 +15,7 @@
     function setLayerLock() { return N.setLayerLock.apply(this, arguments); }
     function showAppAlert() { return N.showAppAlert.apply(this, arguments); }
     function stopUnaudibleTrackAudio() { return N.stopUnaudibleTrackAudio.apply(this, arguments); }
+    function syncNotesFromRoll() { return N.syncNotesFromRoll.apply(this, arguments); }
     function syncPianoRollTrackInfo() { return N.syncPianoRollTrackInfo.apply(this, arguments); }
     function syncSoloLayersToSong() { return N.syncSoloLayersToSong.apply(this, arguments); }
     function updateNoteCount() { return N.updateNoteCount.apply(this, arguments); }
@@ -58,8 +58,7 @@
             offsetLayer = targetLayer - minLayer;
         }
         state.pianoRoll.paste(offsetTick, offsetLayer);
-        state.notes = state.pianoRoll.getNotes();
-        buildNoteIndex(state.notes);
+        syncNotesFromRoll();
         updateNoteCount();
         markDirty();
     }
@@ -285,8 +284,7 @@
                 pitch: src.pitch
             });
         }
-        state.notes = state.pianoRoll.getNotes();
-        buildNoteIndex(state.notes);
+        syncNotesFromRoll();
         updateNoteCount();
         markDirty();
         state.pianoRoll.render();
@@ -298,8 +296,7 @@
         if (sel.length === 0) return;
         pushUndo();
         state.pianoRoll.duplicateSelected();
-        state.notes = state.pianoRoll.getNotes();
-        buildNoteIndex(state.notes);
+        syncNotesFromRoll();
         updateNoteCount();
         markDirty();
     }
@@ -327,7 +324,7 @@
         // 移除被覆盖的音符
         state.pianoRoll._removeOverlappedNotes();
         state.pianoRoll.render();
-        state.notes = state.pianoRoll.getNotes();
+        syncNotesFromRoll();
         updateProgressUI();
         markDirty();
     }

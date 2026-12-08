@@ -592,10 +592,11 @@ body.segment-edit-mode .tool-bar {
 .edit-mode-switch .ems-opt {
     position: relative;
     z-index: 2;
-    width: 40px;
+    width: 50px;
     text-align: center;
-    font-size: 10px;
+    font-size: 9.5px;
     line-height: 16px;
+    white-space: nowrap;
     color: var(--text-tertiary);
     transition: color 0.18s ease;
 }
@@ -604,7 +605,7 @@ body.segment-edit-mode .tool-bar {
     position: absolute;
     top: 1px;
     left: 1px;
-    width: 40px;
+    width: 50px;
     height: 16px;
     border-radius: 8px;
     background: rgba(76, 194, 255, 0.32);
@@ -612,7 +613,8 @@ body.segment-edit-mode .tool-bar {
     transition: transform 0.2s ease;
     z-index: 1;
 }
-.edit-mode-switch[data-mode="segment"] .ems-knob { transform: translateX(40px); }
+.edit-mode-switch[data-mode="segment"] .ems-knob { transform: translateX(50px); }
+.edit-mode-switch[data-mode="piano"] .ems-knob { transform: translateX(100px); }
 @media (max-width: 768px) {
     .edit-mode-switch { display: none; }
 }

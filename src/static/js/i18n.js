@@ -90,6 +90,13 @@
         }
     };
 
+    // 三视图 (NBS / 分段 / 钢琴窗) 文案: 其它语言缺省时回退英文
+    Object.assign(UI_TEXT['en-US'], {
+        '钢琴窗': 'Piano roll', '整曲': 'Whole song', '无片段': 'No segments',
+        '选择片段': 'Select segment', '选择轨道': 'Select track', '层': 'Layer',
+        '打开钢琴窗视图，直接编辑整曲': 'Open the piano roll view and edit the whole song'
+    });
+
     // 片段浮动钢琴卷帘窗口 (segment_piano_window.js) 文案
     Object.assign(UI_TEXT['en-US'], {
         '片段轨道': 'Segment track', '同步主窗口': 'Sync main view', '仅本窗口': 'This window only',
@@ -461,8 +468,14 @@
 
     // Dynamic UI often contains counts or track names. Translate the stable
     // surrounding text without attempting to translate user-provided names.
-    function translatePattern(text) {
-        var patterns = {
+    // 动态句模式表 (中文源句 → 各语言译文)
+    //
+    // 设计目的: 表内有 300 多条正则, 每次调用重建会在播放等高频重译场景把主线程吃满.
+    // 约定: 首次使用时构建一次并复用, 表内容与语言无关; 调用方只读, 不得修改.
+    var _patternTable = null;
+    function patternTable() {
+        if (_patternTable) return _patternTable;
+        _patternTable = {
             'en-US': [
                 [/^音符:\s*(\d+)$/, 'Notes: $1'], [/^位置:\s*(\d+)$/, 'Position: $1'],
                 // 背景视频体积提示 / 功能弹窗可视化控件
@@ -913,16 +926,37 @@
                 [/^已删除 (\d+) 个重复音符$/, '중복 노트 $1개를 삭제했습니다']
             ]
         };
+        return _patternTable;
+    }
+
+    // 动态句翻译: 按当前语言匹配中文源句, 未命中时回退 en-US
+    //
+    // 设计目的: 播放时 "位置: 57" 这类句子每秒重译十几次, 逐条跑 300 条正则代价极高.
+    // 约定: 纯 ASCII 文本不可能命中任何模式, 直接返回; 结果按原文缓存 (上限 2000 条).
+    var _patternCache = {};
+    var _patternCacheSize = 0;
+    function translatePattern(text) {
+        var cached = _patternCache[text];
+        if (cached !== undefined) return cached;
+        if (!/[\u3400-\u9fff]/.test(text)) return text;
+        var patterns = patternTable();
+        var out = text;
         var list = patterns[current] || [];
-        for (var i = 0; i < list.length; i++) {
-            if (list[i][0].test(text)) return text.replace(list[i][0], list[i][1]);
+        for (var i = 0; i < list.length && out === text; i++) {
+            if (list[i][0].test(text)) out = text.replace(list[i][0], list[i][1]);
         }
         // 兜底: 当前语言未覆盖的动态句回退到 en-US, 避免中文泄漏到非中文界面
         var fallback = patterns['en-US'] || [];
-        for (var j = 0; j < fallback.length; j++) {
-            if (fallback[j][0].test(text)) return text.replace(fallback[j][0], fallback[j][1]);
+        for (var j = 0; j < fallback.length && out === text; j++) {
+            if (fallback[j][0].test(text)) out = text.replace(fallback[j][0], fallback[j][1]);
         }
-        return text;
+        if (_patternCacheSize >= 2000) {
+            _patternCache = {};
+            _patternCacheSize = 0;
+        }
+        _patternCache[text] = out;
+        _patternCacheSize++;
+        return out;
     }
 
     function translate(text) {
@@ -933,28 +967,68 @@
         return dictionary[text] || UI_TEXT['en-US'][text] || translatePattern(text);
     }
 
-    function translateStaticText() {
-        var dictionary = UI_TEXT[current] || {};
-        var enDictionary = UI_TEXT['en-US'] || {};
-        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
-        var nodes = [];
-        while (walker.nextNode()) nodes.push(walker.currentNode);
-        for (var i = 0; i < nodes.length; i++) {
-            var node = nodes[i], parent = node.parentElement;
-            if (!parent || parent.tagName === 'SCRIPT' || parent.tagName === 'STYLE') continue;
-            var currentValue = node.nodeValue;
-            var entry = sourceText.get(node);
-            if (!entry || (currentValue !== entry.source && currentValue !== entry.rendered)) {
-                entry = { source: currentValue, rendered: currentValue };
-                sourceText.set(node, entry);
-            }
-            var leading = (entry.source.match(/^\s*/) || [''])[0], trailing = (entry.source.match(/\s*$/) || [''])[0], value = entry.source.trim();
-            // zh-CN 是源语言，不翻译；其他语言先查本地词典，再回退英文
-            var translatedValue = (current === 'zh-CN') ? value : (dictionary[value] || enDictionary[value] || translatePattern(value));
-            var rendered = leading + translatedValue + trailing;
-            entry.rendered = rendered;
-            if (node.nodeValue !== rendered) node.nodeValue = rendered;
+    // 是否位于 data-i18n-skip 祖先内
+    //
+    // 设计目的: 播放进度/歌词/fps 等高频或用户自撰文本不该参与翻译, 否则每次 DOM
+    // 写入都会换来一次无意义的词条查找与回写, 这是观察器的主要成本来源.
+    // 约定: 文本节点从父元素开始找, 元素自身带标记也算命中; 无 closest 时逐级上溯.
+    function insideI18nSkip(node) {
+        if (!node) return false;
+        var element = node.nodeType === 1 ? node : node.parentElement;
+        if (!element) return false;
+        try {
+            if (element.closest) return !!element.closest('[data-i18n-skip]');
+        } catch (ignore) {}
+        // 兜底: 老旧环境没有 closest 或选择器报错时手工上溯
+        while (element) {
+            if (element.hasAttribute && element.hasAttribute('data-i18n-skip')) return true;
+            element = element.parentElement;
         }
+        return false;
+    }
+
+    // 翻译单个文本节点 (记录原文, 避免二次翻译污染)
+    //
+    // 设计目的: 播放时只有少数节点在变, 必须能按节点重译, 而不是每次重扫整页.
+    // 约定: 带 data-i18n-skip 的子树整体跳过; 原文保存在 sourceText 中,
+    // 当前值与原文/上次渲染值都不同时视为新原文.
+    function translateTextNode(node) {
+        if (insideI18nSkip(node)) return;
+        var parent = node.parentElement;
+        if (!parent || parent.tagName === 'SCRIPT' || parent.tagName === 'STYLE') return;
+        var name = node.nodeValue;
+        var entry = sourceText.get(node);
+        if (!entry || (name !== entry.source && name !== entry.rendered)) {
+            entry = { source: name, rendered: name };
+            sourceText.set(node, entry);
+        }
+        var leading = (entry.source.match(/^\s*/) || [''])[0];
+        var trailing = (entry.source.match(/\s*$/) || [''])[0];
+        var rendered = leading + translate(entry.source.trim()) + trailing;
+        entry.rendered = rendered;
+        if (node.nodeValue !== rendered) node.nodeValue = rendered;
+    }
+
+    // 全量重译: 只用于切换语言
+    function translateStaticText() {
+        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+        while (walker.nextNode()) translateTextNode(walker.currentNode);
+    }
+
+    // 只重译 root 子树内的文本 (MutationObserver 增量使用)
+    //
+    // 设计目的: 动态控件往往只插入一个小片段, 不该为它重扫整页.
+    // 约定: root 可以是文本节点或元素节点; 其他节点类型直接忽略.
+    function translateSubtree(root) {
+        if (!root) return;
+        if (insideI18nSkip(root)) return;
+        if (root.nodeType === 3) {
+            translateTextNode(root);
+            return;
+        }
+        if (root.nodeType !== 1) return;
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        while (walker.nextNode()) translateTextNode(walker.currentNode);
     }
 
     function translateAttributes() {
@@ -966,6 +1040,7 @@
             var elements = document.querySelectorAll('[' + attribute + ']');
             for (var i = 0; i < elements.length; i++) {
                 var element = elements[i];
+                if (insideI18nSkip(element)) continue;
                 var dataKey = 'i18n' + attribute.charAt(0).toUpperCase() + attribute.slice(1).replace(/-([a-z])/g, function(_, letter) { return letter.toUpperCase(); });
                 var renderedKey = dataKey + 'Rendered';
                 var currentValue = element.getAttribute(attribute);
@@ -982,22 +1057,40 @@
         }
     }
 
-    function observeTranslations() {
-        if (observeTranslations.observer) return;
-        observeTranslations.observer = new MutationObserver(function(mutations) {
-            var needsTextTranslation = false;
-            var needsAttributeTranslation = false;
+    // 观察器句柄: 非空表示正在观察; 停止时必须置空, 供 isObserving 判定
+    var _observer = null;
+
+    // 开始监听 DOM 变化并增量翻译
+    //
+    // 设计目的: 播放时进度/歌词/fps 每秒十几次改文本, 同步全量重扫会让主线程饱和,
+    // 所以只处理变化或新插入的节点; 文档级观察器必须带句柄, 才能被外部关掉.
+    // 约定: 幂等; 无 MutationObserver 或无 body 时静默不观察; 只观察 body 子树.
+    function startObserving() {
+        if (_observer) return;
+        if (typeof MutationObserver === 'undefined' || !document.body) return;
+        _observer = new MutationObserver(function(mutations) {
+            // 源语言是原文, 正常路径下观察器已停止, 这里只做兜底
+            if (current === 'zh-CN') return;
+            var attrDirty = false;
             for (var i = 0; i < mutations.length; i++) {
-                if (mutations[i].type === 'attributes') {
-                    needsAttributeTranslation = true;
+                var mutation = mutations[i];
+                if (mutation.type === 'attributes') {
+                    attrDirty = true;
                     continue;
                 }
-                if (mutations[i].type === 'characterData' || mutations[i].addedNodes.length) needsTextTranslation = true;
+                if (mutation.type === 'characterData') {
+                    translateTextNode(mutation.target);
+                    continue;
+                }
+                for (var j = 0; j < mutation.addedNodes.length; j++) {
+                    var added = mutation.addedNodes[j];
+                    if (added.nodeType === 1) attrDirty = true;
+                    translateSubtree(added);
+                }
             }
-            if (needsTextTranslation) translateStaticText();
-            if (needsTextTranslation || needsAttributeTranslation) translateAttributes();
+            if (attrDirty) translateAttributes();
         });
-        observeTranslations.observer.observe(document.body, {
+        _observer.observe(document.body, {
             childList: true,
             subtree: true,
             characterData: true,
@@ -1006,10 +1099,35 @@
         });
     }
 
+    // 停止监听并释放句柄
+    //
+    // 设计目的: 文档级观察器是持续副作用, 必须能从外部 (测试/嵌入页/切回源语言) 关掉.
+    // 约定: 幂等; 未观察时调用无副作用; 之后可以再次 startObserving.
+    function stopObserving() {
+        if (!_observer) return;
+        _observer.disconnect();
+        _observer = null;
+    }
+
+    // 是否正在观察 DOM 变化
+    //
+    // 设计目的: 让外部确认 start/stop 是否生效, 而不必窥探内部句柄.
+    // 约定: 只反映句柄状态, 与当前语言无关.
+    function isObserving() {
+        return !!_observer;
+    }
+
+    // 兼容旧入口: 观察器安装统一委托给 startObserving
+    function observeTranslations() {
+        startObserving();
+    }
+
     function setText(selector, value) { var element = document.querySelector(selector); if (element) element.textContent = value; }
     function setTitle(selector, value) { var element = document.querySelector(selector); if (element) element.title = value; }
 
     function apply(locale, persist) {
+        // 先停观察: 本函数的批量写入不该再触发一轮增量翻译, 末尾按目标语言重启
+        stopObserving();
         current = normalize(locale) || 'en-US';
         document.documentElement.lang = current;
         document.title = t('page_title');
@@ -1033,6 +1151,8 @@
         var selects = document.querySelectorAll('#settings-language, #privacy-language');
         for (var i = 0; i < selects.length; i++) selects[i].value = current;
         if (persist) try { localStorage.setItem(STORAGE_KEY, current); } catch (ignore) {}
+        // 源语言是原文, 不需要观察; 其他语言恢复增量翻译
+        if (current === 'zh-CN') stopObserving(); else startObserving();
         document.dispatchEvent(new CustomEvent('webnbs:languagechange', { detail: { locale: current } }));
     }
 
@@ -1043,7 +1163,12 @@
         select.addEventListener('change', function() { apply(this.value, true); });
     }
 
-    function init() { bindSelect('settings-language'); bindSelect('privacy-language'); apply(detect(), false); observeTranslations(); }
+    // 初始化: 绑定语言选择并应用检测到的语言, 观察器生命周期由 apply 管理
+    function init() {
+        bindSelect('settings-language');
+        bindSelect('privacy-language');
+        apply(detect(), false);
+    }
 
     // ============ 运行时补充词条 (en-US) ============
     // 编辑器动态生成的 UI 文本。新增词条在 addLocale 之后追加,
@@ -2332,7 +2457,7 @@
     // ============ 钢琴卷帘门设置 / 本地缓存清理 词条 (先补英文, 其它语言回退英文) ============
     var _spwStorageI18n = {
         'en-US': {
-            '钢琴卷帘门': 'Piano roll window', '显示时间栏': 'Show timeline',
+            '钢琴卷帘门': 'Piano roll window', '钢琴窗': 'Piano roll', '显示时间栏': 'Show timeline',
             '显示进度条地图': 'Show minimap', '显示力度控制器': 'Show velocity',
             '清理本地缓存': 'Clear local cache', '已保存到浏览器': 'Saved to browser',
             '当前总占用': 'Total usage', '历史歌曲数据': 'Project data',
@@ -2359,14 +2484,14 @@
 
     // ============ 钢琴卷帘门 (原「片段钢琴窗口」) 分组标题 词条 ============
     var _pianoRollWindowI18n = {
-        'ja-JP': { '钢琴卷帘门': 'ピアノロール' },
-        'ko-KR': { '钢琴卷帘门': '피아노 롤' },
-        'es-ES': { '钢琴卷帘门': 'Ventana de piano roll' },
-        'id-ID': { '钢琴卷帘门': 'Jendela piano roll' },
-        'pt-BR': { '钢琴卷帘门': 'Janela de piano roll' },
-        'ru-RU': { '钢琴卷帘门': 'Окно пиано-ролла' },
-        'de-DE': { '钢琴卷帘门': 'Klavierrollen-Fenster' },
-        'fr-FR': { '钢琴卷帘门': 'Fenêtre piano roll' }
+        'ja-JP': { '钢琴卷帘门': 'ピアノロール', '钢琴窗': 'ピアノロール' },
+        'ko-KR': { '钢琴卷帘门': '피아노 롤', '钢琴窗': '피아노 롤' },
+        'es-ES': { '钢琴卷帘门': 'Ventana de piano roll', '钢琴窗': 'Piano roll' },
+        'id-ID': { '钢琴卷帘门': 'Jendela piano roll', '钢琴窗': 'Piano roll' },
+        'pt-BR': { '钢琴卷帘门': 'Janela de piano roll', '钢琴窗': 'Piano roll' },
+        'ru-RU': { '钢琴卷帘门': 'Окно пиано-ролла', '钢琴窗': 'Пиано-ролл' },
+        'de-DE': { '钢琴卷帘门': 'Klavierrollen-Fenster', '钢琴窗': 'Klavierrolle' },
+        'fr-FR': { '钢琴卷帘门': 'Fenêtre piano roll', '钢琴窗': 'Piano roll' }
     };
     for (_nl in _pianoRollWindowI18n) {
         if (Object.prototype.hasOwnProperty.call(_pianoRollWindowI18n, _nl)) Object.assign(UI_TEXT[_nl], _pianoRollWindowI18n[_nl]);
@@ -4812,5 +4937,10 @@
         return dictionary[key] || UI_TEXT['en-US'][key] || key;
     }
 
-    window.WebNBSI18n = { init: init, apply: apply, getLocale: function() { return current; }, t: t, translate: translate, has: has, instrumentName: instrumentName, supported: SUPPORTED.slice() };
+    window.WebNBSI18n = {
+        init: init, apply: apply, getLocale: function() { return current; }, t: t,
+        translate: translate, has: has, instrumentName: instrumentName,
+        supported: SUPPORTED.slice(), startObserving: startObserving,
+        stopObserving: stopObserving, isObserving: isObserving
+    };
 })();

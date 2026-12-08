@@ -112,7 +112,7 @@ python app.py
 
 自动更新（跟随 `branch` 头）：`auto_update.mode`：`off`（默认）/ `poll`（`poll.interval` 随机等待）/
 `webhook`（`/api/update/webhook` + `webhook.secret`，`webhook.cooldown` 随机等待）；
-`--auto-update` 强制 `poll`；删除 `auto_update.py` 即卸载。
+`--auto-update` 强制 `poll`；删除 `server/auto_update.py` 即卸载。
 
 > [!WARNING]
 > 出于安全考虑，**不要开启自动更新功能！**除非你的服务器不重要！

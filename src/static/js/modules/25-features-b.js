@@ -184,9 +184,7 @@
         }
 
         // 应用回 piano roll
-        state.pianoRoll.setNotes(notes);
-        state.notes = notes;
-        buildNoteIndex(state.notes);
+        N.setDocumentNotes(notes);
         updateProgressUI();
         updateNoteCount();
         state.pianoRoll.render();
@@ -444,9 +442,7 @@
         var res = trimSustainNotesByKeep(notes, selected, Math.max(1, keep));
         var newNotes = res.notes;
 
-        state.pianoRoll.setNotes(newNotes);
-        state.notes = newNotes;
-        buildNoteIndex(state.notes);
+        N.setDocumentNotes(newNotes);
         updateProgressUI();
         updateNoteCount();
         state.pianoRoll.render();
@@ -747,9 +743,7 @@
             note.key = newKey;
         }
 
-        state.pianoRoll.setNotes(notes);
-        state.notes = notes;
-        buildNoteIndex(state.notes);
+        N.setDocumentNotes(notes);
         updateProgressUI();
         updateNoteCount();
         state.pianoRoll.render();
@@ -877,9 +871,7 @@
                 if (note.key !== originalKey) changed++;
             }
         });
-        state.pianoRoll.setNotes(notes);
-        state.notes = notes;
-        buildNoteIndex(state.notes);
+        N.setDocumentNotes(notes);
         updateProgressUI();
         updateNoteCount();
         markDirty();

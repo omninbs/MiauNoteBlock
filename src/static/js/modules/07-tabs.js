@@ -49,6 +49,7 @@
     }
 
     function resetToNewFile(markAsDirty) {
+        if (window.WebNBSViews) window.WebNBSViews.leavePiano();
         state.notes = [];
         state.tempo = 20;
         state.currentTick = 0;
@@ -321,6 +322,7 @@
 
     // 把当前编辑状态写回当前标签页的快照
     function tabStash() {
+        if (window.WebNBSViews) window.WebNBSViews.leavePiano();
         var tab = tabGetActive();
         if (!tab) return;
         tab.snapshot = tabCapture();

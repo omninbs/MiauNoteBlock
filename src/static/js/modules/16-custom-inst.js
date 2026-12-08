@@ -590,9 +590,12 @@
             renderCustomInstList();
             CustomInstruments.ensureRegistered(item.id);
             // 若当前使用默认乐器, 自动切到新音色便于立即体验
-            state.currentInstrument = item.instrument;
-            if (state.pianoRoll) state.pianoRoll.setInstrument(item.instrument);
-            updateInstrumentSelectorUI();
+            if (N.setCurrentInstrument) N.setCurrentInstrument(item.instrument, 'bottom');
+            else {
+                state.currentInstrument = item.instrument;
+                if (state.pianoRoll) state.pianoRoll.setInstrument(item.instrument);
+                updateInstrumentSelectorUI();
+            }
             showAppAlert('已导入自定义音色「' + item.name + '」，可在乐器选择中选用', {title: '导入音色', icon: 'fa-solid fa-circle-check'});
         }).catch(function() {
             showAppAlert('保存失败，请重试', {title: '导入音色'});
@@ -640,9 +643,12 @@
                 CustomInstruments.remove(id).then(function() {
                     renderCustomInstList();
                     if (state.currentInstrument === item.instrument) {
-                        state.currentInstrument = 0;
-                        if (state.pianoRoll) state.pianoRoll.setInstrument(0);
-                        updateInstrumentSelectorUI();
+                        if (N.setCurrentInstrument) N.setCurrentInstrument(0, 'bottom');
+                        else {
+                            state.currentInstrument = 0;
+                            if (state.pianoRoll) state.pianoRoll.setInstrument(0);
+                            updateInstrumentSelectorUI();
+                        }
                     }
                 });
             });

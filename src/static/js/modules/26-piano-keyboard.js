@@ -285,6 +285,7 @@
     // options.replaceTab: 嵌入态更新时替换当前标签页, 不新开标签页
     function applyLoadedSongData(data, file, inputEl, options) {
         if (!data || !data.song) return;
+        if (window.WebNBSViews) window.WebNBSViews.leavePiano();
         // 打开文件: 若当前标签页已有内容, 则用新标签页打开
         if (!(options && options.replaceTab)) tabOpenInNewTabIfNeeded();
         var song = data.song;
@@ -410,7 +411,37 @@
         if (inputEl) inputEl.value = '';
     }
 
+    // ============ 保存前钩子 ============
+    var _beforeSaveHooks = [];
+
+    // 注册保存前回调, 在 handleSave 原有逻辑之前按注册顺序调用。
+    //
+    // 设计目的: 让嵌入桥接等模块无需运行时改写 N.handleSave, 消除对脚本加载顺序的隐式依赖。
+    //
+    // 契约: fn 非函数时忽略并返回 false; 回调可置 ctx.handled = true 接管本次保存。
+    function onBeforeSave(fn) {
+        if (typeof fn !== 'function') return false;
+        _beforeSaveHooks.push(fn);
+        return true;
+    }
+
+    function _runBeforeSave() {
+        var ctx = { handled: false };
+        // 先复制再遍历: 回调内增删订阅不会改变本次执行集合, 保证每个订阅者恰好调用一次
+        var list = _beforeSaveHooks.slice();
+        for (var i = 0; i < list.length; i++) {
+            try {
+                list[i](ctx);
+            } catch (e) {
+                console.warn('保存前订阅回调失败:', e);
+            }
+        }
+        return ctx;
+    }
+
     function handleSave() {
+        // 订阅者先行: 嵌入编辑模式可在此接管保存, 并跳过下方的本地持久化
+        if (_runBeforeSave().handled) return true;
         // 快捷键保存 = 保存到浏览器本地持久化 (IndexedDB);
         // 需要下载 .nbs 文件请使用「导出 NBS」。
         if (N.shared._isExporting) return;
@@ -461,6 +492,7 @@
     N.handleMidiFilePick = handleMidiFilePick;
     N.applyLoadedSongData = applyLoadedSongData;
     N.handleSave = handleSave;
+    N.onBeforeSave = onBeforeSave;
     N.getInstName = getInstName;
     N._taskProgressTimer = _taskProgressTimer;
     N._taskProgressShown = _taskProgressShown;

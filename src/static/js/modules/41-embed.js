@@ -1,6 +1,7 @@
 /* 41-embed.js — 嵌入桥接
    用途: 允许其他站点用 iframe 嵌入编辑器, 通过 postMessage 传入/更新 NBS,
          并在编辑模式下把结果发回宿主页面 (宿主负责用 File System Access 等落盘)。
+   钩子: 通过 N.onBeforeSave / N.onDirty 订阅保存与脏标记, 不改写所有者模块导出的函数。
    加载顺序: 位于 main.js 之前, 但真正工作要等 WebNBS.init 派发 webnbs:ready。 */
 (function (N) {
     'use strict';
@@ -367,46 +368,47 @@
         }
     }
 
-    // 包裹保存与脏标记: 嵌入编辑模式下把结果交给宿主
-    function installHooks() {
-        if (typeof N.handleSave === 'function' && !N.handleSave._embedWrapped) {
-            var origHandleSave = N.handleSave;
-            var wrappedSave = function () {
-                if (cfg.mode === 'edit' && !N.state.readonly) {
-                    if (canSaveInPlace) {
-                        requestSave('manual');
-                    } else if (cfg.fallback === 'download' && N.exportNBS) {
-                        N.exportNBS('nbs');
-                    } else {
-                        return origHandleSave.apply(this, arguments);
-                    }
-                    return true;
-                }
-                return origHandleSave.apply(this, arguments);
-            };
-            wrappedSave._embedWrapped = true;
-            N.handleSave = wrappedSave;
+    // 嵌入保存/脏标记的订阅回调: 挂到所有者模块的钩子表, 不再改写 N.handleSave / N.markDirty
+    function embedBeforeSave(ctx) {
+        if (cfg.mode !== 'edit' || N.state.readonly) return;
+        if (canSaveInPlace) {
+            requestSave('manual');
+        } else if (cfg.fallback === 'download' && N.exportNBS) {
+            N.exportNBS('nbs');
+        } else {
+            return;
         }
+        ctx.handled = true;
+    }
 
-        if (typeof N.markDirty === 'function' && !N.markDirty._embedWrapped) {
-            var origMarkDirty = N.markDirty;
-            var wrappedDirty = function () {
-                var ret = origMarkDirty.apply(this, arguments);
-                if (!loading && cfg.mode === 'edit' && canSaveInPlace && !N.state.readonly) {
-                    dirty = true;
-                    sendToHost({ type: 'nbs:dirty', dirty: true, revision: currentRevision });
-                    if (cfg.autosave) {
-                        if (autoSaveTimer) clearTimeout(autoSaveTimer);
-                        autoSaveTimer = setTimeout(function () {
-                            autoSaveTimer = null;
-                            requestSave('auto');
-                        }, 2500);
-                    }
-                }
-                return ret;
-            };
-            wrappedDirty._embedWrapped = true;
-            N.markDirty = wrappedDirty;
+    function embedDirty() {
+        if (!loading && cfg.mode === 'edit' && canSaveInPlace && !N.state.readonly) {
+            dirty = true;
+            sendToHost({ type: 'nbs:dirty', dirty: true, revision: currentRevision });
+            if (cfg.autosave) {
+                if (autoSaveTimer) clearTimeout(autoSaveTimer);
+                autoSaveTimer = setTimeout(function () {
+                    autoSaveTimer = null;
+                    requestSave('auto');
+                }, 2500);
+            }
+        }
+    }
+
+    var saveHookInstalled = false;
+    var dirtyHookInstalled = false;
+
+    // 安装嵌入钩子, 可重复调用 (ready 事件与 init 兜底两条路径都可能触发)。
+    //
+    // 设计目的: 以订阅替代函数改写, 避开 41-embed 与所有者模块的加载顺序依赖。
+    //
+    // 契约: 每个钩子只注册一次; 所有者尚未导出注册函数时安全跳过, 留待下次调用重试。
+    function installHooks() {
+        if (!saveHookInstalled && typeof N.onBeforeSave === 'function') {
+            saveHookInstalled = N.onBeforeSave(embedBeforeSave) !== false;
+        }
+        if (!dirtyHookInstalled && typeof N.onDirty === 'function') {
+            dirtyHookInstalled = N.onDirty(embedDirty) !== false;
         }
     }
 

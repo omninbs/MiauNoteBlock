@@ -1,7 +1,8 @@
 /**
- * 片段浮动钢琴卷帘窗口 (Segment Piano Window) v2
+ * 钢琴窗渲染组件 (Piano Roll Surface) v2
  *
- * 每条片段轨道一个浮动窗口:
+ * 同一套渲染器支持浮窗与嵌入式舞台; 钢琴窗视图通过 createEmbedded() 使用。
+ * 浮窗模式 (每条片段轨道一个窗口):
  *   - 拖动 / 缩放 / 最小化(右上堆叠) / 最大化, 位置按轨道持久化
  *   - 左侧完整钢琴键盘 (白键/黑键), 横向点击位置决定力度 (左轻右重)
  *   - 顶部时间标尺 + 视口地图, 点击/拖动可直接跳转播放位置
@@ -29,6 +30,15 @@
     var GRID_LEVELS = [1, 8, 16];
     var GRID_LABELS = { 1: '1 tick', 8: '1/2 小节', 16: '1 小节' };
     var MINECRAFT_PITCH_MIN = 33, MINECRAFT_PITCH_MAX = 57;
+    // 绝对音高轴: 索引 = 实际 MIDI - 21, 0..87 对应 A0..C8 (88 键).
+    // 非法音符可能越过两端, fitKeyRange 会把轴扩到覆盖它们.
+    var ABSOLUTE_OFFSET = 21;
+    var ABSOLUTE_MIN = 0, ABSOLUTE_MAX = 87;
+    // 与 MIDI 导入共用同一套音域偏移; 模块加载早于 27-file-io, 故保留回退表
+    var INSTRUMENT_OFFSET_FALLBACK = {
+        0: 0, 1: -24, 5: -12, 6: 12, 7: 24, 8: 24, 9: 24, 10: 0,
+        11: 12, 12: -24, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0, 18: 0, 19: -12
+    };
 
     // 与 piano_roll.js 的音色色板保持一致 (音符颜色必须与 NBS 模式相同)
     var FALLBACK_COLORS = [
@@ -79,6 +89,7 @@
         return window.WebNBSI18n && WebNBSI18n.translate ? WebNBSI18n.translate(text) : text;
     }
     function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+    function isNum(v) { return typeof v === 'number' && isFinite(v); }
 
     function isCoarsePointer() {
         try {
@@ -150,7 +161,38 @@
         var oct = Math.floor((key + 21) / 12) - 1;
         return pitchClass(key) + (octaveLabelsEnabled() ? oct : '');
     }
-    function isBlackKey(key) { return pitchClass(key).charAt(1) === '#'; }
+    function isBlackKey(key) { return midiIsBlack(key + ABSOLUTE_OFFSET); }
+    function midiPitchClass(pitch) {
+        var idx = ((pitch % 12) + 12) % 12;
+        var flat = !!(window.WebNBS && window.WebNBS.shared && window.WebNBS.shared.flatNotationEnabled);
+        return (flat ? PITCH_NAMES_FLAT : PITCH_NAMES)[idx];
+    }
+    function midiPitchName(pitch) {
+        var oct = Math.floor(pitch / 12) - 1;
+        return midiPitchClass(pitch) + (octaveLabelsEnabled() ? oct : '');
+    }
+    function midiIsBlack(pitch) {
+        var pc = ((pitch % 12) + 12) % 12;
+        return pc === 1 || pc === 3 || pc === 6 || pc === 8 || pc === 10;
+    }
+    // 实际发声音高 = NBS key + 21 + offset; 自定义音色用 baseKey-33 作为 offset
+    function instrumentOffset(instrument) {
+        var idx = isFinite(instrument) ? Math.floor(instrument) : 0;
+        if (idx >= 20) {
+            var ci = window.CustomInstruments;
+            var item = (ci && typeof ci.getByInstrument === 'function') ? ci.getByInstrument(idx) : null;
+            var baseKey = (item && isFinite(item.pitch)) ? item.pitch : 33;
+            return baseKey - 33;
+        }
+        var table = (window.WebNBS && window.WebNBS.INSTRUMENT_OFFSET) || INSTRUMENT_OFFSET_FALLBACK;
+        return table[idx] || 0;
+    }
+    // 所有乐器共用 NBS 原生 33~57 窗口; 打击乐也显示音域带, 否则切换后整屏没有边界
+    function instrumentBand(instrument) {
+        var idx = isFinite(instrument) ? Math.floor(instrument) : 0;
+        var off = Math.round(instrumentOffset(idx));
+        return { lo: 33 + off, hi: 57 + off };
+    }
     function colorFor(instrument) {
         var pal = window.NOTE_COLORS || FALLBACK_COLORS;
         var idx = isFinite(instrument) ? Math.floor(instrument) : 0;
@@ -228,20 +270,24 @@
             found.restoreFromMinimized();
             // 手机/小平板再次打开: 浮窗切换为全屏页面, 复用同一实例
             if (wantFullscreen) found.setLayoutMode('fullscreen');
+            // 复用的窗口可能被 suspend 过, 重新可见时确保循环在跑
+            found.startLoop();
             found.focus();
             return found;
         }
         var win = new SegmentWindow(lane, seg);
         wins.push(win);
         win.build();
+        // 渲染循环由拥有可见性的调用方启动: build 不再自动起循环
+        win.startLoop();
         win.focus();
         return win;
     }
 
+    // 只关闭浮窗/全屏窗口; 嵌入式钢琴窗由所在视图销毁
     function closeAll() {
-        while (wins.length) {
-            var w = wins.pop();
-            if (w) w.destroy();
+        for (var i = wins.length - 1; i >= 0; i--) {
+            if (wins[i] && !wins[i].embed) wins[i].destroy();
         }
         syncBodyScrollLock();
     }
@@ -250,7 +296,7 @@
     function syncBodyScrollLock() {
         var any = false;
         for (var i = 0; i < wins.length; i++) {
-            if (wins[i] && wins[i].layoutMode === 'fullscreen' && wins[i].root) { any = true; break; }
+            if (wins[i] && !wins[i].embed && wins[i].layoutMode === 'fullscreen' && wins[i].root) { any = true; break; }
         }
         if (document.body) document.body.classList.toggle('spw-fullscreen-open', any);
     }
@@ -274,6 +320,8 @@
             var w = wins[i];
             if (w && w.root && w.layoutMode === 'fullscreen') {
                 w.applyRect();
+                w.needLayout = true;
+            } else if (w && w.root && w.embed) {
                 w.needLayout = true;
             }
         }
@@ -310,14 +358,25 @@
     // ============================================================
     // 单个窗口
     // ============================================================
-    function SegmentWindow(lane, seg) {
+    function SegmentWindow(lane, seg, opts) {
+        opts = opts || {};
         this.lane = lane;
         this.seg = seg;
         this.segId = seg ? seg.id : null;
+        this.embed = !!opts.embed;
+        this.absolute = !!opts.absolute;
+        this.filterInstrument = isNum(opts.filterInstrument) ? opts.filterInstrument : null;
+        this.scope = opts.scope || 'segment';
+        this.container = opts.container || null;
+        this.customTitle = opts.title || '';
+        this.onCommit = opts.onCommit || null;
+        this.onResync = opts.onResync || null;
+        this.onClose = opts.onClose || null;
+        this.currentLayer = null;
         this.pxPerTick = 8;
         this.viewStart = 0;
         this.rowH = ROW_H;
-        this.layoutMode = shouldUseFullscreen() ? 'fullscreen' : 'float';
+        this.layoutMode = this.embed ? 'embed' : (shouldUseFullscreen() ? 'fullscreen' : 'float');
         this.maximized = false;
         this.minimized = false;
         this.prevRect = null;
@@ -332,7 +391,7 @@
         this.clipboard = null;
         this.tempTop = null;
         this.tempTopTimer = null;
-        this.currentInstrument = 0;
+        this.currentInstrument = isNum(opts.instrument) ? opts.instrument : 0;
         this.defaultVelocity = 100;
         this.z = 0;
         this.rafId = 0;
@@ -370,7 +429,7 @@
 
     SegmentWindow.prototype.build = function () {
         var self = this;
-        var rest = loadLayout()[laneKey(this.lane)] || {};
+        var rest = this.embed ? {} : (loadLayout()[laneKey(this.lane)] || {});
         var vw = window.innerWidth, vh = window.innerHeight;
         var w = clamp(rest.w || 880, MIN_W, vw);
         var hgt = clamp(rest.h || 500, MIN_H, vh);
@@ -379,12 +438,17 @@
         x = clamp(x, 0, Math.max(0, vw - 120));
         y = clamp(y, 0, Math.max(0, vh - TITLE_H));
         this.rect = { x: x, y: y, w: w, h: hgt };
-        this.maximized = !!rest.max;
-        this.minimized = !!rest.min;
+        this.maximized = this.embed ? false : !!rest.max;
+        this.minimized = this.embed ? false : !!rest.min;
         // 行高随窗口布局持久化 (限幅 8..40, 默认 16)
         var savedRowH = parseFloat(rest.rowH);
         this.rowH = isFinite(savedRowH) ? clamp(savedRowH, ROW_H_MIN, ROW_H_MAX) : ROW_H;
-        if (this.layoutMode === 'fullscreen') {
+        if (this.embed) {
+            // 嵌入式: 由视图容器决定尺寸, 不读写浮窗布局
+            this.rect = { x: 0, y: 0, w: vw, h: vh };
+            this.maximized = false;
+            this.minimized = false;
+        } else if (this.layoutMode === 'fullscreen') {
             // 全屏页面: 记下浮窗尺寸以便返回时还原; 页面本身铺满视口
             this._floatRect = { x: x, y: y, w: w, h: hgt };
             this.rect = { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight };
@@ -393,7 +457,8 @@
         }
 
         var root = document.createElement('div');
-        root.className = 'spw' + (this.layoutMode === 'fullscreen' ? ' spw-fs' : '');
+        root.className = 'spw' + (this.layoutMode === 'fullscreen' ? ' spw-fs' : '')
+            + (this.embed ? ' spw-embed' : '');
         root.setAttribute('data-role', 'segment-piano-window');
         root.setAttribute('tabindex', '0');
         root.innerHTML =
@@ -437,12 +502,15 @@
             '<div class="spw-resize spw-rz-nw" data-rz="nw"></div>' +
             '<div class="spw-resize spw-rz-se" data-rz="se"></div>' +
             '<div class="spw-resize spw-rz-sw" data-rz="sw"></div>';
-        document.body.appendChild(root);
+        if (this.embed && this.container) this.container.appendChild(root);
+        else document.body.appendChild(root);
         // 入场动画只在首次创建时播放一次, 之后 resize/max 不再重播
-        root.classList.add('spw-in');
-        setTimeout(function () {
-            if (self.root === root) root.classList.remove('spw-in');
-        }, 200);
+        if (!this.embed) {
+            root.classList.add('spw-in');
+            setTimeout(function () {
+                if (self.root === root) root.classList.remove('spw-in');
+            }, 200);
+        }
         this.root = root;
         this.titleEl = root.querySelector('[data-role="title"]');
         this.subtitleEl = root.querySelector('[data-role="subtitle"]');
@@ -466,7 +534,6 @@
             this._pushFullscreenHistory();
         }
         this.autoFit();
-        this.startLoop();
         if (this.minimized) this.restoreMiniStackPos();
         requestAnimationFrame(function () { if (self.root) self.autoFit(); });
     };
@@ -487,7 +554,8 @@
     SegmentWindow.prototype.syncTexts = function () {
         if (!this.root) return;
         var lane = this.lane;
-        var laneName = (lane && lane.name) ? lane.name : t('片段轨道') + ' ' + (lane && lane.id ? lane.id : '');
+        var laneName = this.customTitle
+            || ((lane && lane.name) ? lane.name : t('片段轨道') + ' ' + (lane && lane.id ? lane.id : ''));
         this.titleEl.textContent = laneName;
         this.subtitleEl.textContent = (this.seg && this.seg.name) ? this.seg.name : '';
         this.playModeLabel.textContent = this.playMode === 'sync' ? t('同步播放') : t('仅本窗口');
@@ -523,17 +591,19 @@
             if (e.target.closest && e.target.closest('button')) e.preventDefault();
         }, true);
 
-        tbar.addEventListener('mousedown', function (e) {
-            if (e.target.closest('button')) return;
-            if (e.button !== 0) return;
-            if (self.layoutMode === 'fullscreen') return;
-            self.beginWindowDrag(e);
-        });
-        tbar.addEventListener('dblclick', function (e) {
-            if (e.target.closest('button')) return;
-            if (self.layoutMode === 'fullscreen') return;
-            self.toggleMaximize();
-        });
+        if (tbar && !this.embed) {
+            tbar.addEventListener('mousedown', function (e) {
+                if (e.target.closest('button')) return;
+                if (e.button !== 0) return;
+                if (self.layoutMode === 'fullscreen') return;
+                self.beginWindowDrag(e);
+            });
+            tbar.addEventListener('dblclick', function (e) {
+                if (e.target.closest('button')) return;
+                if (self.layoutMode === 'fullscreen') return;
+                self.toggleMaximize();
+            });
+        }
 
         this.root.addEventListener('click', function (e) {
             var btn = e.target.closest ? e.target.closest('button') : null;
@@ -552,7 +622,7 @@
             else if (act === 'tool-select') self.setTool('select');
         });
 
-        var handles = this.root.querySelectorAll('[data-rz]');
+        var handles = this.embed ? [] : this.root.querySelectorAll('[data-rz]');
         for (var i = 0; i < handles.length; i++) {
             handles[i].addEventListener('mousedown', function (e) {
                 if (e.button !== 0) return;
@@ -601,6 +671,14 @@
     // ---------- 窗口位置 / 尺寸 ----------
     SegmentWindow.prototype.applyRect = function () {
         if (!this.root) return;
+        if (this.embed) {
+            this.root.style.left = '0px';
+            this.root.style.top = '0px';
+            this.root.style.width = '100%';
+            this.root.style.height = '100%';
+            this.needLayout = true;
+            return;
+        }
         if (this.layoutMode === 'fullscreen') {
             // 全屏页面固定铺满视口 (position: fixed), 不写具体像素, 旋转时自动跟随
             this.root.style.left = '0px';
@@ -619,6 +697,7 @@
     };
 
     SegmentWindow.prototype.persist = function () {
+        if (this.embed) return;
         var rect = (this.layoutMode === 'fullscreen' && this._floatRect) ? this._floatRect : this.rect;
         var store = loadLayout();
         store[laneKey(this.lane)] = {
@@ -632,6 +711,7 @@
 
     // 行高变更较频繁 (滚轮/双指), 节流写 localStorage, 避免同步写入卡顿
     SegmentWindow.prototype.schedulePersist = function () {
+        if (this.embed) return;
         var self = this;
         if (this._rowHSaveTimer) clearTimeout(this._rowHSaveTimer);
         this._rowHSaveTimer = setTimeout(function () {
@@ -641,6 +721,10 @@
     };
 
     SegmentWindow.prototype.focus = function () {
+        if (this.embed) {
+            try { this.root.focus({ preventScroll: true }); } catch (e) {}
+            return;
+        }
         this.z = BASE_Z + (++zSeq);
         if (this.z > 8990) { zSeq = 0; this.z = BASE_Z + (++zSeq); }
         this.root.style.zIndex = String(this.z);
@@ -649,6 +733,7 @@
     };
 
     SegmentWindow.prototype.beginWindowDrag = function (ev) {
+        if (this.embed) return;
         var self = this;
         var startX = ev.clientX, startY = ev.clientY;
         var base = { x: this.rect.x, y: this.rect.y };
@@ -673,7 +758,7 @@
     };
 
     SegmentWindow.prototype.beginResize = function (ev, dir) {
-        if (this.maximized || this.minimized) return;
+        if (this.embed || this.maximized || this.minimized) return;
         var self = this;
         var startX = ev.clientX, startY = ev.clientY;
         var base = { x: this.rect.x, y: this.rect.y, w: this.rect.w, h: this.rect.h };
@@ -708,13 +793,13 @@
 
     // ---------- 全屏 / 浮窗布局 ----------
     SegmentWindow.prototype.setLayoutMode = function (mode) {
-        if (!this.root) return;
+        if (!this.root || this.embed) return;
         if (mode === 'fullscreen') this.enterFullscreen();
         else this.exitFullscreen();
     };
 
     SegmentWindow.prototype.enterFullscreen = function () {
-        if (!this.root || this.layoutMode === 'fullscreen') return;
+        if (!this.root || this.embed || this.layoutMode === 'fullscreen') return;
         if (this.minimized) this.restoreFromMinimized();
         this._floatRect = { x: this.rect.x, y: this.rect.y, w: this.rect.w, h: this.rect.h };
         this.layoutMode = 'fullscreen';
@@ -730,7 +815,7 @@
     };
 
     SegmentWindow.prototype.exitFullscreen = function (keepHistory) {
-        if (this.layoutMode !== 'fullscreen') return;
+        if (this.embed || this.layoutMode !== 'fullscreen') return;
         this.layoutMode = 'float';
         if (this.root) {
             this.root.classList.remove('spw-fs');
@@ -764,7 +849,7 @@
     };
 
     SegmentWindow.prototype.toggleMaximize = function () {
-        if (this.layoutMode === 'fullscreen') return;
+        if (this.embed || this.layoutMode === 'fullscreen') return;
         if (this.minimized) this.restoreFromMinimized();
         if (!this.maximized) {
             this.prevRect = { x: this.rect.x, y: this.rect.y, w: this.rect.w, h: this.rect.h };
@@ -786,7 +871,7 @@
     };
 
     SegmentWindow.prototype.toggleMinimize = function () {
-        if (this.layoutMode === 'fullscreen') return;
+        if (this.embed || this.layoutMode === 'fullscreen') return;
         if (this.minimized) { this.restoreFromMinimized(); return; }
         this.prevRect = { x: this.rect.x, y: this.rect.y, w: this.rect.w, h: this.rect.h };
         this.minimized = true;
@@ -843,7 +928,7 @@
 
     SegmentWindow.prototype.close = function () {
         this.stopLoop();
-        if (this.root) this.persist();
+        if (this.root && !this.embed) this.persist();
         if (this._rowHSaveTimer) { clearTimeout(this._rowHSaveTimer); this._rowHSaveTimer = 0; }
         if (this._docPointerUp) {
             document.removeEventListener('pointerup', this._docPointerUp);
@@ -865,6 +950,9 @@
         this.root = null;
         removeWin(this);
         syncBodyScrollLock();
+        var onClose = this.onClose;
+        this.onClose = null;
+        if (onClose) onClose(this);
         if (this._fsHistoryPushed) {
             // 移除本窗口压入的全屏历史项, 避免下次 back 关闭别的窗口
             this._fsHistoryPushed = false;
@@ -879,9 +967,10 @@
         if (!seg) return;
         this.seg = seg;
         this.segId = seg.id;
+        this.currentLayer = null;
         this.selection = [];
         this.tempTop = null;
-        if (seg.notes && seg.notes.length && isFinite(seg.notes[0].instrument)) {
+        if (!this.absolute && seg.notes && seg.notes.length && isFinite(seg.notes[0].instrument)) {
             this.currentInstrument = seg.notes[0].instrument;
         }
         if (this.minimized) this.restoreFromMinimized();
@@ -893,6 +982,10 @@
     SegmentWindow.prototype.resync = function () {
         var h = host();
         if (!h || !this.root || !this.seg) return;
+        if (this.scope === 'song') {
+            if (this.onResync) this.onResync(this);
+            return;
+        }
         var lanes = h.state.segmentLanes || [];
         var lane = null;
         for (var i = 0; i < lanes.length; i++) {
@@ -918,6 +1011,7 @@
         this._zMap = null;
         this.invalidate(true);
         this.syncTexts();
+        if (this.onResync) this.onResync(this);
     };
 
     SegmentWindow.prototype.autoFit = function (keepView) {
@@ -934,17 +1028,156 @@
         this.invalidate(true);
     };
 
-    SegmentWindow.prototype.fitKeyRange = function () {
+    SegmentWindow.prototype.axisOfNote = function (note) {
+        var key = isNum(note && note.key) ? note.key : 0;
+        return this.absolute ? Math.round(key + instrumentOffset(note && note.instrument)) : key;
+    };
+
+    SegmentWindow.prototype.keyFromAxis = function (axis, instrument) {
+        return Math.round(axis - (this.absolute ? instrumentOffset(instrument) : 0));
+    };
+
+    SegmentWindow.prototype.axisLabel = function (axis) {
+        return this.absolute ? midiPitchName(axis + ABSOLUTE_OFFSET) : pitchName(axis);
+    };
+
+    SegmentWindow.prototype.axisBlack = function (axis) {
+        return this.absolute ? midiIsBlack(axis + ABSOLUTE_OFFSET) : isBlackKey(axis);
+    };
+
+    SegmentWindow.prototype.axisClass = function (axis) {
+        return this.absolute ? midiPitchClass(axis + ABSOLUTE_OFFSET) : pitchClass(axis);
+    };
+
+    SegmentWindow.prototype.noteEditable = function (note) {
+        if (!this.absolute) return true;
+        if (this.filterInstrument === null || this.filterInstrument === undefined) return true;
+        var inst = isNum(note && note.instrument) ? note.instrument : 0;
+        return inst === this.filterInstrument;
+    };
+
+    SegmentWindow.prototype.noteWidth = function (group) {
+        // 方块宽度随横向缩放拉伸, 但保持最小可点击宽度; 不做时长拖拽
+        if (this.absolute) return Math.max(this.pxPerTick, 4);
+        return Math.max(this.pxPerTick, (group.end - group.start + 1) * this.pxPerTick);
+    };
+
+    SegmentWindow.prototype.noteIllegal = function (note) {
+        if (!this.absolute) return false;
+        var axis = this.axisOfNote(note);
+        var band = instrumentBand(note && note.instrument);
+        if (band && (axis < band.lo || axis > band.hi)) return true;
+        return axis < ABSOLUTE_MIN || axis > ABSOLUTE_MAX;
+    };
+
+    SegmentWindow.prototype.overlapCounts = function () {
+        var seg = this.seg;
+        if (!this.absolute || !seg) return null;
+        if (this._overlapCache && this._overlapCache.ver === this._ver && this._overlapCache.seg === seg) {
+            return this._overlapCache.map;
+        }
+        var map = {};
+        var groups = this.groups(seg);
+        for (var i = 0; i < groups.length; i++) {
+            var g = groups[i];
+            var k = g.key + '|' + g.start;
+            map[k] = (map[k] || 0) + 1;
+        }
+        this._overlapCache = { ver: this._ver, seg: seg, map: map };
+        return map;
+    };
+
+    SegmentWindow.prototype.scrollToNotes = function (onlyEditable) {
         var notes = (this.seg && this.seg.notes) || [];
-        var lo = 999, hi = -999;
+        var lo = Infinity, hi = -Infinity;
+        var filtered = false;
         for (var i = 0; i < notes.length; i++) {
-            var k = notes[i].key || 0;
-            if (k < lo) lo = k;
-            if (k > hi) hi = k;
+            if (onlyEditable && !this.noteEditable(notes[i])) continue;
+            var a = this.axisOfNote(notes[i]);
+            if (a < lo) lo = a;
+            if (a > hi) hi = a;
+            filtered = true;
+        }
+        // 当前音色没有音符时, 先把视图中心放到它的音域带, 再退回全部音符
+        if (!filtered && onlyEditable && this.filterInstrument !== null
+                && this.filterInstrument !== undefined) {
+            var band = instrumentBand(this.filterInstrument);
+            if (band) { lo = band.lo; hi = band.hi; filtered = true; }
+        }
+        if (!filtered) {
+            for (var j = 0; j < notes.length; j++) {
+                var b = this.axisOfNote(notes[j]);
+                if (b < lo) lo = b;
+                if (b > hi) hi = b;
+            }
         }
         if (hi < lo) { lo = 33; hi = 57; }
-        this.minKey = Math.max(0, lo - 2);
-        this.maxKey = Math.min(87, hi + 2);
+        var stageTop = this.stageTop();
+        var viewH = isFinite(this.ch) ? Math.max(40, this.ch - stageTop) : 100;
+        var center = (lo + hi) / 2;
+        this.scrollY = (this.maxKey - center) * this.rowH - viewH / 2 + this.rowH / 2;
+        this.clampScrollY();
+    };
+
+    SegmentWindow.prototype.focusInstrument = function (instrument) {
+        if (!isNum(instrument)) return;
+        this.currentInstrument = instrument;
+        this.filterInstrument = instrument;
+        this.selection = [];
+        // 当前音色的音符已在视口内时不跳动; 完全不可见时才滚到它
+        var visible = false;
+        var top = this.stageTop();
+        var notes = (this.seg && this.seg.notes) || [];
+        for (var i = 0; i < notes.length; i++) {
+            if (!this.noteEditable(notes[i])) continue;
+            var y = this.keyToY(this.axisOfNote(notes[i]));
+            if (y + this.rowH >= top && y <= this.ch) { visible = true; break; }
+        }
+        if (!visible) this.scrollToNotes(true);
+        this.invalidate(true);
+    };
+
+    // 绝对轴: 至少覆盖 88 键; 非法音符越界时向两端扩展, 保证音符可见
+    SegmentWindow.prototype.ensureAxisCoversNotes = function () {
+        if (!this.absolute || !this.seg) return;
+        var notes = this.seg.notes || [];
+        var lo = Infinity, hi = -Infinity;
+        for (var i = 0; i < notes.length; i++) {
+            var a = this.axisOfNote(notes[i]);
+            if (a < lo) lo = a;
+            if (a > hi) hi = a;
+        }
+        if (hi < lo) return;
+        if (lo - 2 < this.minKey) this.minKey = lo - 2;
+        if (hi + 2 > this.maxKey) this.maxKey = hi + 2;
+        this.clampScrollY();
+    };
+
+    SegmentWindow.prototype.fitKeyRange = function () {
+        if (this.absolute) {
+            var notes = (this.seg && this.seg.notes) || [];
+            var lo = Infinity, hi = -Infinity;
+            for (var i = 0; i < notes.length; i++) {
+                var a = this.axisOfNote(notes[i]);
+                if (a < lo) lo = a;
+                if (a > hi) hi = a;
+            }
+            this.minKey = hi < lo ? ABSOLUTE_MIN : Math.min(ABSOLUTE_MIN, lo - 2);
+            this.maxKey = hi < lo ? ABSOLUTE_MAX : Math.max(ABSOLUTE_MAX, hi + 2);
+            // 初次打开以整曲音符为准; 之后切换音色再聚焦到当前音色
+            this.scrollToNotes(false);
+            return;
+        }
+        var list = (this.seg && this.seg.notes) || [];
+        var nlo = 999, nhi = -999;
+        for (var j = 0; j < list.length; j++) {
+            var k = list[j].key || 0;
+            if (k < nlo) nlo = k;
+            if (k > nhi) nhi = k;
+        }
+        if (nhi < nlo) { nlo = 33; nhi = 57; }
+        this.minKey = Math.max(0, nlo - 2);
+        this.maxKey = Math.min(87, nhi + 2);
         this.scrollY = 0;
     };
 
@@ -1009,16 +1242,28 @@
     };
 
     // ---------- 播放 ----------
+    // 启动渲染循环
+    //
+    // 设计: 循环归属可见性, 由浮窗 open() 或钢琴窗视图 resume() 显式启动,
+    // build() 不再自动启动, 隐藏/关闭时就不会空转重绘。
+    // 契约: 可重复调用 (已运行则忽略); root 不存在时不起循环。
     SegmentWindow.prototype.startLoop = function () {
+        if (!this.root || this.rafId) return;
         var self = this;
         this.rafId = requestAnimationFrame(function tick() {
-            if (!self.root) return;
+            if (!self.root) { self.rafId = 0; return; }
             if (self.needLayout) self.resizeCanvas();
             self.stepLocal();
             self.draw();
             self.rafId = requestAnimationFrame(tick);
         });
     };
+
+    // 停止渲染循环
+    //
+    // 设计: 与 startLoop 对称, 关闭/挂起时冻结循环内的「仅本窗口」播放进度,
+    // 恢复后从冻结位置继续, 不会因长时间停帧而跳拍。
+    // 契约: 未运行时调用安全 (幂等), 同时冻结本地播放。
     SegmentWindow.prototype.stopLoop = function () {
         if (this.rafId) cancelAnimationFrame(this.rafId);
         this.rafId = 0;
@@ -1184,6 +1429,21 @@
         var groups = [];
         if (!seg || !seg.notes) return groups;
         var notes = seg.notes;
+        // 绝对音高视图: 每个音符是独立方块, 不按相邻时间合并, 避免不同音色被并成一条
+        if (this.absolute) {
+            for (var ai = 0; ai < notes.length; ai++) {
+                var an = notes[ai];
+                var axis = this.axisOfNote(an);
+                groups.push({
+                    layer: isFinite(an.layer) ? an.layer : 0,
+                    key: axis,
+                    start: an.rel || 0,
+                    end: an.rel || 0,
+                    notes: [{ note: an, idx: ai, z: this.noteZ(an) }]
+                });
+            }
+            return groups;
+        }
         var byKey = {};
         for (var i = 0; i < notes.length; i++) {
             var n = notes[i];
@@ -1235,6 +1495,7 @@
     SegmentWindow.prototype.invalidate = function (full) {
         this._ver++;
         this._gcache = null;
+        this._overlapCache = null;
         this._sceneDirty = true;
         if (full) this._localSorted = null;
     };
@@ -1306,6 +1567,7 @@
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         this.drawAnims(ctx);
+        this.drawScanlineHighlight(ctx);
         this.drawPlayhead(ctx);
         this.drawMarquee(ctx);
         if (this.showVelocity && (this._velDirty || sceneRedrawn)) {
@@ -1329,9 +1591,10 @@
         for (var key = this.minKey; key <= this.maxKey; key++) {
             var y = this.keyToY(key);
             if (y > H || y + this.rowH < top) continue;
-            ctx.fillStyle = isBlackKey(key) ? C.rowDark : C.rowLight;
+            ctx.fillStyle = this.axisBlack(key) ? C.rowDark : C.rowLight;
             ctx.fillRect(KEYBAR_W, y, W - KEYBAR_W, this.rowH);
         }
+        if (this.absolute) this.drawInstrumentShade(ctx, top, H);
 
         // 时间网格 (三级): 小节线 16 tick = 3px / 节拍线 4 tick = 2px / tick 分割线 1px
         var t0 = Math.floor(this.xToTick(KEYBAR_W));
@@ -1383,6 +1646,26 @@
         ctx.moveTo(KEYBAR_W + 0.5, top);
         ctx.lineTo(KEYBAR_W + 0.5, H);
         ctx.stroke();
+    };
+
+    // 背景压暗当前乐器超音域区域; 音域带本身保持正常亮度
+    SegmentWindow.prototype.drawInstrumentShade = function (ctx, top, H) {
+        if (!this.absolute || this.filterInstrument === null || this.filterInstrument === undefined) return;
+        var band = instrumentBand(this.filterInstrument);
+        if (!band) return;
+        var yTop = Math.max(top, this.keyToY(band.hi));
+        var yBottom = Math.min(H, this.keyToY(band.lo) + this.rowH);
+        ctx.fillStyle = C.outOfRange;
+        if (yTop > top) ctx.fillRect(KEYBAR_W, top, this.cw - KEYBAR_W, yTop - top);
+        if (yBottom < H) ctx.fillRect(KEYBAR_W, yBottom, this.cw - KEYBAR_W, H - yBottom);
+        ctx.strokeStyle = 'rgba(76,194,255,0.35)';
+        ctx.lineWidth = 1;
+        if (yTop > top && yTop < H) {
+            ctx.beginPath(); ctx.moveTo(KEYBAR_W, yTop + 0.5); ctx.lineTo(this.cw, yTop + 0.5); ctx.stroke();
+        }
+        if (yBottom > top && yBottom < H) {
+            ctx.beginPath(); ctx.moveTo(KEYBAR_W, yBottom - 0.5); ctx.lineTo(this.cw, yBottom - 0.5); ctx.stroke();
+        }
     };
 
     SegmentWindow.prototype.drawRuler = function (ctx) {
@@ -1453,30 +1736,31 @@
         for (var k = this.minKey; k <= this.maxKey; k++) {
             var y = this.keyToY(k);
             if (y > H || y + rowH < top) continue;
-            var blackRow = isBlackKey(k);
+            var blackRow = this.axisBlack(k);
             var amt = 0;
             if (!blackRow) {
                 if (this._hoverKey === k) amt -= 0.10;
                 if (this._pressKey === k) amt += pressAmt;
             }
-            var base = blackRow ? C.keyWhiteAlt : (pitchClass(k) === 'C' ? C.keyWhite : C.keyWhiteAlt);
+            var cls = this.axisClass(k);
+            var base = blackRow ? C.keyWhiteAlt : (cls === 'C' ? C.keyWhite : C.keyWhiteAlt);
             ctx.fillStyle = amt < 0 ? shadeColor(base, amt) : base;
             ctx.fillRect(0, y, KEYBAR_W, rowH);
             // 行分隔
             ctx.fillStyle = C.keyLine;
             ctx.fillRect(0, y + rowH - 1, KEYBAR_W, 1);
             // C 音的分隔更明显
-            if (pitchClass(k) === 'C') {
+            if (cls === 'C') {
                 ctx.fillStyle = C.keyCFrame;
                 ctx.fillRect(0, y, KEYBAR_W, 1);
             }
             // 白键音名 (黑键文字由窄条覆盖层绘制)
             if (!blackRow) {
-                ctx.font = (pitchClass(k) === 'C' ? 'bold ' : '') + '9px "Segoe UI", system-ui, sans-serif';
+                ctx.font = (cls === 'C' ? 'bold ' : '') + '9px "Segoe UI", system-ui, sans-serif';
                 ctx.textAlign = 'right';
                 ctx.textBaseline = 'middle';
                 ctx.fillStyle = C.keyTextDark;
-                ctx.fillText(pitchName(k), KEYBAR_W - 5, y + rowH / 2);
+                ctx.fillText(this.axisLabel(k), KEYBAR_W - 5, y + rowH / 2);
             }
         }
 
@@ -1485,7 +1769,7 @@
         var blackW = Math.round(KEYBAR_W * 0.62);
         var blackX = 0;
         for (var b = this.minKey; b <= this.maxKey; b++) {
-            if (!isBlackKey(b)) continue;
+            if (!this.axisBlack(b)) continue;
             var by = this.keyToY(b);
             if (by > H || by + rowH < top) continue;
             var bamt = 0;
@@ -1503,7 +1787,7 @@
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
             ctx.fillStyle = C.keyTextLight;
-            ctx.fillText(pitchName(b), blackX + blackW - 4, by + rowH / 2);
+            ctx.fillText(this.axisLabel(b), blackX + blackW - 4, by + rowH / 2);
         }
 
         // 右侧分隔线
@@ -1512,11 +1796,16 @@
     };
 
     SegmentWindow.prototype.drawSegmentNotes = function (ctx, seg) {
+        if (this.absolute) { this.drawAbsoluteNotes(ctx, seg); return; }
         var groups = this.groups(seg);
         var base = seg.start || 0;
         var H = this.ch, top = this.stageTop();
         var self = this;
+        // 当前音色的音符永远压在其他音色之上, 重叠时也能看到/点中
         groups.sort(function (a, b) {
+            var ea = self.noteEditable(self.groupTop(a).note) ? 1 : 0;
+            var eb = self.noteEditable(self.groupTop(b).note) ? 1 : 0;
+            if (ea !== eb) return ea - eb;
             return self.noteZ(self.groupTop(a).note) - self.noteZ(self.groupTop(b).note);
         });
         var rowH = this.rowH;
@@ -1565,6 +1854,104 @@
         }
     };
 
+    // 绝对音高视图: 每个音一个圆角小方块, 不拉伸; 非当前音色压暗且不可编辑
+    SegmentWindow.prototype.drawAbsoluteNotes = function (ctx, seg) {
+        var groups = this.groups(seg).slice();
+        var base = seg.start || 0;
+        var H = this.ch, top = this.stageTop();
+        var self = this;
+        // 当前音色的音符永远压在其他音色之上, 重叠时也能看到/点中
+        groups.sort(function (a, b) {
+            var ea = self.noteEditable(self.groupTop(a).note) ? 1 : 0;
+            var eb = self.noteEditable(self.groupTop(b).note) ? 1 : 0;
+            if (ea !== eb) return ea - eb;
+            return self.noteZ(self.groupTop(a).note) - self.noteZ(self.groupTop(b).note);
+        });
+        var overlaps = this.overlapCounts();
+        for (var i = 0; i < groups.length; i++) {
+            var g = groups[i];
+            var y = this.keyToY(g.key);
+            if (y > H || y + this.rowH < top) continue;
+            var x = this.tickToX(base + g.start);
+            var w = this.noteWidth(g);
+            if (x + w < KEYBAR_W || x > this.cw) continue;
+            var item = this.groupTop(g);
+            var n = item.note;
+            var editable = this.noteEditable(n);
+            var illegal = this.noteIllegal(n);
+            var selected = this.isSelected(n);
+            var count = (overlaps && overlaps[g.key + '|' + g.start]) || 1;
+            var color = colorFor(n.instrument);
+            this.drawNoteSquare(ctx, x, y, w, this.rowH - 1, color, {
+                alpha: editable ? 1 : 0.24,
+                selected: selected,
+                illegal: illegal,
+                overlap: count > 1
+            });
+            // 非法音高/重叠用角标提示; 方块较窄时只画小红点
+            if (illegal || count > 1) {
+                ctx.save();
+                ctx.globalAlpha = editable ? 1 : 0.5;
+                ctx.fillStyle = illegal ? '#ff6b6b' : '#ffb86b';
+                ctx.beginPath();
+                ctx.arc(x + w - 2.5, y + 2.5, 2.2, 0, Math.PI * 2);
+                ctx.fill();
+                if (count > 1 && w >= 16) {
+                    ctx.font = 'bold 8px "Segoe UI", system-ui, sans-serif';
+                    ctx.textAlign = 'right';
+                    ctx.textBaseline = 'top';
+                    ctx.fillText('x' + count, x + w - 1, y + 4);
+                }
+                ctx.restore();
+            }
+            if (this.rowH >= 12 && w >= 22) {
+                ctx.save();
+                ctx.globalAlpha = editable ? 0.95 : 0.45;
+                ctx.font = 'bold 8px "Segoe UI", system-ui, sans-serif';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+                ctx.fillStyle = illegal ? '#ff8b8b' : 'rgba(255,255,255,0.92)';
+                ctx.fillText(this.axisLabel(g.key), x + 3, y + (this.rowH - 1) / 2);
+                ctx.restore();
+            }
+        }
+    };
+
+    SegmentWindow.prototype.roundRectPath = function (ctx, x, y, w, h, r) {
+        var rr = Math.max(0, Math.min(r, w / 2, h / 2));
+        ctx.beginPath();
+        ctx.moveTo(x + rr, y);
+        ctx.lineTo(x + w - rr, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+        ctx.lineTo(x + w, y + h - rr);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+        ctx.lineTo(x + rr, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+        ctx.lineTo(x, y + rr);
+        ctx.quadraticCurveTo(x, y, x + rr, y);
+        ctx.closePath();
+    };
+
+    SegmentWindow.prototype.drawNoteSquare = function (ctx, x, y, w, h, color, opts) {
+        opts = opts || {};
+        var alpha = opts.alpha === undefined ? 1 : opts.alpha;
+        var bh = Math.max(4, h);
+        var r = Math.min(3, bh / 3);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        this.roundRectPath(ctx, x, y, Math.max(3, w), bh, r);
+        ctx.fillStyle = opts.highlight ? shadeColor(color, 0.28) : color;
+        ctx.fill();
+        ctx.strokeStyle = opts.selected ? C.selection : (opts.illegal ? '#ff6b6b' : 'rgba(0,0,0,0.55)');
+        ctx.lineWidth = (opts.selected || opts.illegal) ? 2 : 1;
+        ctx.stroke();
+        // 顶部细高光, 保持纯色但仍然有体积感
+        ctx.globalAlpha = alpha * 0.22;
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(x + 1, y + 1, Math.max(0, w - 2), 1);
+        ctx.restore();
+    };
+
     // 绘制音符主体: 纯色 + 顶部高光/底部阴影
     SegmentWindow.prototype.drawNoteBody = function (ctx, x, y, w, h, color) {
         var rw = Math.max(1, w), rh = Math.max(1, h);
@@ -1596,10 +1983,11 @@
             var g = groups[i];
             var y = this.keyToY(g.key);
             var x = this.tickToX(base + g.start);
-            var w = Math.max(this.pxPerTick, (g.end - g.start + 1) * this.pxPerTick);
+            var w = this.noteWidth(g);
             if (x > rx1 || x + w < rx0) continue;
             if (y > ry1 || y + this.rowH < ry0) continue;
             var note = this.groupTop(g).note;
+            if (!this.noteEditable(note)) continue;
             if (!keepSel || keepSel.indexOf(note) < 0) {
                 if (this.selection.indexOf(note) < 0) sel.push(note);
             }
@@ -1641,6 +2029,7 @@
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
             var n = this.groupTop(g).note;
+            if (!this.noteEditable(n)) continue;
             var x = Math.round(this.tickToX(base + g.start)) + 0.5;
             if (x < KEYBAR_W || x > W) continue;
             var v = isFinite(n.velocity) ? n.velocity : 100;
@@ -1661,6 +2050,32 @@
         ctx.moveTo(KEYBAR_W + 0.5, 0);
         ctx.lineTo(KEYBAR_W + 0.5, H);
         ctx.stroke();
+    };
+
+    // 扫描线经过时给音符加一层克制的高亮 (每帧覆盖层, 不触发场景重绘)
+    SegmentWindow.prototype.drawScanlineHighlight = function (ctx) {
+        if (!this.absolute || !this.seg) return;
+        var pt = this.playheadTick();
+        var px = this.tickToX(pt);
+        var top = this.stageTop();
+        if (px < KEYBAR_W || px > this.cw) return;
+        var groups = this.groups(this.seg);
+        var base = this.seg.start || 0;
+        for (var i = 0; i < groups.length; i++) {
+            var g = groups[i];
+            var x = this.tickToX(base + g.start);
+            var w = this.noteWidth(g);
+            if (px < x - 1 || px > x + w + 1) continue;
+            var y = this.keyToY(g.key);
+            if (y > this.ch || y + this.rowH < top) continue;
+            if (!this.noteEditable(this.groupTop(g).note)) continue;
+            ctx.save();
+            this.roundRectPath(ctx, x, y, w, this.rowH - 1, Math.min(3, (this.rowH - 1) / 3));
+            ctx.clip();
+            ctx.fillStyle = 'rgba(255,255,255,0.20)';
+            ctx.fillRect(x, y, w, this.rowH - 1);
+            ctx.restore();
+        }
     };
 
     SegmentWindow.prototype.drawPlayhead = function (ctx) {
@@ -1707,6 +2122,7 @@
     SegmentWindow.prototype.addAnim = function (type, key, rel, end, instrument) {
         this._anims.push({
             type: type, key: key, rel: rel, end: end,
+            axis: this.absolute ? (key + instrumentOffset(instrument)) : key,
             instrument: instrument,
             t0: performance.now(),
             dur: type === 'delete' ? 200 : 300
@@ -1725,8 +2141,9 @@
             if (raw >= 1) continue;
             alive.push(a);
             var x = this.tickToX(base + a.rel);
-            var w = Math.max(this.pxPerTick, (a.end - a.rel + 1) * this.pxPerTick);
-            var y = this.keyToY(a.key);
+            var w = this.absolute ? this.noteWidth({ start: a.rel, end: a.end })
+                : Math.max(this.pxPerTick, (a.end - a.rel + 1) * this.pxPerTick);
+            var y = this.keyToY(a.axis === undefined ? a.key : a.axis);
             if (y > this.ch || y + this.rowH < top) continue;
             var bh = Math.max(6, this.rowH - 1);
             var color = colorFor(a.instrument);
@@ -1779,11 +2196,12 @@
             var y = this.keyToY(g.key);
             if (my < y || my > y + this.rowH) continue;
             var x = this.tickToX(base + g.start);
-            var w = Math.max(this.pxPerTick, (g.end - g.start + 1) * this.pxPerTick);
+            var w = this.noteWidth(g);
             if (mx < x || mx > x + w) continue;
             var top = this.groupTop(g);
+            if (!this.noteEditable(top.note)) continue;
             var edge = null;
-            if (mx >= x + w - 5 && w > 8) edge = 'right';
+            if (!this.absolute && mx >= x + w - 5 && w > 8) edge = 'right';
             return { group: g, note: top.note, item: top, edge: edge, x: x, w: w };
         }
         return null;
@@ -1804,8 +2222,9 @@
         var best = null, bestD = Infinity;
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
+            if (!this.noteEditable(this.groupTop(g).note)) continue;
             var x = this.tickToX(base + g.start);
-            var w = Math.max(this.pxPerTick, (g.end - g.start + 1) * this.pxPerTick);
+            var w = this.noteWidth(g);
             var d = 0;
             if (mx < x) d = x - mx;
             else if (mx > x + w) d = mx - (x + w);
@@ -2029,10 +2448,14 @@
     };
 
     SegmentWindow.prototype.previewKey = function (ev, mx, my) {
-        var key = this.yToKey(my);
+        var axis = this.yToKey(my);
+        var key = this.keyFromAxis(axis, this.currentInstrument);
+        if (this.absolute) {
+            if (axis < this.minKey || axis > this.maxKey) return;
+        } else if (axis < 0 || axis > 87) return;
         if (key < 0 || key > 87) return;
-        this._hoverKey = key;
-        this._pressKey = key;
+        this._hoverKey = axis;
+        this._pressKey = axis;
         this._pressAt = performance.now();
         this._pressHold = true;
         this._keyAnimUntil = this._pressAt + 120;
@@ -2048,18 +2471,20 @@
         var self = this;
         function move(e) {
             var rr = self.canvas.getBoundingClientRect();
-            var k = self.yToKey(e.clientY - rr.top);
+            var a = self.yToKey(e.clientY - rr.top);
             var x = clamp(e.clientX - rr.left, 2, KEYBAR_W - 2);
-            if (k !== self._hoverKey && k >= 0 && k <= 87) {
-                self._hoverKey = k;
-                self._pressKey = k;
+            var inAxis = self.absolute ? (a >= self.minKey && a <= self.maxKey) : (a >= 0 && a <= 87);
+            if (a !== self._hoverKey && inAxis) {
+                var kk = self.keyFromAxis(a, self.currentInstrument);
+                self._hoverKey = a;
+                self._pressKey = a;
                 self._pressAt = performance.now();
                 self._pressHold = true;
                 self._keyAnimUntil = self._pressAt + 120;
                 var vv = Math.round(20 + clamp(x / KEYBAR_W, 0, 1) * 180);
                 self.defaultVelocity = vv;
-                if (window.AudioEngine && AudioEngine.playNote) {
-                    try { AudioEngine.playNote(self.currentInstrument, k, vv, 100); } catch (er) {}
+                if (window.AudioEngine && AudioEngine.playNote && kk >= 0 && kk <= 87) {
+                    try { AudioEngine.playNote(self.currentInstrument, kk, vv, 100); } catch (er) {}
                 }
             }
             self._sceneDirty = true;
@@ -2081,7 +2506,9 @@
         var h = host();
         if (!h) return;
         var self = this;
-        var layer = this.seg.notes.length ? (isFinite(this.seg.notes[0].layer) ? this.seg.notes[0].layer : 0) : 0;
+        var layer = isNum(this.currentLayer)
+            ? this.currentLayer
+            : (this.seg.notes.length ? (isNum(this.seg.notes[0].layer) ? this.seg.notes[0].layer : 0) : 0);
         // 放置前预检轨道层容量, 超限时阻止本次放置并提示
         if (!this.ensureLaneLayers(this._distinctLayerCount(layer))) return;
         h.pushUndo();
@@ -2097,24 +2524,45 @@
 
     SegmentWindow.prototype.drawAt = function (mx, my) {
         if (my < this.stageTop()) return;
-        var key = this.yToKey(my);
+        var axis = this.yToKey(my);
+        var key = this.keyFromAxis(axis, this.currentInstrument);
+        if (this.absolute) {
+            if (axis < this.minKey || axis > this.maxKey) return;
+        } else if (axis < 0 || axis > 87) return;
         if (key < 0 || key > 87) return;
         var tick = Math.floor(this.xToTick(mx));
         tick = this.snapTick(tick);
         var rel = tick - (this.seg.start || 0);
         if (rel < 0 || rel >= this.segDuration()) return;
         var d = this.dragging;
-        if (d && d.lastKey === key && d.lastTick === rel) return;
+        if (d && d.lastKey === axis && d.lastTick === rel) return;
         var exists = false;
         var notes = this.seg.notes;
-        for (var i = 0; i < notes.length; i++) {
-            var n = notes[i];
-            if ((n.key || 0) === key && (n.rel || 0) === rel) { exists = true; break; }
+        var targetLayer = d ? d.layer : 0;
+        function occupied(layer) {
+            for (var pi = 0; pi < notes.length; pi++) {
+                var pn = notes[pi];
+                if ((pn.rel || 0) === rel
+                        && (isNum(pn.layer) ? pn.layer : 0) === layer) return true;
+            }
+            return false;
+        }
+        exists = occupied(targetLayer);
+        // 绝对音高视图允许多乐器同音重叠: 当前层被别的音色占用时自动找空层
+        if (exists && this.absolute) {
+            for (var freeLayer = 0; freeLayer < 64; freeLayer++) {
+                if (!occupied(freeLayer)) {
+                    targetLayer = freeLayer;
+                    exists = false;
+                    if (d) d.layer = freeLayer;
+                    break;
+                }
+            }
         }
         if (!exists) {
             var note = {
                 rel: rel,
-                layer: d ? d.layer : 0,
+                layer: targetLayer,
                 instrument: this.currentInstrument,
                 key: key,
                 velocity: this.defaultVelocity,
@@ -2126,7 +2574,7 @@
             this.addAnim('place', key, rel, rel, this.currentInstrument);
             this.commitEdit();
         }
-        if (d) { d.lastKey = key; d.lastTick = rel; }
+        if (d) { d.lastKey = axis; d.lastTick = rel; }
     };
 
     SegmentWindow.prototype.snapTick = function (tick) {
@@ -2260,10 +2708,16 @@
             }
             this.selection = live;
         }
-        // 片段可能新增了音高层: 补齐 NBS 轨道层后再交给主编辑器缝合
-        this.ensureLaneLayers(undefined, true);
+        if (this.absolute) this.ensureAxisCoversNotes();
         this.invalidate(true);
         this._velDirty = true;
+        // 整曲模式: 由视图把文档写回工程音符; 片段模式: 补齐轨道层后交给片段模型缝合
+        if (this.scope === 'song') {
+            if (this.onCommit) this.onCommit(this);
+            if (h.markDirty) h.markDirty();
+            return;
+        }
+        this.ensureLaneLayers(undefined, true);
         if (h.segmentSync) h.segmentSync();
         if (h.markDirty) h.markDirty();
         void noRefresh;
@@ -2375,7 +2829,8 @@
         }
         if (mx < KEYBAR_W) {
             var k = this.yToKey(my);
-            if (k >= 0 && k <= 87 && this._hoverKey !== k) {
+            var inAxis = this.absolute ? (k >= this.minKey && k <= this.maxKey) : (k >= 0 && k <= 87);
+            if (inAxis && this._hoverKey !== k) {
                 this._hoverKey = k;
                 this._sceneDirty = true;
             }
@@ -2427,14 +2882,14 @@
         var r = this.canvas.getBoundingClientRect();
         var mx = ev.clientX - r.left, my = ev.clientY - r.top;
 
-        if (ev.altKey) {
+        if (ev.altKey && !this.absolute) {
             var g = null;
             var groups = this.groups(this.seg);
             for (var i = 0; i < groups.length; i++) {
                 var gg = groups[i];
                 var gy = this.keyToY(gg.key);
                 var gx = this.tickToX((this.seg.start || 0) + gg.start);
-                var gw = Math.max(this.pxPerTick, (gg.end - gg.start + 1) * this.pxPerTick);
+                var gw = this.noteWidth(gg);
                 if (my >= gy && my <= gy + this.rowH && mx >= gx && mx <= gx + gw) { g = gg; break; }
             }
             if (g && g.notes.length > 1) {
@@ -2571,16 +3026,18 @@
 
     SegmentWindow.prototype.copySelection = function () {
         if (!this.selection.length) return;
-        var minTick = Infinity, minKey = Infinity;
+        var minTick = Infinity, minKey = Infinity, minAxis = Infinity;
         for (var i = 0; i < this.selection.length; i++) {
             var n = this.selection[i];
             minTick = Math.min(minTick, n.rel || 0);
             minKey = Math.min(minKey, n.key || 0);
+            minAxis = Math.min(minAxis, this.axisOfNote(n));
         }
+        var self = this;
         this.clipboard = this.selection.map(function (n) {
             return {
                 dr: (n.rel || 0) - minTick,
-                dk: (n.key || 0) - minKey,
+                dk: self.absolute ? (self.axisOfNote(n) - minAxis) : ((n.key || 0) - minKey),
                 instrument: n.instrument, velocity: n.velocity, pan: n.pan,
                 pitch: n.pitch, layer: n.layer
             };
@@ -2604,15 +3061,18 @@
         if (!this.ensureLaneLayers(maxLayerCount)) return;
         h.pushUndo();
         var targetTick = Math.round(this.snapTick(this.xToTick(mx)) - (this.seg.start || 0));
-        var targetKey = this._hover ? this._hover.group.key : (this.minKey + 5);
+        var targetAxis = this._hover ? this._hover.group.key : (this.minKey + 5);
         var self = this;
         var added = [];
         this.clipboard.forEach(function (c) {
+            var targetKey = self.absolute
+                ? targetAxis + c.dk - instrumentOffset(c.instrument)
+                : targetAxis + c.dk;
             var note = {
                 rel: Math.max(0, targetTick + c.dr),
                 layer: isFinite(c.layer) ? c.layer : 0,
                 instrument: c.instrument,
-                key: clamp(targetKey + c.dk, 0, 87),
+                key: clamp(targetKey, 0, 87),
                 velocity: c.velocity, pan: c.pan, pitch: c.pitch
             };
             self.seg.notes.push(note);
@@ -2640,6 +3100,16 @@
     // ============================================================
     window.SegmentPianoWindow = {
         open: open,
+        // 嵌入式实例: 由视图容器决定尺寸, 不参与浮窗布局持久化
+        // 渲染循环不在这里启动, 由钢琴窗视图在可见时调用 startLoop()
+        createEmbedded: function (lane, seg, opts) {
+            opts = opts || {};
+            opts.embed = true;
+            var win = new SegmentWindow(lane, seg, opts);
+            wins.push(win);
+            win.build();
+            return win;
+        },
         closeAll: closeAll,
         shouldUseFullscreen: shouldUseFullscreen,
         ROW_H_MIN: ROW_H_MIN,

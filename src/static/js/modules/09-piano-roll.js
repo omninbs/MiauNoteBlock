@@ -9,7 +9,6 @@
     var state = N.state;
     function $() { return N.$.apply(this, arguments); }
     function addLyricLane() { return N.addLyricLane.apply(this, arguments); }
-    function buildNoteIndex() { return N.buildNoteIndex.apply(this, arguments); }
     function closeTransientFloats() { return N.closeTransientFloats.apply(this, arguments); }
     function commitLyricClipDrag() { return N.commitLyricClipDrag.apply(this, arguments); }
     function createLyricClip() { return N.createLyricClip.apply(this, arguments); }
@@ -33,6 +32,7 @@
     function segmentAdoptTick() { return N.segmentAdoptTick.apply(this, arguments); }
     function segmentCommitDrag() { return N.segmentCommitDrag.apply(this, arguments); }
     function segmentFollowSongEnd() { return N.segmentFollowSongEnd.apply(this, arguments); }
+    function setDocumentNotes() { return N.setDocumentNotes.apply(this, arguments); }
     function setLayerLock() { return N.setLayerLock.apply(this, arguments); }
     function setTrackVolume() { return N.setTrackVolume.apply(this, arguments); }
     function showContextMenu() { return N.showContextMenu.apply(this, arguments); }
@@ -41,6 +41,7 @@
     function showLyricEditorPop() { return N.showLyricEditorPop.apply(this, arguments); }
     function stopUnaudibleTrackAudio() { return N.stopUnaudibleTrackAudio.apply(this, arguments); }
     function switchTool() { return N.switchTool.apply(this, arguments); }
+    function syncNotesFromRoll() { return N.syncNotesFromRoll.apply(this, arguments); }
     function syncSoloLayersToSong() { return N.syncSoloLayersToSong.apply(this, arguments); }
     function updateNoteCount() { return N.updateNoteCount.apply(this, arguments); }
     function updateProgressUI() { return N.updateProgressUI.apply(this, arguments); }
@@ -100,8 +101,7 @@
                     noteData.key = pianoKey;
                 }
                 var note = state.pianoRoll.addNote(noteData);
-                state.notes = state.pianoRoll.getNotes();
-                buildNoteIndex(state.notes);
+                syncNotesFromRoll();
                 // 默认单片段: 先跟随全曲长度自动扩展 (新音符落在末尾之外也能覆盖)
                 segmentFollowSongEnd();
                 // 裁剪后的空洞中放置音符: 自动创建/扩展片段
@@ -130,8 +130,7 @@
                     var note = state.pianoRoll.addNote(group[gj]);
                     added.push(note);
                 }
-                state.notes = state.pianoRoll.getNotes();
-                buildNoteIndex(state.notes);
+                syncNotesFromRoll();
                 // 默认单片段: 先跟随全曲长度自动扩展
                 segmentFollowSongEnd();
                 // 整组放置: 对每个落点检查是否需要新建片段
@@ -155,8 +154,7 @@
             };
 
             state.pianoRoll.onNotesChanged = function(selectedNotes) {
-                state.notes = state.pianoRoll.getNotes();
-                buildNoteIndex(state.notes);
+                syncNotesFromRoll();
                 updateNoteCount();
                 updateProgressUI();
                 updateTrackPanelUI();
@@ -382,7 +380,8 @@
             state.pianoRoll.smoothScrollEnabled = state.followProgress !== false && state.followMode !== 'page';
             state.pianoRoll.setLyricLanes(ensureLyricLanes());
 
-            state.pianoRoll.setNotes([]);
+            // 清空卷帘同样走同一入口: 别名与索引不能停在旧数组上
+            setDocumentNotes([]);
 
             initToolSwitcher();
         } catch(e) {

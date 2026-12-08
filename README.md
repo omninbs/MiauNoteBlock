@@ -112,7 +112,7 @@ python app.py
 
 Auto-update (follows `branch` HEAD): `auto_update.mode` = `off` (default) | `poll` (random
 `poll.interval`) | `webhook` (`/api/update/webhook`, `webhook.secret`, random `webhook.cooldown`);
-`--auto-update` forces `poll`. Deleting `auto_update.py` uninstalls it cleanly.
+`--auto-update` forces `poll`. Deleting `server/auto_update.py` uninstalls it cleanly.
 
 > [!WARNING]
 > For security reasons, **do NOT enable auto-update!** unless your server is unimportant!

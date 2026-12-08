@@ -384,6 +384,10 @@
                 item.addEventListener('click', function() {
                     var action = item.getAttribute('data-action');
                     menu.style.display = 'none';
+                    // 功能动作可能整体替换 state.notes: 先退出钢琴窗, 避免视图写回旧文档
+                    if (action !== 'piano-view' && window.WebNBSViews) {
+                        window.WebNBSViews.leavePiano();
+                    }
                     if (action === 'compress-song') {
                         showCompressSongDialog().then(function (r) {
                             if (r) doCompressSong(r.quality, r.model, r.reorder, r.lighten, r.exclude, r.pseudoSustain);
@@ -392,6 +396,13 @@
                         showScalePrecisionDialog();
                     } else if (action === 'split-segments') {
                         openSegSplitPopup();
+                    } else if (action === 'piano-view') {
+                        if (window.WebNBSViews) {
+                            window.WebNBSViews.switchTo('piano', {
+                                scope: 'song',
+                                origin: state.segmentsEditMode ? 'segment' : 'nbs'
+                            });
+                        }
                     } else if (action === 'remove-empty-tracks') {
                         removeEmptyTracks();
                     } else if (action === 'sustain-fill') {
@@ -763,9 +774,7 @@
         for (var i = 0; i < notes.length; i++) {
             notes[i].tick = Math.round(notes[i].tick * factor);
         }
-        state.pianoRoll.setNotes(notes);
-        state.notes = notes;
-        buildNoteIndex(state.notes);
+        N.setDocumentNotes(notes);
         updateProgressUI();
         updateNoteCount();
         state.pianoRoll.render();
@@ -928,9 +937,7 @@
             }
         }
 
-        state.pianoRoll.setNotes(allNotes);
-        state.notes = allNotes;
-        buildNoteIndex(state.notes);
+        N.setDocumentNotes(allNotes);
         updateProgressUI();
         updateNoteCount();
         state.pianoRoll.render();

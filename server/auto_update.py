@@ -30,7 +30,7 @@ from urllib.parse import quote
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEBHOOK_PATH = '/api/update/webhook'
 WEBHOOK_MAX_BODY = 5 * 1024 * 1024
 MODES = ('off', 'poll', 'webhook')
@@ -44,7 +44,7 @@ BACKUP_DIR = 'backup'
 # Local build/tool directories skipped during backup and replacement (all excluded by .gitignore and
 # not part of the repository code)
 BACKUP_SKIP = {
-    BACKUP_DIR, '.git', 'node_modules', '__pycache__',
+    BACKUP_DIR, '.git', 'node_modules', '__pycache__', 'cache',
     'blbl-toy', 'target', '_workspace',
     '.codegraph', '.screenshots', '.trae', '.trae-html-share-packages',
     '.reasonix',

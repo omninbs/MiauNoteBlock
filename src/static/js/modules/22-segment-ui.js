@@ -79,9 +79,9 @@
         bindSegButton('seg-zoom-reset', function() {
             if (state.pianoRoll) state.pianoRoll.resetZoomAxis();
         });
-        // 编辑模式切换滑块 (桌面端状态栏左下角)
+        // 编辑模式切换滑块 (桌面端状态栏左下角): 由视图管理器统一处理三档切换
         var modeSwitch = $('edit-mode-switch');
-        if (modeSwitch) {
+        if (modeSwitch && !window.WebNBSViews) {
             modeSwitch.addEventListener('click', function(e) {
                 var opt = e.target.closest ? e.target.closest('.ems-opt') : null;
                 var wantSeg = opt ? (opt.getAttribute('data-mode') === 'segment') : !state.segmentsEditMode;
@@ -96,7 +96,11 @@
             };
             state.pianoRoll.onSegmentOpen = function(seg) {
                 if (!seg) return;
-                // 双击片段: 打开该轨道的浮动钢琴卷帘窗口 (不再退出片段模式)
+                // 双击/长按片段: 进入钢琴窗视图并限定到该片段
+                if (window.WebNBSViews && window.WebNBSViews.openPianoSegment) {
+                    window.WebNBSViews.openPianoSegment(seg);
+                    return;
+                }
                 if (window.SegmentPianoWindow) {
                     window.SegmentPianoWindow.open(seg);
                     return;

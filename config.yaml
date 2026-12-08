@@ -24,7 +24,7 @@ privacy:
 
 # 版本更新提示：修改版本号或内容后，客户端会在下次访问时显示更新日志
 release:
-  version: "2.8.0-alpha.1"
+  version: "2.8.0-alpha.2"
   notes: |
     2.8.0更新：
     添加“音符触发时轨道高亮”功能，这是一个很好的视觉效果功能，你可以在设置中打开，默认关闭。
@@ -100,7 +100,7 @@ seo:
   # 默认: Minecraft, 音符盒, Note Block, NBS, 编曲, 编辑器, 音乐制作, MIDI, 在线工具, Music, Editor, Note block music
   keywords: "Minecraft,nbs,Note Block Web,Note Block Studio,编曲,红石音乐,我的世界,midi,music,editor,在线工具,音乐制作,音符盒,Note Block"
 
-# Auto-update (provided by auto_update.py; delete that file to uninstall, the service keeps running)
+# Auto-update (provided by server/auto_update.py; delete that file to uninstall, the service keeps running)
 auto_update:
   # Source repository (owner/repo), must match the GitHub Webhook repository
   # Point this at your fork, otherwise pushes are ignored

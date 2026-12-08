@@ -59,6 +59,30 @@
     var _saveTimer = null;
     var _saveDebounceMs = 800;
     var _autoSaveQuotaWarned = false;
+    var _dirtySubscribers = [];
+
+    // 注册脏标记订阅者, 在 markDirty 自身逻辑之后按注册顺序调用。
+    //
+    // 设计目的: 让嵌入桥接等模块无需运行时改写 N.markDirty, 消除对脚本加载顺序的隐式依赖。
+    //
+    // 契约: fn 非函数时忽略并返回 false; 单个回调抛错被隔离, 不影响其余订阅者。
+    function onDirty(fn) {
+        if (typeof fn !== 'function') return false;
+        _dirtySubscribers.push(fn);
+        return true;
+    }
+
+    function _notifyDirty() {
+        // 先复制再遍历: 回调内增删订阅不会改变本次执行集合, 保证每个订阅者恰好调用一次
+        var list = _dirtySubscribers.slice();
+        for (var i = 0; i < list.length; i++) {
+            try {
+                list[i]();
+            } catch (e) {
+                console.warn('脏标记订阅回调失败:', e);
+            }
+        }
+    }
 
     function markDirty() {
         if (!N.shared._dirty) {
@@ -69,6 +93,8 @@
         // 防抖保存
         if (_saveTimer) clearTimeout(_saveTimer);
         _saveTimer = setTimeout(autoSaveLocal, _saveDebounceMs);
+        // 自身逻辑完成后再通知订阅者 (嵌入桥接依赖此顺序上报脏状态)
+        _notifyDirty();
     }
 
     function autoSaveLocal() {
@@ -1221,6 +1247,7 @@
 
     // ---- 导出 ----
     N.markDirty = markDirty;
+    N.onDirty = onDirty;
     N.autoSaveLocal = autoSaveLocal;
     N.autoLoadLocal = autoLoadLocal;
     N.clearAutoSaveLocal = clearAutoSaveLocal;

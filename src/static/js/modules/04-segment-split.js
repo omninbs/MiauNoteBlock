@@ -9,7 +9,6 @@
     var state = N.state;
     function $() { return N.$.apply(this, arguments); }
     function applyNbsRepeatSplit() { return N.applyNbsRepeatSplit.apply(this, arguments); }
-    function buildNoteIndex() { return N.buildNoteIndex.apply(this, arguments); }
     function enterSegmentsEditMode() { return N.enterSegmentsEditMode.apply(this, arguments); }
     function i18nText() { return N.i18nText.apply(this, arguments); }
     function markDirty() { return N.markDirty.apply(this, arguments); }
@@ -17,6 +16,7 @@
     function pushUndo() { return N.pushUndo.apply(this, arguments); }
     function segmentBuildNbsSplit() { return N.segmentBuildNbsSplit.apply(this, arguments); }
     function segmentSync() { return N.segmentSync.apply(this, arguments); }
+    function setDocumentNotes() { return N.setDocumentNotes.apply(this, arguments); }
     function showToast() { return N.showToast.apply(this, arguments); }
     function trimSustainNotes() { return N.trimSustainNotes.apply(this, arguments); }
     function updateNoteCount() { return N.updateNoteCount.apply(this, arguments); }
@@ -59,9 +59,8 @@
         var allNotes = state.pianoRoll.getNotes();
         pushUndo();
         var trimmed = trimSustainNotes(allNotes, allNotes, SEG_SPLIT_SUSTAIN_GAP);
-        state.pianoRoll.setNotes(trimmed.notes);
-        state.notes = state.pianoRoll.getNotes();
-        buildNoteIndex(state.notes);
+        // 裁剪后的列表与旧数组不同, 仍走同一入口: 卷帘复制后别名/索引一并跟上
+        setDocumentNotes(trimmed.notes);
         updateProgressUI();
         updateNoteCount();
         state.song.notes = state.notes;

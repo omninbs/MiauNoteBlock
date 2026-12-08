@@ -164,10 +164,8 @@
     }
 
     function rebuildFromNotes() {
-        if (state.pianoRoll) {
-            state.pianoRoll.setNotes(state.notes);
-        }
-        buildNoteIndex(state.notes);
+        // 统一走文档写入入口: setNotes 会复制, 别名必须随之重指, 索引也由入口重建
+        if (N.setDocumentNotes) N.setDocumentNotes(state.notes);
         updateNoteCount();
         updateProgressUI();
     }

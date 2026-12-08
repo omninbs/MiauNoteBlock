@@ -581,7 +581,7 @@ function playAudioClip(buffer, whenSec, offsetSec, gain, pan, layerKey) {
     }
 
     source.start(startAt, offset);
-    var entry = { source: source, layer: layerKey, gainNode: gainNode };
+    var entry = { source: source, layer: layerKey, gainNode: gainNode, isClip: true };
     _activeSources.push(entry);
     source.onended = function() {
         var idx = _activeSources.indexOf(entry);
@@ -820,6 +820,43 @@ function prewarmClipStreaming(buffer) {
     }
 }
 
+// 同时发声的音源上限: 高密度段落里 _activeSources 会无限增长, 每个节点都占用音频线程资源
+var MAX_ACTIVE_VOICES = 96;
+
+// 可被声部上限裁剪的条目: 一次性音符源; 流式音频块、导入音频块与仅持 .node 的条目不在其列
+function _isCappedVoice(entry) {
+    return !!entry && !!entry.source && !entry.stream && !entry.isClip
+        && typeof entry.source.stop === 'function';
+}
+
+/**
+ * 把带 .source 句柄的音源裁剪到 MAX_ACTIVE_VOICES 以内 (最旧的先停)。
+ *
+ * 只统计与裁剪 .source 条目: 流式音频块(.stream)与仅持 .node 的条目不是一次性音符,
+ * 停掉会切断长音频播放, 因此一律跳过。停止前先清空 onended, 条目摘除后其回调查
+ * indexOf 得 -1, 既不会重复删除也不会误删其他条目。
+ */
+function _enforceVoiceCap() {
+    var voices = 0;
+    var i;
+    for (i = 0; i < _activeSources.length; i++) {
+        if (_isCappedVoice(_activeSources[i])) voices++;
+    }
+    if (voices <= MAX_ACTIVE_VOICES) return;
+    // 数组顺序 = 推入顺序, 从头部开始停 = 最旧的先让位
+    var over = voices - MAX_ACTIVE_VOICES;
+    for (i = 0; i < _activeSources.length && over > 0; i++) {
+        var entry = _activeSources[i];
+        if (!_isCappedVoice(entry)) continue;
+        try { entry.source.onended = null; } catch (e) {}
+        try { entry.source.stop(); } catch (e) {}
+        try { entry.source.disconnect(); } catch (e) {}
+        _activeSources.splice(i, 1);
+        i--;
+        over--;
+    }
+}
+
 /**
  * 播放单个音符 (Minecraft 红石音乐风格)
  *
@@ -827,8 +864,9 @@ function prewarmClipStreaming(buffer) {
  * @param {number} key - NBS 音高 (0-87)
  * @param {number} velocity - 力度/音量 (0-100)
  * @param {number} pan - 声像 (0-100, 50=居中)
+ * @param {number} [when] - 绝对调度时间 (audioContext.currentTime 域, 秒), 缺省立即播放
  */
-function playMinecraftNote(instrument, key, velocity, pan, pitch, layer) {
+function playMinecraftNote(instrument, key, velocity, pan, pitch, layer, when) {
     if (velocity === undefined) velocity = 100;
     if (pan === undefined) pan = 50;
     pitch = pitch || 0;
@@ -850,7 +888,7 @@ function playMinecraftNote(instrument, key, velocity, pan, pitch, layer) {
             playBuffer(custom.buffer, key, velocity, pan, null, {
                 baseKey: (typeof custom.baseKey === 'number') ? custom.baseKey : 33,
                 gain: ((typeof custom.gain === 'number' ? custom.gain : 100) / 100) * 0.7
-            }, pitch, layer);
+            }, pitch, layer, when);
         }
         // 未注册或缓冲未就绪: 静音 (缺失提示由上层负责)
         return;
@@ -861,11 +899,11 @@ function playMinecraftNote(instrument, key, velocity, pan, pitch, layer) {
 
     // 如果没有预加载到音频，尝试即时加载
     if (!buffer) {
-        loadAndPlaySound(soundName, key, velocity, pan, pitch);
+        loadAndPlaySound(soundName, key, velocity, pan, pitch, when);
         return;
     }
 
-    playBuffer(buffer, key, velocity, pan, soundName, null, pitch, layer);
+    playBuffer(buffer, key, velocity, pan, soundName, null, pitch, layer, when);
 }
 
 /**
@@ -873,8 +911,11 @@ function playMinecraftNote(instrument, key, velocity, pan, pitch, layer) {
  * - NBS 模式 (audioEnhanceEnabled=true): 纯干声, 无包络, 直接播放原始样本
  *   这完全匹配 NoteBlockStudio 的行为: 每个音符就是一个 OGG 样本按音高播放
  * - 原始模式 (audioEnhanceEnabled=false): 使用 ADSR 包络 + 混响 + 压缩
+ *
+ * when 为绝对调度时间: 调用方可提前数个 tick 预排起音, 音频线程按采样点对齐,
+ * 不再被 requestAnimationFrame 的帧到达时刻量化; 缺省或非有限值时行为与旧版一致。
  */
-function playBuffer(buffer, key, velocity, pan, soundName, customOpt, pitch, layer) {
+function playBuffer(buffer, key, velocity, pan, soundName, customOpt, pitch, layer, when) {
     if (!audioContext || !masterGain) return;
 
     // 速率 = Minecraft playsound pitch (基于 key)
@@ -905,7 +946,10 @@ function playBuffer(buffer, key, velocity, pan, soundName, customOpt, pitch, lay
     var panValue = (typeof pan === 'number') ? pan : 50;
     var stereoValue = (panValue - 50) / 50;
 
-    var now = audioContext.currentTime;
+    // when 为绝对调度时间, 早于当前时间或非有限值则夹到/退回当前时间
+    var t = (typeof when === 'number' && isFinite(when))
+        ? Math.max(audioContext.currentTime, when)
+        : audioContext.currentTime;
 
     var source = audioContext.createBufferSource();
     source.buffer = buffer;
@@ -929,12 +973,13 @@ function playBuffer(buffer, key, velocity, pan, soundName, customOpt, pitch, lay
 
         // 播放完整样本 (NBS 行为: 让样本自然结束)
         var fullDuration = buffer.duration / Math.max(0.5, rate);
-        source.start(now);
-        source.stop(now + fullDuration + 0.05);
-        _recordLayerActivity(layer, gain, now, fullDuration);
+        source.start(t);
+        source.stop(t + fullDuration + 0.05);
+        _recordLayerActivity(layer, gain, t, fullDuration);
 
         var sourceEntry = { source: source, layer: layer };
         _activeSources.push(sourceEntry);
+        _enforceVoiceCap();
         source.onended = function() {
             var idx = _activeSources.indexOf(sourceEntry);
             if (idx >= 0) _activeSources.splice(idx, 1);
@@ -942,10 +987,10 @@ function playBuffer(buffer, key, velocity, pan, soundName, customOpt, pitch, lay
     } else {
         // 原始模式: 使用 ADSR 包络
         var env = audioContext.createGain();
-        env.gain.setValueAtTime(0.0001, now);
-        env.gain.exponentialRampToValueAtTime(gain, now + 0.008);
-        env.gain.exponentialRampToValueAtTime(Math.max(0.0001, gain * 0.4), now + 0.12);
-        env.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.3, buffer.duration / Math.max(0.5, rate)));
+        env.gain.setValueAtTime(0.0001, t);
+        env.gain.exponentialRampToValueAtTime(gain, t + 0.008);
+        env.gain.exponentialRampToValueAtTime(Math.max(0.0001, gain * 0.4), t + 0.12);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.3, buffer.duration / Math.max(0.5, rate)));
 
         source.connect(env);
 
@@ -958,12 +1003,13 @@ function playBuffer(buffer, key, velocity, pan, soundName, customOpt, pitch, lay
             env.connect(masterGain);
         }
 
-        source.start(now);
-        source.stop(now + Math.max(0.4, buffer.duration / Math.max(0.5, rate)) + 0.05);
-        _recordLayerActivity(layer, gain, now, Math.max(0.4, buffer.duration / Math.max(0.5, rate)));
+        source.start(t);
+        source.stop(t + Math.max(0.4, buffer.duration / Math.max(0.5, rate)) + 0.05);
+        _recordLayerActivity(layer, gain, t, Math.max(0.4, buffer.duration / Math.max(0.5, rate)));
 
         var sourceEntry = { source: source, layer: layer };
         _activeSources.push(sourceEntry);
+        _enforceVoiceCap();
         source.onended = function() {
             var idx = _activeSources.indexOf(sourceEntry);
             if (idx >= 0) _activeSources.splice(idx, 1);
@@ -973,8 +1019,9 @@ function playBuffer(buffer, key, velocity, pan, soundName, customOpt, pitch, lay
 
 /**
  * 即时加载并播放声音（备用方案）
+ * when: 绝对调度时间, 解码完成后若已过期会由 playBuffer 夹到当前时间
  */
-function loadAndPlaySound(soundName, key, velocity, pan, pitch) {
+function loadAndPlaySound(soundName, key, velocity, pan, pitch, when) {
     if (!audioContext) return;
 
     getSoundArrayBuffer(soundName)
@@ -983,19 +1030,20 @@ function loadAndPlaySound(soundName, key, velocity, pan, pitch) {
         })
         .then(function(buffer) {
             audioBuffers[soundName] = buffer;
-            playBuffer(buffer, key, velocity, pan, soundName, null, pitch);
+            playBuffer(buffer, key, velocity, pan, soundName, null, pitch, undefined, when);
         })
         .catch(function(err) {
             console.warn('即时加载失败 [' + soundName + ']:', err.message);
             // 最终回退：生成合成音
-            playSynthesizedNote(key, velocity);
+            playSynthesizedNote(key, velocity, when);
         });
 }
 
 /**
  * 合成音回退 (基于 OscillatorNode)
+ * when 同 playBuffer: 缺省或非有限值时即时发声
  */
-function playSynthesizedNote(key, velocity) {
+function playSynthesizedNote(key, velocity, when) {
     if (!audioContext || !masterGain) return;
 
     var v = velocity === undefined ? 100 : velocity;
@@ -1006,25 +1054,29 @@ function playSynthesizedNote(key, velocity) {
 
     var osc = audioContext.createOscillator();
     var gainNode = audioContext.createGain();
-    var now = audioContext.currentTime;
+    // when 为绝对调度时间, 早于当前时间或非有限值则夹到/退回当前时间
+    var t = (typeof when === 'number' && isFinite(when))
+        ? Math.max(audioContext.currentTime, when)
+        : audioContext.currentTime;
 
     osc.type = 'square';
     osc.frequency.value = Math.max(20, Math.min(8000, freq));
 
     // 使用与采样音相同的包络：避免硬切换炸音
-    gainNode.gain.setValueAtTime(0.0001, now);
-    gainNode.gain.exponentialRampToValueAtTime(gain, now + 0.008);
-    gainNode.gain.exponentialRampToValueAtTime(Math.max(0.0001, gain * 0.3), now + 0.15);
-    gainNode.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+    gainNode.gain.setValueAtTime(0.0001, t);
+    gainNode.gain.exponentialRampToValueAtTime(gain, t + 0.008);
+    gainNode.gain.exponentialRampToValueAtTime(Math.max(0.0001, gain * 0.3), t + 0.15);
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
 
     osc.connect(gainNode);
     gainNode.connect(masterGain);
-    osc.start(now);
-    osc.stop(now + 0.55);
+    osc.start(t);
+    osc.stop(t + 0.55);
 
     // 跟踪活动音源, 用于 stopAll 立即停止
     var sourceEntry = { source: osc, layer: undefined };
     _activeSources.push(sourceEntry);
+    _enforceVoiceCap();
     osc.onended = function() {
         var idx = _activeSources.indexOf(sourceEntry);
         if (idx >= 0) _activeSources.splice(idx, 1);

@@ -42,11 +42,17 @@
         return items;
     }
 
-    function applyInstrumentSelection(inst) {
+    // 单一入口: 同步全局状态、NBS 引擎、底部状态栏, 并通知钢琴窗等订阅者
+    function applyInstrumentSelection(inst, source) {
         state.currentInstrument = inst;
         if (state.pianoRoll) state.pianoRoll.setInstrument(inst);
         updateInstrumentSelectorUI();
         markDirty();
+        try {
+            document.dispatchEvent(new CustomEvent('webnbs:instrumentchange', {
+                detail: { instrument: inst, source: source || 'bottom' }
+            }));
+        } catch (e) {}
     }
 
     function createInstrumentSelectorDOM() {
@@ -195,12 +201,9 @@
                 });
                 btn.addEventListener('click', function(e) {
                     e.stopPropagation();
-                    state.currentInstrument = idx;
-                    if (state.pianoRoll) state.pianoRoll.setInstrument(idx);
-                    updateInstrumentSelectorUI();
+                    applyInstrumentSelection(idx, 'bottom');
                     // 不再关闭窗口, 仅更新高亮
                     updateButtonHighlight();
-                    markDirty();
                 });
                 win.appendChild(btn);
             })(i);
@@ -233,11 +236,8 @@
                     });
                     cBtn.addEventListener('click', function(e) {
                         e.stopPropagation();
-                        state.currentInstrument = citem.instrument;
-                        if (state.pianoRoll) state.pianoRoll.setInstrument(citem.instrument);
-                        updateInstrumentSelectorUI();
+                        applyInstrumentSelection(citem.instrument, 'bottom');
                         updateButtonHighlight();
-                        markDirty();
                     });
                     win.appendChild(cBtn);
                 })(customs[c]);
@@ -320,11 +320,8 @@
             items[j].addEventListener('mouseleave', function() { this.style.background = ''; });
             items[j].addEventListener('click', function(e) {
                 var inst = parseInt(this.dataset.instrument);
-                state.currentInstrument = inst;
-                if (state.pianoRoll) state.pianoRoll.setInstrument(inst);
-                updateInstrumentSelectorUI();
+                applyInstrumentSelection(inst, 'bottom');
                 popup.classList.remove('visible');
-                markDirty();
                 e.stopPropagation();
             });
         }
@@ -423,6 +420,7 @@
 
     // ---- 导出 ----
     N.createInstrumentSelectorDOM = createInstrumentSelectorDOM;
+    N.setCurrentInstrument = applyInstrumentSelection;
     N.toggleInstrumentPopup = toggleInstrumentPopup;
     N.showInstrumentFloatingWindow = showInstrumentFloatingWindow;
     N.renderInstrumentPopup = renderInstrumentPopup;

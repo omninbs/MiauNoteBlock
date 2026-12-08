@@ -1782,6 +1782,9 @@
                 if (state.pianoRoll) state.pianoRoll.render();
             });
         }
+        if (window.WebNBSViews && window.WebNBSViews.notifySegmentMode) {
+            window.WebNBSViews.notifySegmentMode(true);
+        }
     }
 
     function exitSegmentsEditMode() {
@@ -1821,6 +1824,9 @@
             if (on) on.classList.add('active');
             if (off) off.classList.remove('active');
         }
+        if (window.WebNBSViews && window.WebNBSViews.notifySegmentMode) {
+            window.WebNBSViews.notifySegmentMode(false);
+        }
     }
 
     function toggleSegmentsEditMode() {
@@ -1837,7 +1843,13 @@
     // 覆盖用户退出后在 NBS 模式中的后续编辑, 导出反而变成「未更改前的旧状态」。
     function segmentEnsureComposedForExport() {
         if (!Array.isArray(state.segments) || !state.segments.length) return false;
-        if (!state.segmentsEditMode) return false;
+        // 钢琴窗的片段作用域同样直接编辑 seg.notes, 导出前需要先缝合
+        var inPianoSegment = false;
+        if (window.WebNBSViews && WebNBSViews.current() === 'piano') {
+            var pv = WebNBSViews.get('piano');
+            inPianoSegment = !!(pv && pv.scope && pv.scope() === 'segment');
+        }
+        if (!state.segmentsEditMode && !inPianoSegment) return false;
         segmentCompose();
         if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
         rebuildFromNotes();

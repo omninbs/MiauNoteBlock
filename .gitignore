@@ -20,6 +20,9 @@ tools/packaging/output/
 # 大体积音色库 (SoundFont) 不入库, 避免仓库膨胀导致无法推送
 *.sf2
 *.sf3
+# 运行时下载的第三方前端资源缓存 (不入库, 避免携带第三方代码与许可文件)
+/cache/
+
 # 自动更新: 本地备份归档、状态/锁/待清理标记与配置迁移备份
 backup/
 .auto_update_state.json

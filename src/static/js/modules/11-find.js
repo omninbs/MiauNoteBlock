@@ -8,7 +8,6 @@
     // ---- 跨模块依赖 ----
     var state = N.state;
     function $() { return N.$.apply(this, arguments); }
-    function buildNoteIndex() { return N.buildNoteIndex.apply(this, arguments); }
     function clampNum() { return N.clampNum.apply(this, arguments); }
     function getInstrumentNames() { return N.getInstrumentNames.apply(this, arguments); }
     function getNbsKeyOctave() { return N.getNbsKeyOctave.apply(this, arguments); }
@@ -16,6 +15,7 @@
     function i18nText() { return N.i18nText.apply(this, arguments); }
     function markDirty() { return N.markDirty.apply(this, arguments); }
     function pushUndo() { return N.pushUndo.apply(this, arguments); }
+    function syncNotesFromRoll() { return N.syncNotesFromRoll.apply(this, arguments); }
     function updateNoteCount() { return N.updateNoteCount.apply(this, arguments); }
     function updateProgressUI() { return N.updateProgressUI.apply(this, arguments); }
 
@@ -477,8 +477,7 @@
     function syncAfterReplace() {
         state.pianoRoll._fullRedrawNeeded = true;
         state.pianoRoll.render();
-        state.notes = state.pianoRoll.getNotes();
-        buildNoteIndex(state.notes);
+        syncNotesFromRoll();
         updateNoteCount();
         updateProgressUI();
         markDirty();

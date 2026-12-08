@@ -8,7 +8,6 @@
     // ---- 跨模块依赖 ----
     var state = N.state;
     function $() { return N.$.apply(this, arguments); }
-    function buildNoteIndex() { return N.buildNoteIndex.apply(this, arguments); }
     function findTrackByLayer() { return N.findTrackByLayer.apply(this, arguments); }
     function getInstrumentNames() { return N.getInstrumentNames.apply(this, arguments); }
     function getLayerLock() { return N.getLayerLock.apply(this, arguments); }
@@ -19,8 +18,10 @@
     function markDirty() { return N.markDirty.apply(this, arguments); }
     function pushUndo() { return N.pushUndo.apply(this, arguments); }
     function segmentRemapLayers() { return N.segmentRemapLayers.apply(this, arguments); }
+    function setDocumentNotes() { return N.setDocumentNotes.apply(this, arguments); }
     function showAppAlert() { return N.showAppAlert.apply(this, arguments); }
     function showAppPrompt() { return N.showAppPrompt.apply(this, arguments); }
+    function syncNotesFromRoll() { return N.syncNotesFromRoll.apply(this, arguments); }
     function updateNoteCount() { return N.updateNoteCount.apply(this, arguments); }
 
 
@@ -158,8 +159,8 @@
         // 片段轨道记录的层归属同步交换, 否则再次进入片段模式会按旧层号归位
         segmentRemapLayers(swapMap, null);
         if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
-        buildNoteIndex(state.notes);
-        if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
+        // 层号就地改完后重新发布给卷帘: 别名、索引与实时数组保持同源
+        setDocumentNotes(state.notes);
         updateTrackPanelUI();
         markDirty();
     }
@@ -180,8 +181,7 @@
         }
         segmentRemapLayers(swapMap2, null);
         if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
-        buildNoteIndex(state.notes);
-        if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
+        setDocumentNotes(state.notes);
         updateTrackPanelUI();
         markDirty();
     }
@@ -227,8 +227,7 @@
         // 拖拽排序重排了层号: 片段轨道的层归属按同一映射迁移
         segmentRemapLayers(layerMap, null);
         if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
-        buildNoteIndex(state.notes);
-        if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
+        setDocumentNotes(state.notes);
         updateTrackPanelUI();
         markDirty();
     }
@@ -254,8 +253,7 @@
         for (var dl = layerIndex + 1; dl < oldLayerCount; dl++) delMap[dl] = dl - 1;
         segmentRemapLayers(delMap, [layerIndex]);
         if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
-        buildNoteIndex(state.notes);
-        if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
+        setDocumentNotes(state.notes);
         updateTrackPanelUI();
         markDirty();
     }
@@ -639,9 +637,8 @@
                 if (state.pianoRoll) {
                     state.pianoRoll.selectNotes(noteIds);
                     state.pianoRoll.deleteSelected();
-                    state.notes = state.pianoRoll.getNotes();
+                    syncNotesFromRoll();
                 }
-                buildNoteIndex(state.notes);
                 updateNoteCount();
                 markDirty();
                 break;
@@ -659,8 +656,7 @@
                     state.clipboard = state.pianoRoll.clipboard;
                     pushUndo();
                     state.pianoRoll.deleteSelected();
-                    state.notes = state.pianoRoll.getNotes();
-                    buildNoteIndex(state.notes);
+                    syncNotesFromRoll();
                     updateNoteCount();
                     markDirty();
                 }

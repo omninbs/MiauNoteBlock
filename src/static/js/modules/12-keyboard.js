@@ -675,7 +675,7 @@
             if (state.pianoRoll._addPlaceAnimation && state.recordingAnimationEnabled) {
                 state.pianoRoll._addPlaceAnimation(createdNote, true);
             }
-            state.notes = state.pianoRoll.getNotes();
+            N.syncNotesFromRoll();
         } else {
             createdNote.id = 'perf_' + Date.now() + '_' + Math.random().toString(16).slice(2);
             state.notes.push(createdNote);
@@ -740,7 +740,7 @@
                 if (state.pianoRoll) {
                     var sCreated = state.pianoRoll.addNote(note);
                     addNoteToIndex(sCreated);
-                    state.notes = state.pianoRoll.getNotes();
+                    N.syncNotesFromRoll();
                 } else {
                     note.id = 'perf_sustain_' + Date.now() + '_' + Math.random().toString(16).slice(2);
                     state.notes.push(note);
@@ -1164,7 +1164,7 @@
                     if (sel.length > 0) {
                         pushUndo();
                         state.pianoRoll.deleteSelected();
-                        state.notes = state.pianoRoll.getNotes();
+                        N.syncNotesFromRoll();
                         buildNoteIndex(state.notes);
                         updateNoteCount();
                         markDirty();

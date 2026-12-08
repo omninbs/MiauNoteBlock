@@ -112,6 +112,49 @@
         performanceSettings: null
     };
 
+    // ============ 文档音符唯一入口 ============
+    // 文档音符有两个名字: state.notes 是旧调用方持有的别名, state.pianoRoll.notes 才是渲染/播放读的实时数组.
+    // 卷帘 setNotes() 会复制并清洗传入列表, 别名随即指向一个孤儿数组, 播放、索引与导出便会读到过期数据.
+    // 本段把「写入 + 重指别名 + 刷新索引」收成两条路径, 其它模块不再自己拼接这几步.
+
+    // 刷新音符索引: 重建 state.noteIndex/state.maxTick, 并标记卷帘自带的 tick 索引待重建
+    //
+    // 设计目的: 索引必须与音符数组同源, 否则播放与命中测试仍按旧 tick 分布工作.
+    // 约定: 下游可能尚未加载 (启动早期) 或缺失, 缺失时静默跳过, 不抛错也不写入.
+    function refreshNoteIndex() {
+        if (typeof N.buildNoteIndex === 'function') N.buildNoteIndex(state.notes);
+        var roll = state.pianoRoll;
+        if (roll && typeof roll._markNoteIndexDirty === 'function') roll._markNoteIndexDirty();
+    }
+
+    // 写入整份文档音符: 交给卷帘 setNotes, 再把别名指回卷帘的实时数组
+    //
+    // 设计目的: setNotes 的复制语义让旧别名失效, 逐个调用点手工重指必然漏掉几处, 于是两端漂移.
+    // 约定: 卷帘未创建时直接接管列表; 之后 state.notes 与 roll.notes 恒为同一数组; 传入空值时不做任何改动.
+    function setDocumentNotes(list) {
+        // 缺省参数不应清空文档: 两端行为对称, 都保持原状
+        if (!list) return;
+        var roll = state.pianoRoll;
+        if (roll && roll.setNotes) {
+            roll.setNotes(list);
+            state.notes = roll.getNotes();
+        } else {
+            state.notes = list;
+        }
+        refreshNoteIndex();
+    }
+
+    // 从卷帘回同步文档音符: 卷帘内部增删后把别名重新指向实时数组
+    //
+    // 设计目的: addNote/paste/deleteSelected 等内部写入不经过 setNotes, 别名会停在旧数组上.
+    // 约定: 无卷帘时直接返回且不动 state.notes, 此时 state.notes 本身即文档.
+    function syncNotesFromRoll() {
+        var roll = state.pianoRoll;
+        if (!roll || !roll.getNotes) return;
+        state.notes = roll.getNotes();
+        refreshNoteIndex();
+    }
+
     // 安全的 DOM 访问
     var $ = function(id) { return document.getElementById(id); };
     var $setText = function(id, text) { var el = $(id); if (el) el.textContent = text; };
@@ -419,6 +462,8 @@
     N.isEditableTarget = isEditableTarget;
     N.isAllowedPianoEditShortcut = isAllowedPianoEditShortcut;
     N.formatError = formatError;
+    N.setDocumentNotes = setDocumentNotes;
+    N.syncNotesFromRoll = syncNotesFromRoll;
     N.state = state;
     N.$ = $;
     N.$setText = $setText;

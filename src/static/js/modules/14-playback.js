@@ -60,6 +60,132 @@
     state._playbackRate = 1;
     state._playbackReverse = false;
 
+    // ---- 音频主时钟: tick 与 AudioContext 绝对秒的映射 (播放循环与调度器共用) ----
+    // _clock.audioTime = 基准时刻 (AudioContext 秒); _clock.tick = 该时刻对应的 tick
+    var _clock = { audioTime: 0, tick: 0 };
+    // 建立 _clock 时使用的节拍/倍速, 变化后需要重设基准
+    var _clockTempo = 20;
+    var _clockRate = 1;
+    // 前瞻调度指针: 下一个待排定的 tick, 与 state.currentTick (画面/逻辑位置) 分离
+    var _schedTick = 0;
+    // 最后已排定 tick 的绝对时刻, 节拍/倍速变化时用它把新节奏接在旧前瞻窗口之后
+    var _schedLastTime = 0;
+    // 已起播的音频块 (id → true), seek/回绕后清空以便重新起播
+    var _schedClips = {};
+    // 已处理过视觉/歌词逻辑的 tick, rAF 每帧只补处理新跨过的 tick
+    var _visualTick = -1;
+    var _schedTimer = null;
+    // 当前 _clock 是否由处于 running 的 AudioContext 建立 (suspended 时走旧累加器)
+    var _clockRunning = false;
+
+    // 取当前 AudioContext: 未初始化或引擎缺失时返回 null, 调用方据此降级旧路径
+    function getPlaybackAudioContext() {
+        return (window.AudioEngine && AudioEngine.getContext) ? AudioEngine.getContext() : null;
+    }
+
+    // 音频时钟是否可用: AudioContext 存在且处于 running
+    //
+    // 设计目的: suspended/interrupted 时 currentTime 不前进, 用它当时钟会让画面卡死.
+    // 约定: state 缺失 (旧实现/测试桩) 视为 running, 显式非 running 一律回退旧路径.
+    function isAudioClockRunning(audioCtx) {
+        if (!audioCtx) return false;
+        var clockState = audioCtx.state;
+        return clockState === undefined || clockState === 'running';
+    }
+
+    // 时钟源切换检测: 恢复 running 时以当前 tick 重建基准
+    //
+    // 设计目的: 自动播放策略导致起播时 suspended, 恢复后不能沿用冻结的 currentTime.
+    // 约定: 返回本次是否可用音频时钟, 供调度器/rAF 选择路径.
+    function syncPlaybackClockSource(audioCtx) {
+        var running = isAudioClockRunning(audioCtx);
+        if (running && !_clockRunning) {
+            resetPlaybackClock(state.currentTick);
+            _clockRunning = true;
+        } else if (!running) {
+            _clockRunning = false;
+        }
+        return running;
+    }
+
+    // 当前每秒推进的 tick 数 (节拍 × 倍速)
+    //
+    // 设计目的: 音符提前调度与播放头插值共用同一斜率, 倍速切换后两者仍同速.
+    // 约定: 非法节拍回退 20, 结果下限 0.001 防止除零.
+    function ticksPerSecond() {
+        var tempo = parseFloat(state.tempo);
+        if (!isFinite(tempo)) tempo = 20;
+        var rate = state._playbackRate > 0 ? state._playbackRate : 1;
+        return Math.max(0.001, tempo * rate);
+    }
+
+    // tick → 绝对 AudioContext 秒: 从 _clock 基准按当前斜率线性外推
+    //
+    // 设计目的: 调度器排定的时刻与画面推算的拍位同源, 音频即主时钟.
+    // 约定: tick 可小于 _clock.tick (用于计算回绕边界), 不做钳制.
+    function tickTime(tick) {
+        var tempoSec = ticksPerSecond();
+        return _clock.audioTime + (tick - _clock.tick) / tempoSec;
+    }
+
+    // 绝对 AudioContext 秒 → 连续 tick: tickTime 的逆映射
+    //
+    // 设计目的: rAF 只读音频时间推导播放位置, 不再自己数 tick 当作音频时钟.
+    // 约定: 返回值可能为负 (回绕后的旧时间), 调用方自行 max(0, ...).
+    function tickForAudioTime(audioTime) {
+        return _clock.tick + (audioTime - _clock.audioTime) * ticksPerSecond();
+    }
+
+    // 立即重设时钟基准 (起播 / seek / 停止 / 回绕): 允许向前或向后跳
+    //
+    // 设计目的: 这些操作会停掉全部音源, 旧排定作废, 必须以新位置重新排定.
+    // 约定: baseTime 可传入回绕边界的绝对秒; 缺省取 AudioContext 当前时间.
+    function resetPlaybackClock(tick, baseTime) {
+        var ctx = getPlaybackAudioContext();
+        var at = (typeof baseTime === 'number' && isFinite(baseTime))
+            ? baseTime
+            : (ctx ? ctx.currentTime : 0);
+        _clock.audioTime = at;
+        _clock.tick = Math.max(0, Math.floor(tick) || 0);
+        _schedTick = _clock.tick;
+        // 下一待排 tick 的"上一拍"时刻: 新基准下 tickTime(_schedTick) 仍为 at
+        _schedLastTime = at - 1 / ticksPerSecond();
+        _visualTick = _clock.tick - 1;
+        _schedClips = {};
+        _clockTempo = state.tempo;
+        _clockRate = state._playbackRate > 0 ? state._playbackRate : 1;
+        _clockRunning = isAudioClockRunning(ctx);
+    }
+
+    // 节拍/倍速变化后重设基准: 锚定当前 tick, 调度指针只前进不倒退
+    //
+    // 设计目的: 新节奏接在已排定窗口之后, 避免降速/松开倍速键时出现静默空拍.
+    // 约定: 解出的基准若会让画面倒退, 则退回当前时间 (允许旧窗口内轻微重叠).
+    function rebasePlaybackClock() {
+        var ctx = getPlaybackAudioContext();
+        var now = ctx ? ctx.currentTime : 0;
+        var anchor = Math.max(0, Math.floor(state.currentTick) || 0);
+        if (_schedTick < anchor) _schedTick = anchor;
+        // 新斜率下, 下一待排 tick 应恰好落在最后已排 tick 之后一个新间距
+        var spacing = 1 / ticksPerSecond();
+        var nextWhen = _schedLastTime + spacing;
+        var solvedBase = nextWhen - (_schedTick - anchor) * spacing;
+        _clock.tick = anchor;
+        _clock.audioTime = solvedBase <= now ? solvedBase : now;
+        _clockTempo = state.tempo;
+        _clockRate = state._playbackRate > 0 ? state._playbackRate : 1;
+    }
+
+    // 检测节拍/倍速是否变化, 变化时重设时钟基准
+    //
+    // 设计目的: 设置面板/方向键只改 state, 播放循环在此统一感知并重映射.
+    // 约定: 只在值真的变化时重设, 避免每帧抖动基准.
+    function syncPlaybackClockTempo() {
+        var rate = state._playbackRate > 0 ? state._playbackRate : 1;
+        if (state.tempo !== _clockTempo || rate !== _clockRate) {
+            rebasePlaybackClock();
+        }
+    }
 
     // ============ 进度条 ============
     // 歌曲总长度 (tick): 音符末尾 + 4 tick, 且至少覆盖所有音频块 (伴奏常比歌曲本身更长)
@@ -174,6 +300,10 @@
         }
     }
 
+    // #progress-time 上次写入的文本: 播放循环每个 tick 都会算出同一串数字,
+    // 内容不变时跳过赋值, 避免无意义的 DOM 变更再次触发 i18n 观察与布局.
+    var _lastProgressText = null;
+
     function updateProgressUI() {
         var totalTicks = getSongLengthTicks();
         // 同步 pianoRoll 的总 tick 数, 保证进度条/时间轴比例正确
@@ -182,9 +312,11 @@
             // 歌曲变短后 scrollX 可能越界, 钳制回合法范围
             if (state.pianoRoll._clampScrollX) state.pianoRoll._clampScrollX();
         }
+        // 离散刷新 (seek/暂停/停止): 直接写并同步缓存, 不依赖上一帧的逐 tick 值
         var timeEl = $('progress-time');
         if (timeEl) {
             timeEl.textContent = Math.floor(state.currentTick) + ' / ' + Math.floor(totalTicks) + ' tick';
+            _lastProgressText = timeEl.textContent;
         }
         // 移动端顶栏的进度信息 (实际秒数 / 节拍进度) 与绝对 tick 同步刷新
         if (N.updateMobileProgress) N.updateMobileProgress(true);
@@ -200,10 +332,14 @@
     function seekToTick(tick, immediate) {
         // seek 可能跳过正在播放的音频块, 清掉所有音频轨道层避免长音频残留
         stopAllAudioClipLayers();
+        // 前瞻窗口内旧位置的音符已交给音频线程, seek 时一并停掉, 避免旧位置串音
+        if (state.isPlaying && window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll();
         var totalTicks = getSongLengthTicks();
         if (tick < 0) tick = 0;
         if (tick > totalTicks) tick = totalTicks;
         state.currentTick = tick;
+        // 音频时钟一并重设: 旧前瞻排定全部作废, 从新位置重新调度
+        resetPlaybackClock(tick);
         // 记录用户主动 seek 的位置 (用于暂停后重新播放时跳回此位置)
         state._lastSeekTick = tick;
         updateProgressUI();
@@ -319,6 +455,8 @@
         stopAllAudioClipLayers();
         setPlayButtonIcon(false);
         state.currentTick = 0;
+        // 停止后时钟归零, 下次起播从 tick 0 重新建基准
+        resetPlaybackClock(0);
         // 清除上次 seek 位置 (停止后从头开始, 暂停重播才跳回 seek 位置)
         state._lastSeekTick = null;
         updateProgressUI();
@@ -342,6 +480,10 @@
         }
     }
 
+    // 起播循环: setInterval 前瞻排音符 (音频主时钟), rAF 只按音频时间推进画面
+    //
+    // 设计目的: 发声不再由帧驱动, 迟到帧只影响画面, 不会把多个 tick 挤在同一刻发声.
+    // 约定: seek/停止/回绕/节拍/倍速变化都会重设 _clock; 倒放与无 AudioContext 走旧累加器.
     function startPlaybackLoop() {
         stopPlaybackLoop();
         if (!state.noteIndex || state.noteIndex.size === 0) {
@@ -353,6 +495,11 @@
 
         var tickMs = Math.max(10, Math.floor(1000 / Math.max(1, state.tempo)));
         var totalTicks = getSongLengthTicks();
+        // 前瞻窗口: 音频事件提前排定, 迟到帧不再吞拍或连发
+        var LOOKAHEAD_SEC = 0.12;
+
+        // 起播基准: 以当前 tick 重建音频时钟, 并清掉上一轮的音频块起播表
+        resetPlaybackClock(state.currentTick);
         if (state.pianoRoll) {
             state.pianoRoll._tickDuration = tickMs;
             state.pianoRoll._lastTickTime = performance.now();
@@ -362,9 +509,111 @@
         var _lastFrameTime = performance.now();
         var _nextVisualFrame = 0;
         var _lastProgressUI = -Infinity;
-        // 本次播放已启动的音频块 (id → true): 每个块只起播一次,
-        // 支持从中途 seek 起播 (按块内偏移续播), 也避免逐 tick 重复触发
-        var scheduledAudioClips = {};
+        var _lastReverse = !!state._playbackReverse;
+
+        // 每次调度前重建轨道映射: 播放中切换静音/独奏需尽快生效
+        // (rebuildTracks 会替换 state.tracks 中的对象, 缓存引用会导致状态滞后, 独奏时全部静音)
+        function buildTrackMap() {
+            var trackByLayer = {};
+            for (var trackIndex = 0; trackIndex < state.tracks.length; trackIndex++) {
+                trackByLayer[state.tracks[trackIndex].layer] = state.tracks[trackIndex];
+            }
+            return trackByLayer;
+        }
+
+        // 播放一个 tick 的可听音符; when 为绝对 AudioContext 秒, 省略则立即播放
+        //
+        // 设计目的: 前瞻调度与倒放/无音频上下文旧路径共用同一套静音、独奏、声道判定.
+        // 约定: 返回该 tick 的音符数组, 供视觉高亮复用, 避免重复查索引.
+        function playNotesAt(tick, trackByLayer, when) {
+            var notesAtTick = getNotesAtTick(tick);
+            for (var i = 0; i < notesAtTick.length; i++) {
+                var n = notesAtTick[i];
+                var audible = true;
+                var track = trackByLayer[n.layer];
+                if (track) {
+                    audible = isTrackAudible(track);
+                }
+                if (audible && state.layerChannelMap) {
+                    var midiCh = state.layerChannelMap[n.layer];
+                    if (midiCh !== undefined && !isChannelAudible(midiCh)) {
+                        audible = false;
+                    }
+                }
+                if (audible && window.AudioEngine && AudioEngine.playNote) {
+                    var trackVolume = track && track.volume !== undefined ? Number(track.volume) : 100;
+                    trackVolume = isFinite(trackVolume) ? Math.max(0, Math.min(100, trackVolume)) : 100;
+                    var noteVelocity = n.velocity === undefined ? 100 : n.velocity;
+                    AudioEngine.playNote(n.instrument, n.key, noteVelocity * trackVolume / 100,
+                        n.pan || 50, n.pitch, n.layer, when);
+                }
+            }
+            return notesAtTick;
+        }
+
+        // 起播落在该 tick 的音频块; when 为绝对 AudioContext 秒, 省略则立即起播
+        //
+        // 设计目的: 音频块与音符共用同一张时刻表, 在提前窗口内一次起播, 不逐帧重复.
+        // 约定: 每块每轮只起播一次; _schedClips 由 resetPlaybackClock 在 seek/回绕时清空.
+        function startClipsAt(tick, when) {
+            var audioCtx = getPlaybackAudioContext();
+            if (!audioCtx || !state.audioClips || !state.audioClips.length) return;
+            var startAt = (typeof when === 'number' && isFinite(when)) ? when : audioCtx.currentTime;
+            var secPerTick = 1 / Math.max(0.001, state.tempo || 20);
+            for (var ci = 0; ci < state.audioClips.length; ci++) {
+                var clip = state.audioClips[ci];
+                if (!clip || _schedClips[clip.id]) continue;
+                var clipStart = Math.max(0, Math.floor(clip.tick || 0));
+                var clipDur = Math.max(1, Math.floor(clip.dur || 1));
+                if (tick < clipStart || tick >= clipStart + clipDur) continue;
+                try {
+                    var clipLane = state.audioLanes ? state.audioLanes[clip.lane] : null;
+                    if (clipLane && clipLane.muted) continue;
+                    var clipBuf = (state.audioBuffers && state.audioBuffers[clip.bufferId]) || null;
+                    if (!clipBuf || !clipBuf.buffer) continue;
+                    var clipGain = (clip.gain != null ? clip.gain : 1)
+                        * (clipLane && clipLane.volume != null ? clipLane.volume / 100 : 1);
+                    // 层标识必须用 lane.id (与 stopAllAudioClipLayers 的 'audio:'+lane.id 一致),
+                    // 否则暂停/跳转时无法按层停止已启动的音频
+                    var clipLayerId = (clipLane && clipLane.id != null) ? clipLane.id : clip.lane;
+                    var clipOffset = (typeof clip.offsetSec === 'number' && isFinite(clip.offsetSec) ? clip.offsetSec : 0)
+                        + Math.max(0, tick - clipStart) * secPerTick;
+                    if (window.AudioEngine && AudioEngine.playClip) {
+                        var started = AudioEngine.playClip(clipBuf.buffer, startAt,
+                            clipOffset, clipGain, 0, 'audio:' + clipLayerId);
+                        if (started) _schedClips[clip.id] = true;
+                    }
+                } catch (e) {}
+            }
+        }
+
+        // 单个 tick 的视觉副作用: 高亮、歌词、进度文字
+        //
+        // 设计目的: 音频主时钟与旧累加器路径共用同一套界面逻辑, 避免两处行为漂移.
+        // 约定: 每个 tick 只调用一次 (由 _visualTick 保证); 本函数不触发任何音频.
+        function processTickVisual(tick, notesAtTick) {
+            if (!notesAtTick) notesAtTick = getNotesAtTick(tick);
+            if (state.pianoRoll && state.highlightAnimationEnabled) {
+                state.pianoRoll.highlightPlayingNotes(notesAtTick);
+            }
+            if (state.pianoRoll && state.trackHighlightEnabled) {
+                state.pianoRoll.highlightTriggeredTracks(notesAtTick);
+            }
+            // 歌词浮层: 触发该 tick 的歌词 / 处理到期隐藏
+            processLyricsAtTick(tick);
+            if (tick - _lastProgressUI >= 2 || tick === 0) {
+                // 逐 tick 的进度文本: 只有值变化才写 DOM, 重复赋值同样会触发观察器
+                var progressText = Math.floor(tick) + ' / ' + Math.floor(totalTicks) + ' tick';
+                if (progressText !== _lastProgressText) {
+                    var timeEl = $('progress-time');
+                    if (timeEl) timeEl.textContent = progressText;
+                    _lastProgressText = progressText;
+                }
+                // 移动端顶栏进度信息 (内部自带节流, 播放时逐 tick 调用不划算)
+                if (N.updateMobileProgress) N.updateMobileProgress();
+                _lastProgressUI = tick;
+            }
+        }
 
         // 播放跟随滚动: 统一处理三种模式, 避免起播与逐帧逻辑重复
         // - 居中跟随 (按刻/按帧): 播放头固定可视区 1/3, 逐帧平滑跟随
@@ -405,197 +654,245 @@
             pr._fullRedrawNeeded = true;
         }
 
+        // 回绕到开头: 停掉音频块层, 以回绕边界重建时钟并立即排定新一轮
+        //
+        // 设计目的: 旧 clip 不残留, 下一轮 tick 0 的时间不随帧延迟漂移.
+        // 约定: 边界不早于当前音频时间, 迟到帧回绕时不会把多个 tick 夹到同一刻.
+        function wrapPlayback(audioCtx) {
+            var wrapTime;
+            if (audioCtx) {
+                wrapTime = Math.max(tickTime(totalTicks + 1), audioCtx.currentTime);
+            }
+            stopAllAudioClipLayers();
+            resetPlaybackClock(0, wrapTime);
+            state.currentTick = 0;
+            resetStreamingLyrics();
+            hideLyricsOverlay();
+            if (audioCtx) scheduleNotes();
+        }
+
+        // 前瞻调度: 每次把 [现在, 现在+LOOKAHEAD_SEC) 内到期的 tick 排给 AudioEngine
+        //
+        // 设计目的: 音频事件由定时器提前排定, 不再依赖 rAF 帧率, 迟到帧不会吞拍或连发.
+        // 约定: 只负责发声; 歌词/高亮/进度仍由 rAF 在播放头真正到达该 tick 时处理.
+        function scheduleNotes() {
+            if (!state.isPlaying || state._playbackReverse || _lastReverse) return;
+            var audioCtx = getPlaybackAudioContext();
+            if (!syncPlaybackClockSource(audioCtx)) return;
+            syncPlaybackClockTempo();
+            var trackByLayer = buildTrackMap();
+            var horizon = audioCtx.currentTime + LOOKAHEAD_SEC;
+            var limit = totalTicks;
+            // 区间后停止: 调度上限也收在区间终点, 避免提前排定区间外音符
+            if (state.regionStopAfter && state.pianoRoll && state.pianoRoll.hasRegion
+                    && state.pianoRoll.hasRegion()) {
+                limit = Math.min(limit, state.pianoRoll.regionEnd);
+            }
+            // 定时器被节流或主线程长时间卡住时, 追不上的 tick 直接跳过: 补发只会挤在同一刻成和弦
+            var nowTime = audioCtx.currentTime;
+            if (_schedTick <= limit && tickTime(_schedTick) < nowTime - 0.02) {
+                var skipTo = Math.ceil(tickForAudioTime(nowTime));
+                if (skipTo > _schedTick) _schedTick = Math.min(skipTo, limit + 1);
+            }
+            while (_schedTick <= limit && tickTime(_schedTick) < horizon) {
+                var tick = _schedTick;
+                var when = tickTime(tick);
+                playNotesAt(tick, trackByLayer, when);
+                startClipsAt(tick, when);
+                _schedLastTime = when;
+                _schedTick = tick + 1;
+            }
+        }
+
         function playbackFrame(now) {
             if (!state.isPlaying) return;
 
-            // 每帧重建轨道映射: 播放中切换静音/独奏需立即生效
-            // (rebuildTracks 会替换 state.tracks 中的对象, 缓存引用会导致状态滞后, 独奏时全部静音)
-            var trackByLayer = {};
-            for (var trackIndex = 0; trackIndex < state.tracks.length; trackIndex++) {
-                trackByLayer[state.tracks[trackIndex].layer] = state.tracks[trackIndex];
-            }
-
-            var elapsed = now - _lastFrameTime;
-            _lastFrameTime = now;
-            if (elapsed > 200) elapsed = tickMs;
-            _accumulator += elapsed;
-
-            // 方向键临时控制: 倍速 (右) / 倒放 (左)
             var rate = state._playbackRate > 0 ? state._playbackRate : 1;
             var reverse = !!state._playbackReverse;
-            var stepMs = tickMs / rate;
-            // 音频块调度用的 AudioContext (本帧取一次即可)
-            var audioCtx = (window.AudioEngine && AudioEngine.getContext) ? AudioEngine.getContext() : null;
+            var audioCtx = getPlaybackAudioContext();
+            // suspended/interrupted 的 AudioContext 当不可用, 与无上下文一样走旧累加器
+            var audioRunning = syncPlaybackClockSource(audioCtx);
 
-            while (_accumulator >= stepMs) {
-                _accumulator -= stepMs;
+            // 节拍/倍速变化: 在读取音频时间前重设基准, 本帧即按新斜率换算
+            syncPlaybackClockTempo();
 
-                var tick = state.currentTick;
-
-                var notesAtTick = getNotesAtTick(tick);
-                for (var i = 0; i < notesAtTick.length; i++) {
-                    var n = notesAtTick[i];
-                    var audible = true;
-                    var track = trackByLayer[n.layer];
-                    if (track) {
-                        audible = isTrackAudible(track);
-                    }
-                    if (audible && state.layerChannelMap) {
-                        var midiCh = state.layerChannelMap[n.layer];
-                        if (midiCh !== undefined && !isChannelAudible(midiCh)) {
-                            audible = false;
-                        }
-                    }
-                    if (audible && window.AudioEngine && AudioEngine.playNote) {
-                        var trackVolume = track && track.volume !== undefined ? Number(track.volume) : 100;
-                        trackVolume = isFinite(trackVolume) ? Math.max(0, Math.min(100, trackVolume)) : 100;
-                        var noteVelocity = n.velocity === undefined ? 100 : n.velocity;
-                        AudioEngine.playNote(n.instrument, n.key, noteVelocity * trackVolume / 100, n.pan || 50, n.pitch, n.layer);
-                    }
+            // 倒放 / 音频时钟不可用: 沿用 performance.now() 累加器即时触发的旧路径
+            if (!audioRunning || reverse) {
+                if (reverse !== _lastReverse) {
+                    _lastReverse = reverse;
+                    _accumulator = 0;
+                    _lastFrameTime = now;
+                    // 退出倒放回到正放: 以当前 tick 重设基准与调度指针 (允许回退重排)
+                    if (!reverse) resetPlaybackClock(state.currentTick);
                 }
+                var trackByLayer = buildTrackMap();
+                var elapsed = now - _lastFrameTime;
+                _lastFrameTime = now;
+                if (elapsed > 200) elapsed = tickMs;
+                _accumulator += elapsed;
+                var stepMs = tickMs / rate;
+                while (_accumulator >= stepMs) {
+                    _accumulator -= stepMs;
+                    var tick = state.currentTick;
+                    var notesAtTick = playNotesAt(tick, trackByLayer);
+                    // 步进后的累积残差秒 (等价于步进前 (_accumulator - stepMs) / 1000)
+                    startClipsAt(tick, audioCtx ? audioCtx.currentTime + Math.max(0, _accumulator / 1000) : null);
+                    processTickVisual(tick, notesAtTick);
+                    if (state.pianoRoll) state.pianoRoll.playheadTick = tick;
 
-                if (state.pianoRoll && state.highlightAnimationEnabled) {
-                    state.pianoRoll.highlightPlayingNotes(notesAtTick);
-                }
-                if (state.pianoRoll && state.trackHighlightEnabled) {
-                    state.pianoRoll.highlightTriggeredTracks(notesAtTick);
-                }
-
-                if (state.pianoRoll) {
-                    state.pianoRoll.playheadTick = tick;
-                }
-
-                // 歌词浮层: 触发该 tick 的歌词 / 处理到期隐藏
-                processLyricsAtTick(tick);
-
-                // 音频块调度: 该 tick 落在块区间内的 clip 交给 AudioEngine 按层播放 (一个 tick 可能有多条)
-                //   - 每个块每次播放只起播一次
-                //   - 从中途 seek 起播时按块内偏移续播, 而不是整段不响
-                if (audioCtx && state.audioClips && state.audioClips.length) {
-                    var secPerTick = 1 / Math.max(0.001, state.tempo || 20);
-                    for (var ci = 0; ci < state.audioClips.length; ci++) {
-                        var clip = state.audioClips[ci];
-                        if (!clip || scheduledAudioClips[clip.id]) continue;
-                        var clipStart = Math.max(0, Math.floor(clip.tick || 0));
-                        var clipDur = Math.max(1, Math.floor(clip.dur || 1));
-                        if (tick < clipStart || tick >= clipStart + clipDur) continue;
-                        try {
-                            var clipLane = state.audioLanes ? state.audioLanes[clip.lane] : null;
-                            if (clipLane && clipLane.muted) continue;
-                            var clipBuf = (state.audioBuffers && state.audioBuffers[clip.bufferId]) || null;
-                            if (!clipBuf || !clipBuf.buffer) continue;
-                            // 步进后的累积残差秒 (等价于步进前 (_accumulator - stepMs) / 1000)
-                            var residual = Math.max(0, _accumulator / 1000);
-                            var clipGain = (clip.gain != null ? clip.gain : 1)
-                                * (clipLane && clipLane.volume != null ? clipLane.volume / 100 : 1);
-                            // 层标识必须用 lane.id (与 stopAllAudioClipLayers 的 'audio:'+lane.id 一致),
-                            // 否则暂停/跳转时无法按层停止已启动的音频
-                            var clipLayerId = (clipLane && clipLane.id != null) ? clipLane.id : clip.lane;
-                            var clipOffset = (typeof clip.offsetSec === 'number' && isFinite(clip.offsetSec) ? clip.offsetSec : 0)
-                                + Math.max(0, tick - clipStart) * secPerTick;
-                            if (window.AudioEngine && AudioEngine.playClip) {
-                                var started = AudioEngine.playClip(clipBuf.buffer, audioCtx.currentTime + residual,
-                                    clipOffset, clipGain, 0, 'audio:' + clipLayerId);
-                                if (started) scheduledAudioClips[clip.id] = true;
+                    if (reverse) {
+                        // 倒放: 到开头即停止
+                        if (tick <= 0) {
+                            state.currentTick = 0;
+                            state.isPlaying = false;
+                            stopPlaybackLoop();
+                            if (window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll();
+                            stopAllAudioClipLayers();
+                            setPlayButtonIcon(false);
+                            if (state.pianoRoll) {
+                                state.pianoRoll.isPlaying = false;
+                                state.pianoRoll.playheadTick = 0;
                             }
-                        } catch (e) {}
+                            updateProgressUI();
+                            return;
+                        }
+                        state.currentTick = tick - 1;
+                    } else {
+                        var nextTick = tick + 1;
+                        // 区间: 开启「在区间后停止播放」时, 到区间终点停止
+                        if (state.regionStopAfter && state.pianoRoll && state.pianoRoll.hasRegion
+                                && state.pianoRoll.hasRegion() && nextTick > state.pianoRoll.regionEnd) {
+                            state.currentTick = state.pianoRoll.regionEnd;
+                            state.isPlaying = false;
+                            stopPlaybackLoop();
+                            if (window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll();
+                            stopAllAudioClipLayers();
+                            setPlayButtonIcon(false);
+                            if (state.pianoRoll) {
+                                state.pianoRoll.isPlaying = false;
+                                state.pianoRoll.playheadTick = state.pianoRoll.regionEnd;
+                            }
+                            updateProgressUI();
+                            return;
+                        }
+                        state.currentTick = nextTick;
+                        if (state.currentTick > totalTicks) {
+                            // 循环回绕: 清旧音频块层并重建时钟/调度指针
+                            wrapPlayback(audioCtx);
+                        }
                     }
                 }
+                // 播放头平滑插值: 保留累加器残差作为 tick 内进度
+                if (state.pianoRoll) {
+                    state.pianoRoll._tickDuration = stepMs;
+                    state.pianoRoll._lastTickTime = now - _accumulator;
+                }
+            } else {
+                // ===== 音频主时钟路径: rAF 只推导画面, 发声全部交给 scheduleNotes =====
+                if (_lastReverse) {
+                    _lastReverse = false;
+                    resetPlaybackClock(state.currentTick);
+                }
+                var audioTime = audioCtx.currentTime;
+                var rawTick = Math.max(0, Math.floor(tickForAudioTime(audioTime)));
+                var hasRegion = state.regionStopAfter && state.pianoRoll && state.pianoRoll.hasRegion
+                    && state.pianoRoll.hasRegion();
+                var regionEnd = hasRegion ? state.pianoRoll.regionEnd : -1;
 
-                if (reverse) {
-                    // 倒放: 到开头即停止
-                    if (tick <= 0) {
-                        state.currentTick = 0;
-                        state.isPlaying = false;
-                        stopPlaybackLoop();
-                        if (window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll();
-                        stopAllAudioClipLayers();
-                        setPlayButtonIcon(false);
-                        if (state.pianoRoll) {
-                            state.pianoRoll.isPlaying = false;
-                            state.pianoRoll.playheadTick = 0;
-                        }
-                        updateProgressUI();
-                        return;
+                if (hasRegion && rawTick > regionEnd) {
+                    // 先把区间终点的歌词/高亮补上, 再按旧逻辑停在区间终点
+                    while (_visualTick < regionEnd) {
+                        _visualTick++;
+                        state.currentTick = _visualTick;
+                        processTickVisual(_visualTick);
                     }
-                    state.currentTick = tick - 1;
+                    state.currentTick = regionEnd;
+                    state.isPlaying = false;
+                    stopPlaybackLoop();
+                    if (window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll();
+                    stopAllAudioClipLayers();
+                    setPlayButtonIcon(false);
+                    if (state.pianoRoll) {
+                        state.pianoRoll.isPlaying = false;
+                        state.pianoRoll.playheadTick = regionEnd;
+                    }
+                    updateProgressUI();
+                    return;
+                }
+
+                if (rawTick > totalTicks) {
+                    // 先把最后一拍的歌词/高亮补上, 再回绕
+                    while (_visualTick < totalTicks) {
+                        _visualTick++;
+                        state.currentTick = _visualTick;
+                        processTickVisual(_visualTick);
+                    }
+                    wrapPlayback(audioCtx);
+                    audioTime = audioCtx.currentTime;
                 } else {
-                    var nextTick = tick + 1;
-                    // 区间: 开启「在区间后停止播放」时, 到区间终点停止
-                    if (state.regionStopAfter && state.pianoRoll && state.pianoRoll.hasRegion
-                            && state.pianoRoll.hasRegion() && nextTick > state.pianoRoll.regionEnd) {
-                        state.currentTick = state.pianoRoll.regionEnd;
-                        state.isPlaying = false;
-                        stopPlaybackLoop();
-                        if (window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll();
-                        stopAllAudioClipLayers();
-                        setPlayButtonIcon(false);
-                        if (state.pianoRoll) {
-                            state.pianoRoll.isPlaying = false;
-                            state.pianoRoll.playheadTick = state.pianoRoll.regionEnd;
-                        }
-                        updateProgressUI();
-                        return;
+                    // 逐个补处理新跨过的 tick, 保证歌词/高亮/进度不跳拍
+                    while (_visualTick < rawTick) {
+                        _visualTick++;
+                        state.currentTick = _visualTick;
+                        processTickVisual(_visualTick);
                     }
-                    state.currentTick = nextTick;
-                    if (state.currentTick > totalTicks) {
-                        // 循环回绕: 清掉仍在响的音频块层, 避免旧 clip 残留
-                        stopAllAudioClipLayers();
-                        // 回绕后音频块需要重新调度
-                        scheduledAudioClips = {};
-                        state.currentTick = 0;
-                        resetStreamingLyrics();
-                        hideLyricsOverlay();
-                    }
+                    state.currentTick = rawTick;
                 }
 
-                if (tick - _lastProgressUI >= 2 || state.currentTick === 0) {
-                    var timeEl = $('progress-time');
-                    if (timeEl) {
-                        timeEl.textContent = Math.floor(tick) + ' / ' + Math.floor(totalTicks) + ' tick';
-                    }
-                    $setText('current-pos', '位置: ' + state.currentTick);
-                    // 移动端顶栏进度信息 (内部自带节流, 播放时逐帧调用不划算)
-                    if (N.updateMobileProgress) N.updateMobileProgress();
-                    _lastProgressUI = tick;
+                // 播放头位置由音频时间反推: playheadTick 取整, 小数部分交给
+                // PianoRoll._getDisplayTick() 用 _lastTickTime/_tickDuration 插值
+                var tickPos = tickForAudioTime(audioTime);
+                if (tickPos < 0) tickPos = 0;
+                var displayTick = Math.floor(tickPos);
+                if (displayTick > totalTicks) displayTick = totalTicks;
+                var tickDuration = 1000 / ticksPerSecond();
+                state.currentTick = displayTick;
+                if (state.pianoRoll) {
+                    state.pianoRoll._tickDuration = tickDuration;
+                    state.pianoRoll.playheadTick = displayTick;
+                    state.pianoRoll._lastTickTime = now - (tickPos - displayTick) * tickDuration;
                 }
             }
 
-            // 更新 _lastTickTime 用于播放头平滑插值
-            if (state.pianoRoll) {
-                state.pianoRoll._lastTickTime = now - _accumulator;
-            }
-
+            // 渲染节流: 允许 2ms 容差; 落后时重新对齐, 避免追帧连画
             var visualFrameMs = state.renderFpsLimit > 0 ? 1000 / state.renderFpsLimit : 0;
-            var shouldRenderVisual = visualFrameMs === 0 || now >= _nextVisualFrame;
+            var shouldRenderVisual = visualFrameMs === 0 || now >= _nextVisualFrame - 2;
             if (state.pianoRoll && shouldRenderVisual) {
                 // 播放跟随滚动: 居中/按页/未跟随三套策略在此统一分派
                 var followTick = state.pianoRoll._getDisplayTick
                     ? state.pianoRoll._getDisplayTick()
                     : state.currentTick;
                 applyFollowScroll(followTick, state.pianoRoll._cfg.cellW * state.pianoRoll._zoomX());
-                // 播放头由 overlay 绘制
-                if (state.pianoRoll.redrawPlaybackOverlay) {
-                    state.pianoRoll.redrawPlaybackOverlay();
+                // piano_roll.js 播放中自行绘制播放头, 这里不再重复 redrawPlaybackOverlay;
+                // 钢琴视图下 NBS 画布不可见, 跳过整幅重绘
+                if (!document.body.classList.contains('view-piano')) {
+                    state.pianoRoll.render();
+                    state._fpsFrames++;
                 }
-                state.pianoRoll.render();
                 if (visualFrameMs > 0) {
                     if (_nextVisualFrame === 0) {
                         _nextVisualFrame = now + visualFrameMs;
                     } else {
                         _nextVisualFrame += visualFrameMs;
-                        if (_nextVisualFrame < now) _nextVisualFrame = now + visualFrameMs;
+                        if (_nextVisualFrame < now - 2) _nextVisualFrame = now + visualFrameMs;
                     }
                 }
-                state._fpsFrames++;
             }
 
             state._playbackRAF = requestAnimationFrame(playbackFrame);
         }
+
+        // 先排定首帧再进 rAF: 起播时已有音符/音频块落在前瞻窗口内, 避免头一帧静音
+        _schedTimer = setInterval(scheduleNotes, 20);
+        scheduleNotes();
         state._playbackRAF = requestAnimationFrame(playbackFrame);
     }
 
     function stopPlaybackLoop() {
+        if (_schedTimer) {
+            clearInterval(_schedTimer);
+            _schedTimer = null;
+        }
         if (state._playbackRAF) {
             cancelAnimationFrame(state._playbackRAF);
             state._playbackRAF = null;
@@ -614,7 +911,15 @@
     }
 
     function restartPlayback() {
-        if (state.isPlaying) startPlaybackLoop();
+        if (!state.isPlaying) return;
+        // 音频主时钟可原地重设斜率: 不重建循环, 避免已排定的音符被重复触发
+        // (拖动速度条会连续调用本函数; 无 AudioContext / 倒放时仍需重建累加器)
+        var audioCtx = getPlaybackAudioContext();
+        if (isAudioClockRunning(audioCtx) && state._playbackRAF && !state._playbackReverse) {
+            syncPlaybackClockTempo();
+            return;
+        }
+        startPlaybackLoop();
     }
 
     // ============ 方向键临时控制进度 ============
@@ -692,8 +997,7 @@
                 pr._lastTickTime = performance.now();
                 pr._fullRedrawNeeded = true;
                 pr.render();
-                var timeEl = $('progress-time');
-                if (timeEl) timeEl.textContent = Math.floor(nt) + ' / ' + Math.floor(getSongLengthTicks()) + ' tick';
+                // 进度文本统一由 updateProgressUI 写入, 避免同一次 tick 写两遍 DOM
                 updateProgressUI();
             }
             state._arrowScrubRAF = requestAnimationFrame(frame);

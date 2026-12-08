@@ -19,10 +19,7 @@
     </script>
     <link rel="icon" href="static/logo.png" type="image/png">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="static/css/style.css?v=20261205f">
+    <link rel="stylesheet" href="static/css/style.css?v=20261213c">
     <link rel="stylesheet" href="static/vue/dist/app.css?v=20261205a">
 </head>
 <body>
@@ -30,7 +27,7 @@
 <!-- 全网页背景层 (位于最底层, 由个性化设置控制): 静态图片 + 动态视频 -->
 <div id="page-bg" aria-hidden="true"></div>
 <video id="page-bg-video" aria-hidden="true" muted loop playsinline preload="auto"></video>
-<div id="fps-indicator" aria-live="polite">FPS: --</div>
+<div id="fps-indicator" data-i18n-skip aria-live="polite">FPS: --</div>
 
 <div id="app">
     <!-- ========== 多文件标签页 (仅打开多个文件时显示) ========== -->
@@ -83,19 +80,19 @@
             </button>
             <div class="mbp-group">
                 <div class="mbp-time" id="mbp-time" title="实际时长 / 全长">
-                    <span class="mbp-time-current" id="mbp-time-current">00:00:00;000</span>
-                    <span class="mbp-time-total" id="mbp-time-total">/ 00:00:00;000</span>
+                    <span class="mbp-time-current" id="mbp-time-current" data-i18n-skip>00:00:00;000</span>
+                    <span class="mbp-time-total" id="mbp-time-total" data-i18n-skip>/ 00:00:00;000</span>
                 </div>
                 <div class="mbp-chip mbp-tempo" id="mbp-tempo">
                     <button type="button" class="mbp-tempo-readout" id="mbp-tempo-readout"
                             title="速度 (Tick/秒) — 上下拖动调整, 点击输入">
-                        <span id="mbp-tempo-value">20.00</span><span class="mbp-tempo-unit">t/s</span>
+                        <span id="mbp-tempo-value" data-i18n-skip>20.00</span><span class="mbp-tempo-unit">t/s</span>
                     </button>
                     <input type="number" class="mbp-tempo-input" id="mbp-tempo-input" min="0" max="512" step="0.01"
                            inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="速度 (Tick/秒)">
                 </div>
                 <div class="mbp-chip mbp-beat" id="mbp-beat" title="节拍进度: 全音 · 四分 · 十六分">
-                    <span id="mbp-beat-whole">1</span><span class="mbp-beat-sep">·</span><span id="mbp-beat-quarter">1</span><span class="mbp-beat-sep">·</span><span id="mbp-beat-sixteenth">1</span>
+                    <span id="mbp-beat-whole" data-i18n-skip>1</span><span class="mbp-beat-sep">·</span><span id="mbp-beat-quarter" data-i18n-skip>1</span><span class="mbp-beat-sep">·</span><span id="mbp-beat-sixteenth" data-i18n-skip>1</span>
                 </div>
             </div>
         </div>
@@ -159,6 +156,10 @@
         <div class="functions-menu-item" data-action="split-segments" title="基于当前 NBS 工程（先自动清除延音）把每条轨道切成循环块；效果不如 MIDI 导入时的后处理分割">
             <i class="fa-solid fa-scissors"></i>
             <span>片段分割</span>
+        </div>
+        <div class="functions-menu-item" data-action="piano-view" title="打开钢琴窗视图，直接编辑整曲">
+            <i class="fa-solid fa-piano-keyboard"></i>
+            <span>钢琴窗</span>
         </div>
         <div class="functions-menu-item" data-action="remove-empty-tracks">
             <i class="fa-solid fa-trash-can"></i>
@@ -233,10 +234,11 @@
         </div>
 
         <div class="status-bar" id="status-bar" style="display:flex;align-items:center;height:28px;padding:0 8px;background:rgba(0,0,0,0.3);border-top:1px solid var(--ctrl-stroke-default);flex-shrink:0;gap:10px;font-size:12px;color:var(--text-secondary);">
-            <!-- 编辑模式切换滑块: 左 NBS 编辑 / 右 片段编辑 -->
+            <!-- 编辑模式切换滑块: NBS 视图 / 分段视图 / 钢琴窗视图 -->
             <div class="edit-mode-switch" id="edit-mode-switch" role="switch" aria-checked="false" title="切换编辑模式">
                 <span class="ems-opt ems-opt-nbs active" data-mode="nbs">NBS</span>
                 <span class="ems-opt ems-opt-seg" data-mode="segment">片段</span>
+                <span class="ems-opt ems-opt-piano" data-mode="piano">钢琴窗</span>
                 <span class="ems-knob"></span>
             </div>
             <div class="status-controls" style="display:flex;align-items:center;gap:8px;">
@@ -249,9 +251,9 @@
                 <button class="toolbar-btn" id="btn-stop" title="停止 (Esc)" style="min-width:24px;min-height:24px;font-size:11px;">
                     <i class="fa-solid fa-stop"></i>
                 </button>
-                <span id="progress-time" style="font-family:var(--font-family-mono);font-size:11px;white-space:nowrap;">0 / 0 tick</span>
+                <span id="progress-time" data-i18n-skip style="font-family:var(--font-family-mono);font-size:11px;white-space:nowrap;">0 / 0 tick</span>
                 <span id="note-count" style="font-size:11px;color:var(--text-tertiary);">音符: 0</span>
-                <span id="current-pos" style="font-size:11px;color:var(--text-tertiary);display:none;"></span>
+                <span id="current-pos" data-i18n-skip style="font-size:11px;color:var(--text-tertiary);display:none;"></span>
             </div>
             <div style="margin-left:auto;display:flex;align-items:center;gap:8px;">
                 <button class="status-control-btn" id="btn-instrument-selector" title="选择乐器" style="display:flex;align-items:center;gap:4px;background:none;border:none;color:var(--text-secondary);cursor:pointer;font-size:12px;padding:2px 6px;border-radius:4px;">
@@ -263,7 +265,7 @@
     </div>
 
     <!-- ========== 歌词播放浮层 (屏幕中间偏下) ========== -->
-    <div class="lyrics-overlay" id="lyrics-overlay" style="display:none;"><span class="lyrics-overlay-text" id="lyrics-overlay-text"></span></div>
+    <div class="lyrics-overlay" id="lyrics-overlay" style="display:none;"><span class="lyrics-overlay-text" id="lyrics-overlay-text" data-i18n-skip></span></div>
 
     <!-- 歌词不再有独立编辑模式: 歌词轨道作为「额外轨道」显示在音轨栏中 -->
 
@@ -813,9 +815,9 @@
                                 </select>
                             </div>
                         </div>
-                        <!-- ===== 钢琴卷帘门 ===== -->
+                        <!-- ===== 钢琴窗 ===== -->
                         <div class="settings-group">
-                            <div class="settings-group-title">钢琴卷帘门</div>
+                            <div class="settings-group-title">钢琴窗</div>
                             <div class="settings-row">
                                 <label class="settings-label">
                                     <input type="checkbox" id="settings-spw-ruler" checked> 显示时间栏
@@ -1005,7 +1007,7 @@
                 </div>
                 <div class="about-details">
                     <p class="about-capabilities">支持 NBS 格式导入/导出、MIDI 导入和钢琴卷帘编辑</p>
-                    <p>版本: <strong id="about-version">2.8.0-alpha.1</strong></p>
+                    <p>版本: <strong id="about-version">2.8.0-alpha.2</strong></p>
                     <p>开发者: <strong>COM1919</strong></p>
                     <p>QQ群: <a href="https://qm.qq.com/q/HY3Wxsgy0" target="_blank" rel="noopener noreferrer"><strong>2156069838</strong></a></p>
                     <p>反馈邮箱: <a href="mailto:3451392772@qq.com">3451392772@qq.com</a></p>
@@ -1700,13 +1702,13 @@
                 <h4 id="task-progress-title">处理中</h4>
             </div>
             <div class="settings-body">
-                <p id="task-progress-filename" style="margin:0 0 8px;font-size:12px;color:var(--text-secondary);"></p>
+                <p id="task-progress-filename" data-i18n-skip style="margin:0 0 8px;font-size:12px;color:var(--text-secondary);"></p>
                 <div style="height:6px;background:var(--ctrl-fill-default);border-radius:3px;overflow:hidden;margin-bottom:8px;">
                     <div id="task-progress-bar" style="height:100%;width:0%;background:var(--accent);border-radius:3px;transition:width 0.2s;"></div>
                 </div>
                 <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-tertiary);">
-                    <span id="task-progress-percent">0%</span>
-                    <span id="task-progress-speed">0 B/s</span>
+                    <span id="task-progress-percent" data-i18n-skip>0%</span>
+                    <span id="task-progress-speed" data-i18n-skip>0 B/s</span>
                     <span id="task-progress-eta">计算中…</span>
                 </div>
                 <p id="task-progress-phase" style="margin:4px 0 0;font-size:11px;color:var(--text-tertiary);"></p>
@@ -1738,7 +1740,7 @@
 在线访问网页版时，页面集成了第三方匿名访问统计服务（analytics.xozet.com），用于了解整体使用情况。它记录的是不针对个人身份的数据，例如页面访问量与访客数、访问来源、浏览器与操作系统类型、屏幕尺寸、访问时间与停留时长。该统计不用于广告投放，也不用于识别、追踪或定位您的个人身份。该第三方脚本可能使用 Cookie 或设备本地标识来区分独立访客，其数据处理遵循服务提供方的隐私规则。
 
 五、外部资源与网络请求
-- 在线访问时，页面会从公共 CDN 加载图标字体与网页字体（cdnjs.cloudflare.com、fonts.googleapis.com）。
+- 在线访问时，图标字体等前端资源由服务器启动时从公共 CDN 下载并缓存，页面从本站加载；仅当缓存失败时才回退到公共 CDN。
 - 若管理员配置了 MIDI 音色库下载地址，程序会在您选择下载时由浏览器直连下载该文件，并缓存到本机以便离线复用。
 - 打包为离线软件后，音色样本与主要脚本已内嵌在程序中，无网络时上述外部请求不会成功，程序仍可完整离线使用；若离线软件在联网环境中打开，其行为与在线访问一致（包括上述匿名访问统计）。
 
@@ -1754,6 +1756,7 @@
 九、联系方式
 如对本政策有任何疑问，可通过下方邮箱与我们联系：3451392772@qq.com</p>
             <div class="privacy-popup-links">
+                <a href="https://fontawesome.com" target="_blank" rel="noopener noreferrer">Font Awesome</a>
                 <a href="https://github.com/kevincennis/TinySynth" target="_blank" rel="noopener noreferrer">TinySynth</a>
                 <a href="https://github.com/Tonejs/Midi" target="_blank" rel="noopener noreferrer">@tonejs/midi</a>
                 <a href="mailto:3451392772@qq.com">3451392772@qq.com</a>
@@ -1785,7 +1788,7 @@
                 <h2 class="welcome-title">MiauNoteBlock</h2>
                 <p class="welcome-version">
                     <span class="welcome-version-label">版本</span>
-                    <span id="welcome-version">2.8.0-alpha.1</span>
+                    <span id="welcome-version">2.8.0-alpha.2</span>
                 </p>
                 <p class="welcome-version-state">已为最新版本！</p>
                 <p class="welcome-tagline">一个开源的 Minecraft 音乐制作软件</p>
@@ -1884,18 +1887,18 @@
 <!-- GM 音色拟合组合数据 (由 tools/analyze_nbs_embed.py 生成): 单/双/三音色与音量权重 -->
 <script src="static/data/gm_timbre_match.js?v=20261205h"></script>
 <!-- nbs_client.js 必须在 api_client.js 之前加载 (api_client.js 引用 NBSClient 全局对象) -->
-<script src="static/js/nbs_client.js?v=20261205h"></script>
+<script src="static/js/nbs_client.js?v=20261213d"></script>
 <script src="static/js/compress_est.js?v=20260926b"></script>
 <script src="static/js/api_client.js?v=20260905a"></script>
 <script src="static/js/custom_dropdown.js?v=20261115b"></script>
-<script src="static/js/i18n.js?v=20261211b"></script>
+<script src="static/js/i18n.js?v=20261213a"></script>
 <script src="static/js/audio_engine.js?v=20261207b"></script>
 <script src="static/js/custom_instruments.js?v=20260905a"></script>
 <script src="static/js/audio_fix_utils.js?v=20260905a"></script>
 <script src="static/js/sf3_player.js?v=20260808a"></script>
 <script src="static/js/spessa_player.js?v=20260918a"></script>
 <script src="static/js/soundfont_loader.js?v=20260808b"></script>
-<script src="static/js/piano_roll.js?v=20261206a"></script>
+<script src="static/js/piano_roll.js?v=20261213e"></script>
 <!-- 本地化第三方库: ZIP 打包 (jszip) / MP3 编码 (lamejs) / 取色器 (iro.js) -->
 <script src="static/vendor/jszip.min.js?v=20260905a"></script>
 <script src="static/vendor/lame.min.js?v=20260905a"></script>
@@ -1905,18 +1908,18 @@
 <script src="static/js/audio_render.js?v=20260919c"></script>
 <!-- MIDI 重复片段分割 (MIDI 事件层分析), 必须在 main.js 之前加载 -->
 <script src="static/js/repeat_split.js?v=20261113a"></script>
-<!-- 片段浮动钢琴卷帘窗口: 依赖 main.js 暴露的 window.WebNBS.host -->
-<script src="static/js/segment_piano_window.js?v=20261113a"></script>
+<!-- 钢琴窗渲染组件 (浮窗/嵌入式舞台): 依赖 main.js 暴露的 window.WebNBS.host -->
+<script src="static/js/segment_piano_window.js?v=20261213e"></script>
 <!-- 功能模块 (由原 main.js 按功能拆分), 必须按序加载 -->
 <script src="static/js/modules/00-core.js?v=20261113a"></script>
 <script src="static/js/modules/01-dialogs.js?v=20261205f"></script>
 <script src="static/js/modules/02-history.js?v=20261210d"></script>
 <script src="static/js/modules/03-segment-model.js?v=20261205b"></script>
 <script src="static/js/modules/04-segment-split.js?v=20261113a"></script>
-<script src="static/js/modules/05-segments.js?v=20261205b"></script>
+<script src="static/js/modules/05-segments.js?v=20261213a"></script>
 <script src="static/js/modules/06-notes-index.js?v=20261113a"></script>
-<script src="static/js/modules/07-tabs.js?v=20261113a"></script>
-<script src="static/js/modules/08-app-init.js?v=20261206a"></script>
+<script src="static/js/modules/07-tabs.js?v=20261213a"></script>
+<script src="static/js/modules/08-app-init.js?v=20261213a"></script>
 <script src="static/js/modules/09-piano-roll.js?v=20261205b"></script>
 <script src="static/js/modules/10-assist.js?v=20261205b"></script>
 <script src="static/js/modules/11-find.js?v=20261205b"></script>
@@ -1924,19 +1927,19 @@
 <script src="static/js/modules/13-clipboard.js?v=20261205f"></script>
 <script src="static/js/modules/14-playback.js?v=20261207a"></script>
 <script src="static/js/modules/15-tracks.js?v=20261205f"></script>
-<script src="static/js/modules/16-custom-inst.js?v=20261113a"></script>
-<script src="static/js/modules/17-instrument-ui.js?v=20261204a"></script>
+<script src="static/js/modules/16-custom-inst.js?v=20261213d"></script>
+<script src="static/js/modules/17-instrument-ui.js?v=20261213d"></script>
 <script src="static/js/modules/18-toast.js?v=20261113a"></script>
 <script src="static/js/modules/19-soundfont.js?v=20261206a"></script>
 <script src="static/js/modules/20-mobile.js?v=20261205b"></script>
 <script src="static/js/modules/21-lyrics.js?v=20261113a"></script>
 <script src="static/js/modules/22-audio.js?v=20261114a"></script>
-<script src="static/js/modules/22-segment-ui.js?v=20261113a"></script>
-<script src="static/js/modules/23-json-io.js?v=20261205b"></script>
+<script src="static/js/modules/22-segment-ui.js?v=20261213a"></script>
+<script src="static/js/modules/23-json-io.js?v=20261213a"></script>
 <script src="static/js/modules/24-features-a.js?v=20261205f"></script>
 <script src="static/js/modules/25-features-b.js?v=20261205d"></script>
-<script src="static/js/modules/26-piano-keyboard.js?v=20261206a"></script>
-<script src="static/js/modules/27-file-io.js?v=20261113a"></script>
+<script src="static/js/modules/26-piano-keyboard.js?v=20261213a"></script>
+<script src="static/js/modules/27-file-io.js?v=20261213d"></script>
 <script src="static/js/modules/28-midi-dialog.js?v=20261113a"></script>
 <script src="static/js/modules/29-midi-tracks.js?v=20261113a"></script>
 <script src="static/js/modules/30-timbre.js?v=20261205d"></script>
@@ -1951,6 +1954,11 @@
 <script src="static/js/modules/40-desktop-bridge.js?v=20261113a"></script>
 <!-- 嵌入桥接: 仅在 ?embed=1 时生效, 普通访问空转 -->
 <script src="static/js/modules/41-embed.js?v=20261206a"></script>
+<!-- 三视图: NBS 视图 / 分段视图 / 钢琴窗视图 (依赖模块与 SegmentPianoWindow) -->
+<script src="static/js/views/view_manager.js?v=20261213a"></script>
+<script src="static/js/views/nbs_view.js?v=20261213a"></script>
+<script src="static/js/views/segment_view.js?v=20261213a"></script>
+<script src="static/js/views/piano_roll_view.js?v=20261213e"></script>
 <!-- Vue 浮层组件 (音色菜单等), 构建产物见 src/static/vue/ -->
 <script src="static/vue/dist/app.js?v=20261205a"></script>
 <script src="static/js/main.js?v=20261212b"></script>

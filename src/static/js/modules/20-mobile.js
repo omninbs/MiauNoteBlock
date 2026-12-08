@@ -19,6 +19,7 @@
     function restartPlayback() { return N.restartPlayback.apply(this, arguments); }
     function showMidiNotice() { return N.showMidiNotice.apply(this, arguments); }
     function switchTool() { return N.switchTool.apply(this, arguments); }
+    function syncNotesFromRoll() { return N.syncNotesFromRoll.apply(this, arguments); }
 
     // ============ 移动端侧边抽屉 ============
     // 竖屏: 顶栏右侧按钮 (设置/关于/创作辅助/自定义音色/功能) 收进抽屉;
@@ -575,7 +576,7 @@
                 state.pianoRoll.copySelected();
                 state.clipboard = state.pianoRoll.clipboard;
                 state.pianoRoll.deleteSelected();
-                state.notes = state.pianoRoll.getNotes();
+                syncNotesFromRoll();
             });
         }
 
@@ -585,7 +586,7 @@
             btnDelete.addEventListener('click', function() {
                 if (!state.pianoRoll) return;
                 state.pianoRoll.deleteSelected();
-                state.notes = state.pianoRoll.getNotes();
+                syncNotesFromRoll();
             });
         }
 
@@ -624,10 +625,10 @@
                             state.pianoRoll.copySelected();
                             state.clipboard = state.pianoRoll.clipboard;
                             state.pianoRoll.deleteSelected();
-                            state.notes = state.pianoRoll.getNotes();
+                            syncNotesFromRoll();
                         } else if (action === 'delete') {
                             state.pianoRoll.deleteSelected();
-                            state.notes = state.pianoRoll.getNotes();
+                            syncNotesFromRoll();
                         } else if (action === 'paste') {
                             if (!state.pianoRoll) return;
                             // 以画布中心为粘贴目标 (需使用画布相对坐标, 不能用 window 坐标)

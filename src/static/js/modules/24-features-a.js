@@ -542,9 +542,7 @@
                 return;
             }
             pushUndo(); // 压缩全程仅一次快照; 此时 state 仍为压缩前的原始状态
-            state.pianoRoll.setNotes(res.kept);
-            state.notes = res.kept;
-            buildNoteIndex(state.notes);
+            N.setDocumentNotes(res.kept);
             updateProgressUI();
             updateNoteCount();
             state.pianoRoll.render();
@@ -648,8 +646,7 @@
             // 同步到 piano roll
             state.pianoRoll.setNotes(notes);
             state.pianoRoll.trackCount = newLayers.length;
-            state.notes = notes;
-            buildNoteIndex(state.notes);
+            N.syncNotesFromRoll();
             updateProgressUI();
             updateNoteCount();
             state.pianoRoll.render();

@@ -202,6 +202,14 @@
         if (idx < 0) idx = 0;
         return pal[idx % pal.length];
     }
+    // 乐器色转 RGB 分量, 供多乐器叠加时按光加色混合
+    function rgbOf(instrument) {
+        var hex = String(colorFor(instrument)).replace('#', '');
+        if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+        var v = parseInt(hex.slice(0, 6), 16);
+        if (!isFinite(v)) return [136, 136, 136];
+        return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+    }
 
     // ============================================================
     // 全局设置 (标尺 / 地图 / 力度控制器显隐, 由设置窗口控制)
@@ -369,6 +377,8 @@
         this.embed = !!opts.embed;
         this.absolute = !!opts.absolute;
         this.filterInstrument = isNum(opts.filterInstrument) ? opts.filterInstrument : null;
+        // 只看当前乐器: 默认开启; 关闭后所有乐器按当前乐器的样式绘制与编辑
+        this.onlyCurrent = opts.onlyCurrent !== false;
         this.scope = opts.scope || 'segment';
         this.container = opts.container || null;
         this.customTitle = opts.title || '';
@@ -1023,6 +1033,56 @@
         this.invalidate(true);
     };
 
+    // Home: 范围内的音符铺满画面 (行高与 tick 密度同时贴合内容)
+    // 设计: 只看当前乐器时以该乐器音符为准, 否则以全部音符为准, 与绘制同一模型。
+    // 契约: 无音符时退化为整个片段; 无窗口/片段时返回 false 且不改动视图。
+    SegmentWindow.prototype.fitToNotes = function () {
+        if (!this.canvas || !this.seg) return false;
+        var notes = this.seg.notes || [];
+        var scope = this.scopeInstrument();
+        var loRel = Infinity, hiRel = -Infinity;
+        var loAxis = Infinity, hiAxis = -Infinity;
+        var any = false;
+        for (var i = 0; i < notes.length; i++) {
+            var n = notes[i];
+            if (scope !== null && (isNum(n.instrument) ? Math.floor(n.instrument) : 0) !== scope) continue;
+            any = true;
+            var rel = n.rel || 0;
+            var a = this.axisOfNote(n);
+            loRel = Math.min(loRel, rel);
+            hiRel = Math.max(hiRel, rel);
+            loAxis = Math.min(loAxis, a);
+            hiAxis = Math.max(hiAxis, a);
+        }
+        if (!any) {
+            loRel = 0;
+            hiRel = Math.max(1, this.segDuration());
+        }
+        if (isFinite(loAxis)) {
+            // 轴贴着内容收缩; 越界音符所在行也保留, 不会因适配而消失
+            this.minKey = this.absolute ? loAxis - 1 : Math.max(0, loAxis - 1);
+            this.maxKey = this.absolute ? hiAxis + 1 : Math.min(87, hiAxis + 1);
+        } else if (this.absolute) {
+            var bounds = this.absoluteAxisBounds();
+            this.minKey = bounds.lo;
+            this.maxKey = bounds.hi;
+        }
+        var rows = Math.max(1, this.maxKey - this.minKey + 1);
+        var viewH = Math.max(60, this.ch - this.stageTop());
+        var availW = Math.max(80, this.cw - KEYBAR_W);
+        // 四周留白按视口比例, 只留一个小地板值防止极小窗口贴边
+        var padX = Math.max(8, availW * 0.05);
+        var padY = Math.max(8, viewH * 0.05);
+        this.rowH = clamp((viewH - 2 * padY) / rows, ROW_H_MIN, ROW_H_MAX);
+        this.scrollY = Math.round((rows * this.rowH - viewH) / 2);
+        this.pxPerTick = clamp((availW - 2 * padX) / Math.max(1, hiRel - loRel + 1), 0.5, 48);
+        this.viewStart = (this.seg.start || 0) + loRel - padX / this.pxPerTick;
+        this.clampScrollY();
+        this._sceneDirty = true;
+        this.invalidate(true);
+        return true;
+    };
+
     SegmentWindow.prototype.axisOfNote = function (note) {
         var key = isNum(note && note.key) ? note.key : 0;
         return this.absolute ? Math.round(key + instrumentOffset(note && note.instrument)) : key;
@@ -1044,11 +1104,34 @@
         return this.absolute ? midiPitchClass(axis + ABSOLUTE_OFFSET) : pitchClass(axis);
     };
 
+    // ---------- 音符模型 ----------
+    // 一个音符在视图里有四种互相独立的属性, 各自只有一个判定入口:
+    //   外观  noteAppearance: 颜色只由音符自己的乐器决定, 不随编辑音色或开关改变
+    //   合法性 noteIllegal: 只看该音符自己的音高窗口与 88 键边界
+    //   范围  inScope: 决定可编辑、重叠统计与试听, 是唯一受「只看当前乐器」开关影响的部分
+    //   几何  axisOfNote: 发声音高轴, 只取决于乐器偏移
+    SegmentWindow.prototype.scopeInstrument = function () {
+        if (!this.absolute || !this.onlyCurrent) return null;
+        return (this.filterInstrument === null || this.filterInstrument === undefined)
+            ? null : this.filterInstrument;
+    };
+
+    SegmentWindow.prototype.inScope = function (note) {
+        var scope = this.scopeInstrument();
+        if (scope === null) return true;
+        return (isNum(note && note.instrument) ? Math.floor(note.instrument) : 0) === scope;
+    };
+
     SegmentWindow.prototype.noteEditable = function (note) {
-        if (!this.absolute) return true;
-        if (this.filterInstrument === null || this.filterInstrument === undefined) return true;
-        var inst = isNum(note && note.instrument) ? note.instrument : 0;
-        return inst === this.filterInstrument;
+        return !this.absolute || this.inScope(note);
+    };
+
+    // 范围外仍然画出来, 只是压暗: 用户始终能看到其他乐器在哪里
+    SegmentWindow.prototype.noteAppearance = function (note) {
+        return {
+            color: colorFor(note && note.instrument),
+            alpha: this.noteEditable(note) ? 1 : 0.24
+        };
     };
 
     SegmentWindow.prototype.noteWidth = function (group) {
@@ -1060,6 +1143,7 @@
     SegmentWindow.prototype.noteIllegal = function (note) {
         if (!this.absolute) return false;
         var axis = this.axisOfNote(note);
+        // 超音域永远按音符自己的乐器判定, 不能被当前编辑音色带偏
         var band = instrumentBand(note && note.instrument);
         if (band && (axis < band.lo || axis > band.hi)) return true;
         return axis < ABSOLUTE_MIN || axis > ABSOLUTE_MAX;
@@ -1075,6 +1159,8 @@
         var groups = this.groups(seg);
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
+            // 重叠只在范围内统计: 只看当前乐器时不会混入其他乐器
+            if (!this.inScope(this.groupTop(g).note)) continue;
             var k = g.key + '|' + g.start;
             map[k] = (map[k] || 0) + 1;
         }
@@ -1119,6 +1205,9 @@
         this.currentInstrument = instrument;
         this.filterInstrument = instrument;
         this.selection = [];
+        this._overlapCache = null;
+        // 关闭开关时所有乐器都留着, 只换配色, 不跳视口
+        if (!this.onlyCurrent) { this.invalidate(true); return; }
         // 当前音色的音符已在视口内时不跳动; 完全不可见时才滚到它
         var visible = false;
         var top = this.stageTop();
@@ -1132,35 +1221,55 @@
         this.invalidate(true);
     };
 
-    // 绝对轴: 至少覆盖 88 键; 非法音符越界时向两端扩展, 保证音符可见
-    SegmentWindow.prototype.ensureAxisCoversNotes = function () {
-        if (!this.absolute || !this.seg) return;
-        var notes = this.seg.notes || [];
+    // 切换「只看当前乐器」: 重算轴范围与重叠后重绘
+    SegmentWindow.prototype.setOnlyCurrent = function (on) {
+        var next = !!on;
+        if (next === this.onlyCurrent) return;
+        this.onlyCurrent = next;
+        this._overlapCache = null;
+        this.fitKeyRange();
+        this.invalidate(true);
+    };
+
+    // 绝对轴范围: 只看当前乐器时贴合它的音符, 关闭时并入所有乐器音域的叠加
+    // 轴范围只由范围决定: 开关开时贴当前乐器的音符/音域, 关时取所有乐器的并集
+    // 设计: 轴不预设 88 键底色, 否则开关开启也回不到当前乐器; 越界音符仍参与取范围。
+    // 契约: 范围内没有音符时退回当前乐器音域带, 再退回真实 88 键。
+    SegmentWindow.prototype.absoluteAxisBounds = function () {
+        var notes = (this.seg && this.seg.notes) || [];
+        var scope = this.scopeInstrument();
         var lo = Infinity, hi = -Infinity;
         for (var i = 0; i < notes.length; i++) {
-            var a = this.axisOfNote(notes[i]);
-            if (a < lo) lo = a;
-            if (a > hi) hi = a;
+            var n = notes[i];
+            if (scope !== null && (isNum(n.instrument) ? Math.floor(n.instrument) : 0) !== scope) continue;
+            var a = this.axisOfNote(n);
+            lo = Math.min(lo, a - 2);
+            hi = Math.max(hi, a + 2);
+            if (scope !== null) continue;
+            var band = instrumentBand(n.instrument);
+            if (band) { lo = Math.min(lo, band.lo); hi = Math.max(hi, band.hi); }
         }
-        if (hi < lo) return;
-        if (lo - 2 < this.minKey) this.minKey = lo - 2;
-        if (hi + 2 > this.maxKey) this.maxKey = hi + 2;
+        if (isFinite(lo)) return { lo: lo, hi: hi };
+        var own = scope !== null ? instrumentBand(scope) : null;
+        if (own) return { lo: own.lo - 2, hi: own.hi + 2 };
+        return { lo: ABSOLUTE_MIN, hi: ABSOLUTE_MAX };
+    };
+
+    SegmentWindow.prototype.ensureAxisCoversNotes = function () {
+        if (!this.absolute || !this.seg) return;
+        var bounds = this.absoluteAxisBounds();
+        this.minKey = bounds.lo;
+        this.maxKey = bounds.hi;
         this.clampScrollY();
     };
 
     SegmentWindow.prototype.fitKeyRange = function () {
         if (this.absolute) {
-            var notes = (this.seg && this.seg.notes) || [];
-            var lo = Infinity, hi = -Infinity;
-            for (var i = 0; i < notes.length; i++) {
-                var a = this.axisOfNote(notes[i]);
-                if (a < lo) lo = a;
-                if (a > hi) hi = a;
-            }
-            this.minKey = hi < lo ? ABSOLUTE_MIN : Math.min(ABSOLUTE_MIN, lo - 2);
-            this.maxKey = hi < lo ? ABSOLUTE_MAX : Math.max(ABSOLUTE_MAX, hi + 2);
-            // 初次打开以整曲音符为准; 之后切换音色再聚焦到当前音色
-            this.scrollToNotes(false);
+            var bounds = this.absoluteAxisBounds();
+            this.minKey = bounds.lo;
+            this.maxKey = bounds.hi;
+            // 只看当前乐器就居中它的音符, 否则以全部音符与音域的并集为准
+            this.scrollToNotes(this.scopeInstrument() !== null);
             return;
         }
         var list = (this.seg && this.seg.notes) || [];
@@ -1177,9 +1286,24 @@
     };
 
     SegmentWindow.prototype.clampScrollY = function () {
-        var maxScroll = Math.max(0, (this.maxKey - this.minKey + 1) * this.rowH
-            - (this.ch - this.stageTop()));
-        this.scrollY = clamp(this.scrollY, 0, maxScroll);
+        var lim = this.keyScrollLimits();
+        this.scrollY = clamp(this.scrollY, lim.min, lim.max);
+    };
+
+    // 纵向滚动不设硬边界: 键排两端各留半屏余量, 边缘键也能拖到视口中间
+    SegmentWindow.prototype.keyScrollLimits = function () {
+        var viewH = Math.max(1, this.ch - this.stageTop());
+        var total = (this.maxKey - this.minKey + 1) * this.rowH;
+        var pad = viewH / 2;
+        return { min: -pad, max: Math.max(0, total - viewH) + pad };
+    };
+
+    // 键盘只有真实 88 键: 绝对轴为越界音符扩出的行不当作琴键
+    SegmentWindow.prototype.axisLo = function () {
+        return this.absolute ? Math.max(this.minKey, ABSOLUTE_MIN) : this.minKey;
+    };
+    SegmentWindow.prototype.axisHi = function () {
+        return this.absolute ? Math.min(this.maxKey, ABSOLUTE_MAX) : this.maxKey;
     };
 
     // 行高缩放 (范围 8..40px): anchorY 为画布内 Y, 保持该处音高位置不跳
@@ -1372,12 +1496,16 @@
     };
 
     // 播放起音回调: 把发声音高换算到本视图的轴 (绝对音高视图需加乐器偏移)
+    // 同一琴键可能被多个乐器同时触发, 每个乐器各存一份衰减终点, 绘制时混色
     SegmentWindow.prototype.flashKey = function (instrument, key) {
         if (!isNum(key)) return;
         var axis = this.absolute ? Math.round(key + instrumentOffset(instrument)) : key;
         if (axis < this.minKey || axis > this.maxKey) return;
         if (!this._pressedKeys) this._pressedKeys = {};
-        this._pressedKeys[axis] = performance.now() + 140;
+        var slots = this._pressedKeys[axis];
+        if (!slots) slots = this._pressedKeys[axis] = {};
+        var inst = isFinite(instrument) ? Math.floor(instrument) : 0;
+        slots[inst] = performance.now() + 160;
     };
 
     // ---------- 分组 (延音合并 + 叠层) ----------
@@ -1551,7 +1679,6 @@
             ctx.fillStyle = this.axisBlack(key) ? C.rowDark : C.rowLight;
             ctx.fillRect(KEYBAR_W, y, W - KEYBAR_W, this.rowH);
         }
-        if (this.absolute) this.drawInstrumentShade(ctx, top, H);
 
         // 时间网格 (三级): 小节线 16 tick = 3px / 节拍线 4 tick = 2px / tick 分割线 1px
         var t0 = Math.floor(this.xToTick(KEYBAR_W));
@@ -1603,26 +1730,6 @@
         ctx.moveTo(KEYBAR_W + 0.5, top);
         ctx.lineTo(KEYBAR_W + 0.5, H);
         ctx.stroke();
-    };
-
-    // 背景压暗当前乐器超音域区域; 音域带本身保持正常亮度
-    SegmentWindow.prototype.drawInstrumentShade = function (ctx, top, H) {
-        if (!this.absolute || this.filterInstrument === null || this.filterInstrument === undefined) return;
-        var band = instrumentBand(this.filterInstrument);
-        if (!band) return;
-        var yTop = Math.max(top, this.keyToY(band.hi));
-        var yBottom = Math.min(H, this.keyToY(band.lo) + this.rowH);
-        ctx.fillStyle = C.outOfRange;
-        if (yTop > top) ctx.fillRect(KEYBAR_W, top, this.cw - KEYBAR_W, yTop - top);
-        if (yBottom < H) ctx.fillRect(KEYBAR_W, yBottom, this.cw - KEYBAR_W, H - yBottom);
-        ctx.strokeStyle = 'rgba(76,194,255,0.35)';
-        ctx.lineWidth = 1;
-        if (yTop > top && yTop < H) {
-            ctx.beginPath(); ctx.moveTo(KEYBAR_W, yTop + 0.5); ctx.lineTo(this.cw, yTop + 0.5); ctx.stroke();
-        }
-        if (yBottom > top && yBottom < H) {
-            ctx.beginPath(); ctx.moveTo(KEYBAR_W, yBottom - 0.5); ctx.lineTo(this.cw, yBottom - 0.5); ctx.stroke();
-        }
     };
 
     SegmentWindow.prototype.drawRuler = function (ctx) {
@@ -1697,12 +1804,15 @@
         ctx.rect(0, top, KEYBAR_W, Math.max(0, H - top));
         ctx.clip();
 
-        // 1) 整块铺白键底色 (键面之外的缝隙也是白的, 保证白键连续)
+        // 1) 白键底色只铺在真实键排上: 绝对轴为越界音符扩出来的行不画假键, 不加边框
+        var lo = this.axisLo(), hi = this.axisHi();
+        var blockTop = Math.max(top, this.keyToY(hi));
+        var blockBottom = Math.min(H, this.keyToY(lo) + this.rowH);
         ctx.fillStyle = C.keyWhite;
-        ctx.fillRect(0, top, KEYBAR_W, H - top);
+        if (blockBottom > blockTop) ctx.fillRect(0, blockTop, KEYBAR_W, blockBottom - blockTop);
 
         // 2) 白键键面明度 (悬停/按下): 只上色, 分隔线交给下一步统一画
-        for (k = this.minKey; k <= this.maxKey; k++) {
+        for (k = lo; k <= hi; k++) {
             if (this.axisBlack(k)) continue;
             rect = this.keyFaceRect(k);
             if (rect.y > H || rect.y + rect.h < top) continue;
@@ -1724,12 +1834,12 @@
         ctx.fillStyle = C.keyLine;
         for (var n = n0; n <= n1; n++) {
             var by = Math.round(anchor + n * whiteH);
-            if (by <= top || by > H) continue;
+            if (by <= blockTop || by > blockBottom) continue;
             ctx.fillRect(0, by - 1, KEYBAR_W, 1);
         }
 
         // 2c) 白键音名: 在各自键面内垂直居中, 右对齐到键面右侧
-        for (k = this.minKey; k <= this.maxKey; k++) {
+        for (k = lo; k <= hi; k++) {
             if (this.axisBlack(k)) continue;
             rect = this.keyFaceRect(k);
             if (rect.y > H || rect.y + rect.h < top) continue;
@@ -1743,7 +1853,7 @@
 
         // 3) 黑键: 从键盘背面 (左侧) 起的短窄条, 骑在白键分界线上, 右侧露出白键
         var blackW = Math.round(KEYBAR_W * 0.62);
-        for (k = this.minKey; k <= this.maxKey; k++) {
+        for (k = lo; k <= hi; k++) {
             if (!this.axisBlack(k)) continue;
             rect = this.keyBlackRect(k);
             if (rect.y > H || rect.y + rect.h < top) continue;
@@ -1774,6 +1884,7 @@
     };
 
     // 播放起音闪键: 直接叠加在主画布上 (渲染循环每帧都在跑, 无需让场景失效)
+    // 键色取乐器色, 同键多乐器相加, 像彩色灯光一样叠成混合色
     SegmentWindow.prototype.drawPlaybackKeys = function (ctx) {
         var keys = this._pressedKeys;
         if (!keys) return;
@@ -1783,26 +1894,34 @@
         var blackW = Math.round(KEYBAR_W * 0.62);
         for (var k in keys) {
             if (!keys.hasOwnProperty(k)) continue;
-            var left = keys[k] - now;
-            if (left <= 0) { delete keys[k]; continue; }
+            var slots = keys[k];
             var axis = Number(k);
-            if (!isFinite(axis)) { delete keys[k]; continue; }
-            var remain = clamp(left / 140, 0, 1);
+            if (!slots || !isFinite(axis)) { delete keys[k]; continue; }
+            var r = 0, g = 0, b = 0, strength = 0, live = false;
+            for (var si in slots) {
+                if (!slots.hasOwnProperty(si)) continue;
+                var left = slots[si] - now;
+                if (left <= 0) { delete slots[si]; continue; }
+                live = true;
+                var s = clamp(left / 160, 0, 1);
+                var rgb = rgbOf(Number(si));
+                r += rgb[0] * s; g += rgb[1] * s; b += rgb[2] * s;
+                strength += s;
+            }
+            if (!live) { delete keys[k]; continue; }
+            // 每把乐器都取满强度时颜色会更亮, 但总透明度封顶, 避免糊成白块
+            var alpha = (this.axisBlack(axis) ? 0.8 : 0.52) * clamp(strength, 0, 1);
+            var col = 'rgba(' + Math.min(255, Math.round(r)) + ','
+                + Math.min(255, Math.round(g)) + ','
+                + Math.min(255, Math.round(b)) + ',' + alpha.toFixed(3) + ')';
             var black = this.axisBlack(axis);
             var rect = black ? this.keyBlackRect(axis) : this.keyFaceRect(axis);
             // 只画可见部分, 避免溢出到标尺/力度区
             var y0 = Math.max(rect.y, top);
             var y1 = Math.min(rect.y + rect.h, H);
             if (y1 <= y0) continue;
-            if (black) {
-                // 黑键: 叠加亮色脉冲
-                ctx.fillStyle = 'rgba(235,248,255,' + (0.26 * remain).toFixed(3) + ')';
-                ctx.fillRect(0, y0, blackW, y1 - y0);
-            } else {
-                // 白键: 叠加暗色脉冲
-                ctx.fillStyle = 'rgba(20,40,55,' + (0.24 * remain).toFixed(3) + ')';
-                ctx.fillRect(0, y0, KEYBAR_W, y1 - y0);
-            }
+            ctx.fillStyle = col;
+            ctx.fillRect(0, y0, black ? blackW : KEYBAR_W, y1 - y0);
         }
     };
 
@@ -1865,7 +1984,7 @@
         }
     };
 
-    // 绝对音高视图: 每个音一个圆角小方块, 不拉伸; 非当前音色压暗且不可编辑
+    // 绝对音高视图: 每个音一个圆角小方块, 不拉伸; 只看当前乐器时只画它的音符
     SegmentWindow.prototype.drawAbsoluteNotes = function (ctx, seg) {
         var groups = this.groups(seg).slice();
         var base = seg.start || 0;
@@ -1892,9 +2011,9 @@
             var illegal = this.noteIllegal(n);
             var selected = this.isSelected(n);
             var count = (overlaps && overlaps[g.key + '|' + g.start]) || 1;
-            var color = colorFor(n.instrument);
-            this.drawNoteSquare(ctx, x, y, w, this.rowH - 1, color, {
-                alpha: editable ? 1 : 0.24,
+            var look = this.noteAppearance(n);
+            this.drawNoteSquare(ctx, x, y, w, this.rowH - 1, look.color, {
+                alpha: look.alpha,
                 selected: selected,
                 illegal: illegal,
                 overlap: count > 1
@@ -2433,8 +2552,8 @@
         this.canvas.style.cursor = 'grabbing';
         function move(e) {
             self.viewStart = vs - (e.clientX - startX) / self.pxPerTick;
-            self.scrollY = clamp(sy - (e.clientY - startY),
-                0, Math.max(0, (self.maxKey - self.minKey + 1) * self.rowH - self.ch + self.rulerH));
+            var lim = self.keyScrollLimits();
+            self.scrollY = clamp(sy - (e.clientY - startY), lim.min, lim.max);
             self._sceneDirty = true;
         }
         function up() {
@@ -2951,8 +3070,9 @@
             // Shift + 滚轮: 横向 tick 密度缩放, 以鼠标 X 为锚点
             this.zoomTicks(ev.deltaY > 0 ? 0.88 : 1.14, mx);
         } else {
+            var lim = this.keyScrollLimits();
             this.scrollY = clamp(this.scrollY + (ev.deltaY > 0 ? this.rowH * 2 : -this.rowH * 2),
-                0, Math.max(0, (this.maxKey - this.minKey + 1) * this.rowH - this.ch + this.rulerH));
+                lim.min, lim.max);
         }
         this._sceneDirty = true;
     };
@@ -3026,8 +3146,8 @@
                 this.viewStart += (k === 'ArrowLeft' ? -4 : 4) / this.pxPerTick;
                 this._sceneDirty = true;
             } else {
-                var maxScroll = Math.max(0, (this.maxKey - this.minKey + 1) * this.rowH - this.ch + this.rulerH);
-                this.scrollY = clamp(this.scrollY + (k === 'ArrowUp' ? -this.rowH : this.rowH), 0, maxScroll);
+                var lim = this.keyScrollLimits();
+                this.scrollY = clamp(this.scrollY + (k === 'ArrowUp' ? -this.rowH : this.rowH), lim.min, lim.max);
                 this._sceneDirty = true;
             }
             handled = true;

@@ -10,7 +10,7 @@
  *   - 中键拖动平移视图 (左键保持编辑操作)
  *   - 音符绘制与 NBS 模式一致 (音色纯色 + 放置/删除补间动画)
  *   - 重叠音符叠层显示, 默认只操作最上层, Alt+滚轮临时切换
- *   - 播放头跟随主窗口并做线性插值; 切到「仅本窗口」时暂停主播放并独立试听本片段
+ *   - 播放头跟随主窗口并做线性插值; 播放始终由全局时间线驱动
  * 依赖 window.WebNBS.host
  */
 (function () {
@@ -49,6 +49,10 @@
     ];
     var PITCH_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
     var PITCH_NAMES_FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+    // 真实钢琴: 每个八度 7 个等宽白键, 5 个黑键骑在相邻白键的分界线上
+    var WHITE_INDEX_PC = [0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6];
+    var WHITE_PC = [0, 2, 4, 5, 7, 9, 11];
+    var BLACK_LOWER_WHITE = { 1: 0, 3: 1, 6: 3, 8: 4, 10: 5 };
 
     // 画布配色: 参考用户截图 (偏青的深灰), 同时保证与全局暗色主题对比充足
     var C = {
@@ -71,7 +75,6 @@
         keyTextDark: '#28343a',
         keyTextLight: 'rgba(238,247,252,0.85)',
         keyLine: 'rgba(20,30,36,0.35)',
-        keyCFrame: 'rgba(20,30,36,0.55)',
         playhead: '#e94560',
         accent: '#4cc2ff',
         selection: '#4cc2ff',
@@ -385,8 +388,9 @@
         this.manualMiniPos = null;
         this.tool = 'draw';
         this.grid = 1;
-        this.playMode = 'sync';
         this.dragging = null;
+        this._auditionTag = '';
+        this._auditionAt = 0;
         this.selection = [];
         this.clipboard = null;
         this.tempTop = null;
@@ -395,7 +399,6 @@
         this.defaultVelocity = 100;
         this.z = 0;
         this.rafId = 0;
-        this.localTick = 0;
         this.needLayout = true;
         this._hover = null;
         this._hoverKey = -1;
@@ -410,17 +413,15 @@
         this._pressReleaseAt = 0;
         this._pressHold = false;
         this._keyAnimUntil = 0;
+        // 播放起音闪键: axis -> 过期时间戳 (叠加绘制, 不进场景缓存)
+        this._pressedKeys = {};
+        // AudioEngine.addNoteStartedListener 的注销函数
+        this._noteStartedDispose = null;
         // 数据版本 (用于缓存音符分组, 避免每帧重建)
         this._ver = 0;
         this._gcache = null;
         // 放置/删除动画
         this._anims = [];
-        // 「仅本窗口」播放状态
-        this._localPaused = false;
-        this._mainWasPlaying = false;
-        this._localOn = false;
-        this._localPrev = 0;
-        this._localBaseTick = 0;
         // 场景离屏画布 (静态内容只重绘一次, 播放时只叠加播放头)
         this._scene = document.createElement('canvas');
         this._sctx = this._scene.getContext('2d');
@@ -476,11 +477,6 @@
             '</div>' +
             '<div class="spw-body" data-role="body">' +
                 '<div class="spw-toolbar">' +
-                    '<button class="spw-switch" data-act="playmode" role="switch" aria-checked="true" tabindex="-1">' +
-                        '<span class="spw-switch-track"><span class="spw-switch-thumb"></span></span>' +
-                        '<span class="spw-switch-label" data-role="playmode-label"></span>' +
-                    '</button>' +
-                    '<span class="spw-sep"></span>' +
                     '<button class="spw-btn" data-act="tool-draw" data-tool="draw" tabindex="-1" aria-label="画笔"><i class="fa-solid fa-pencil"></i></button>' +
                     '<button class="spw-btn" data-act="tool-erase" data-tool="erase" tabindex="-1" aria-label="橡皮擦"><i class="fa-solid fa-eraser"></i></button>' +
                     '<button class="spw-btn" data-act="tool-select" data-tool="select" tabindex="-1" aria-label="选择"><i class="fa-solid fa-arrow-pointer"></i></button>' +
@@ -521,10 +517,18 @@
         this.ctx = this.canvas.getContext('2d');
         this.velCanvas = root.querySelector('[data-role="velcanvas"]');
         this.velCtx = this.velCanvas.getContext('2d');
-        this.playModeLabel = root.querySelector('[data-role="playmode-label"]');
         this.gridLabel = root.querySelector('[data-role="grid-label"]');
 
         this.bind();
+        // 播放起音监听: 每个真正发声的音符让对应键闪一下
+        // 音频引擎可能比本模块后初始化, 每次都做能力检测; 只订阅一次
+        if (!this._noteStartedDispose
+            && window.AudioEngine && typeof AudioEngine.addNoteStartedListener === 'function') {
+            var disposeKeyFlash = AudioEngine.addNoteStartedListener(function (instrument, key) {
+                self.flashKey(instrument, key);
+            });
+            if (typeof disposeKeyFlash === 'function') this._noteStartedDispose = disposeKeyFlash;
+        }
         this.applySettings();
         this.syncTexts();
         this.applyRect();
@@ -558,11 +562,8 @@
             || ((lane && lane.name) ? lane.name : t('片段轨道') + ' ' + (lane && lane.id ? lane.id : ''));
         this.titleEl.textContent = laneName;
         this.subtitleEl.textContent = (this.seg && this.seg.name) ? this.seg.name : '';
-        this.playModeLabel.textContent = this.playMode === 'sync' ? t('同步播放') : t('仅本窗口');
         this.gridLabel.textContent = t(GRID_LABELS[this.grid]);
         if (this.betaEl) this.betaEl.textContent = t('测试版');
-        var pm = this.root.querySelector('[data-act="playmode"]');
-        if (pm) pm.setAttribute('aria-checked', this.playMode === 'sync' ? 'true' : 'false');
         this.updateToolButtons();
     };
 
@@ -572,8 +573,6 @@
         for (var i = 0; i < btns.length; i++) {
             btns[i].classList.toggle('active', btns[i].getAttribute('data-tool') === this.tool);
         }
-        var pm = this.root.querySelector('[data-act="playmode"]');
-        if (pm) pm.classList.toggle('on', this.playMode === 'sync');
         var mx = this.root.querySelector('[data-act="maximize"]');
         if (mx) {
             var ic = mx.querySelector('i');
@@ -613,7 +612,6 @@
             else if (act === 'back') self.backToSegments();
             else if (act === 'minimize') self.toggleMinimize();
             else if (act === 'maximize') self.toggleMaximize();
-            else if (act === 'playmode') self.togglePlayMode();
             else if (act === 'grid') self.cycleGrid();
             else if (act === 'rowh-out') self.changeRowH(-1);
             else if (act === 'rowh-in') self.changeRowH(1);
@@ -928,6 +926,12 @@
 
     SegmentWindow.prototype.close = function () {
         this.stopLoop();
+        // 先注销播放监听, 避免关窗后回调继续写入已废弃的窗口
+        if (this._noteStartedDispose) {
+            try { this._noteStartedDispose(); } catch (e) {}
+            this._noteStartedDispose = null;
+        }
+        this._pressedKeys = {};
         if (this.root && !this.embed) this.persist();
         if (this._rowHSaveTimer) { clearTimeout(this._rowHSaveTimer); this._rowHSaveTimer = 0; }
         if (this._docPointerUp) {
@@ -937,15 +941,6 @@
         }
         this._touchPts = {};
         this._pinch = null;
-        // 关闭时若本窗口暂停了主播放, 恢复主编辑器播放状态
-        if (this.playMode === 'local') {
-            try { if (window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll(); } catch (e) {}
-            var h = host();
-            if (this._mainWasPlaying && h && !h.state.isPlaying && window.WebNBS && WebNBS.handlePlayToggle) {
-                WebNBS.handlePlayToggle();
-            }
-            this._mainWasPlaying = false;
-        }
         if (this.root && this.root.parentNode) this.root.parentNode.removeChild(this.root);
         this.root = null;
         removeWin(this);
@@ -1253,7 +1248,6 @@
         this.rafId = requestAnimationFrame(function tick() {
             if (!self.root) { self.rafId = 0; return; }
             if (self.needLayout) self.resizeCanvas();
-            self.stepLocal();
             self.draw();
             self.rafId = requestAnimationFrame(tick);
         });
@@ -1261,122 +1255,19 @@
 
     // 停止渲染循环
     //
-    // 设计: 与 startLoop 对称, 关闭/挂起时冻结循环内的「仅本窗口」播放进度,
-    // 恢复后从冻结位置继续, 不会因长时间停帧而跳拍。
-    // 契约: 未运行时调用安全 (幂等), 同时冻结本地播放。
+    // 设计: 与 startLoop 对称, 关闭/挂起时停止唯一的可见性驱动画面循环。
+    // 契约: 未运行时调用安全 (幂等)。
     SegmentWindow.prototype.stopLoop = function () {
         if (this.rafId) cancelAnimationFrame(this.rafId);
         this.rafId = 0;
-        this.freezeLocal();
-    };
-
-    SegmentWindow.prototype.togglePlayMode = function () {
-        var h = host();
-        if (this.playMode === 'sync') {
-            this.playMode = 'local';
-            // 仅本窗口播放: 暂停主编辑器播放, 避免整首歌同时发声
-            this._mainWasPlaying = !!(h && h.state.isPlaying);
-            if (this._mainWasPlaying && window.WebNBS && WebNBS.handlePlayToggle) WebNBS.handlePlayToggle();
-            this._localPaused = false;
-            this.freezeLocal();
-            this.localTick = 0;
-            this._localBaseTick = 0;
-            this._localPrev = performance.now();
-            try { if (window.AudioEngine && AudioEngine.init) AudioEngine.init(); } catch (e) {}
-        } else {
-            this.playMode = 'sync';
-            this.freezeLocal();
-            this._localPaused = false;
-            try { if (window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll(); } catch (e) {}
-            // 切回同步: 若原本主窗口正在播放, 则恢复主窗口驱动的播放
-            if (this._mainWasPlaying && h && !h.state.isPlaying && window.WebNBS && WebNBS.handlePlayToggle) {
-                WebNBS.handlePlayToggle();
-            }
-            this._mainWasPlaying = false;
-        }
-        this.updateToolButtons();
-        this.syncTexts();
-    };
-
-    SegmentWindow.prototype.toggleLocalPause = function () {
-        if (this.playMode !== 'local') return;
-        this._localPaused = !this._localPaused;
-        if (this._localPaused) {
-            this.freezeLocal();
-            try { if (window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll(); } catch (e) {}
-        } else {
-            this._localPrev = performance.now();
-        }
     };
 
     SegmentWindow.prototype.segDuration = function () {
         return this.seg ? Math.max(1, this.seg.end - this.seg.start) : 1;
     };
 
-    // 「仅本窗口」播放: 不依赖主窗口播放状态, 独立推进并循环发声, 不推进主播放头
-    SegmentWindow.prototype.stepLocal = function () {
-        var h = host();
-        if (!h || !this.seg) return;
-        if (this.playMode !== 'local' || this._localPaused) {
-            if (this._localOn) {
-                this._localBaseTick = this.localTick;
-                this._localOn = false;
-            }
-            return;
-        }
-        var now = performance.now();
-        if (!this._localOn) {
-            this._localOn = true;
-            this._localPrev = now;
-            if (!isFinite(this._localBaseTick)) this._localBaseTick = this.localTick || 0;
-            this.localTick = this._localBaseTick;
-            this._prevLocalTick = this.localTick;
-        }
-        var dt = Math.min(120, now - this._localPrev);
-        this._localPrev = now;
-        var tempo = Math.max(0.01, h.state.tempo || 20);
-        var dur = this.segDuration();
-        var prev = this.localTick;
-        this.localTick += dt * tempo / 1000;
-        if (this.localTick >= dur) {
-            // 循环: 先播放尾部区间, 再从起点开始
-            this.triggerLocalRange(prev, dur);
-            this.localTick = this.localTick % dur;
-            this.triggerLocalRange(0, this.localTick);
-        } else {
-            this.triggerLocalRange(prev, this.localTick);
-        }
-    };
-
-    SegmentWindow.prototype.triggerLocalRange = function (a, b) {
-        if (!window.AudioEngine || !window.AudioEngine.playNote || !this.seg) return;
-        var notes = this.seg.notes || [];
-        if (!this._localSorted || this._localSortedSeg !== this.seg || this._localSortedLen !== notes.length) {
-            this._localSorted = notes.slice().sort(function (x, y) { return (x.rel || 0) - (y.rel || 0); });
-            this._localSortedSeg = this.seg;
-            this._localSortedLen = notes.length;
-        }
-        var list = this._localSorted;
-        for (var i = 0; i < list.length; i++) {
-            var n = list[i];
-            var rel = n.rel || 0;
-            if (rel < a) continue;
-            if (rel >= b) break;
-            try { AudioEngine.playNote(n.instrument, n.key, n.velocity, n.pan); } catch (e) {}
-        }
-    };
-
-    SegmentWindow.prototype.freezeLocal = function () {
-        if (!this._localOn) return;
-        this._localBaseTick = this.localTick;
-        this._localOn = false;
-    };
-
     SegmentWindow.prototype.playheadTick = function () {
         var h = host();
-        if (this.playMode === 'local') {
-            return (this.seg ? (this.seg.start || 0) : 0) + this.localTick;
-        }
         if (!h) return 0;
         if (h.state.isPlaying) {
             var pr = h.state.pianoRoll;
@@ -1392,16 +1283,8 @@
 
     SegmentWindow.prototype.seekToTick = function (tick) {
         var h = host();
-        if (!h) return;
-        var segStart = this.seg ? (this.seg.start || 0) : 0;
-        if (this.playMode === 'local') {
-            var dur = this.segDuration();
-            this.localTick = clamp(tick - segStart, 0, dur);
-            this._localBaseTick = this.localTick;
-            this._localPrev = performance.now();
-        } else if (h.seekToTick) {
-            h.seekToTick(Math.max(0, Math.round(tick)), true);
-        }
+        if (!h || !h.seekToTick) return;
+        h.seekToTick(Math.max(0, Math.round(tick)), true);
     };
 
     // ---------- 坐标换算 ----------
@@ -1422,6 +1305,79 @@
     };
     SegmentWindow.prototype.yToKey = function (y) {
         return Math.round(this.maxKey - (y - this.stageTop() + this.scrollY) / this.rowH);
+    };
+
+    // 白键键面矩形 { y, h }: 以“本键行中心与上下相邻白键行中心的中点”为边界,
+    // 使白键左右连续相接 (半音网格不变, 只是把黑键行分摊给两侧白键)
+    // 音级索引 (0=C ... 11=B), 与绝对音高偏移无关的纯音级
+    SegmentWindow.prototype.axisPc = function (axis) {
+        var p = this.absolute ? axis + ABSOLUTE_OFFSET : axis;
+        return ((p % 12) + 12) % 12;
+    };
+
+    // 白键高度: 一个八度 12 个半音行均分给 7 个等宽白键
+    SegmentWindow.prototype.whiteKeyH = function () {
+        return 12 * this.rowH / 7;
+    };
+
+    // 本八度底边 (C 白键下缘), 由渲染行位置推出
+    SegmentWindow.prototype.octaveBottomY = function (axis) {
+        return this.keyToY(axis - this.axisPc(axis)) + this.rowH;
+    };
+
+    // 全键盘分隔线基准: 取最大键所在八度的 C 底边, 之后按白键高度线性重复
+    SegmentWindow.prototype.keybarBottomAnchor = function () {
+        return this.octaveBottomY(this.maxKey - this.axisPc(this.maxKey));
+    };
+
+    // 白键键面 { y, h }: 八度内 7 个白键等高且上下相接, 八度对齐
+    SegmentWindow.prototype.keyFaceRect = function (axis) {
+        var wi = WHITE_INDEX_PC[this.axisPc(axis)];
+        var h = this.whiteKeyH();
+        if (wi < 0) {
+            var br = this.keyBlackRect(axis);
+            return { y: br.y, h: br.h };
+        }
+        return { y: this.octaveBottomY(axis) - (wi + 1) * h, h: h };
+    };
+
+    // 黑键键面 { y, h }: 骑在相邻白键分界线上, 高度为白键的 62%
+    SegmentWindow.prototype.keyBlackRect = function (axis) {
+        var h = this.whiteKeyH() * 0.62;
+        var lower = BLACK_LOWER_WHITE[this.axisPc(axis)];
+        if (lower === undefined) {
+            var rowCenter = this.keyToY(axis) + this.rowH / 2;
+            return { y: rowCenter - h / 2, h: h };
+        }
+        var center = this.octaveBottomY(axis) - (lower + 1) * this.whiteKeyH();
+        return { y: center - h / 2, h: h };
+    };
+
+    // 键栗命中: 先判黑键窄条 (靠键盘背面), 否则按白键键面落点换算音高;
+    // 这样点击画出来的键与选中的音高一致, 舞台内的行命中仍由 yToKey 负责。
+    SegmentWindow.prototype.axisAtBar = function (x, y) {
+        var guess = this.yToKey(y);
+        var blackW = Math.round(KEYBAR_W * 0.62);
+        var k, br;
+        if (x < blackW) {
+            for (k = guess - 4; k <= guess + 4; k++) {
+                if (k < this.minKey || k > this.maxKey || !this.axisBlack(k)) continue;
+                br = this.keyBlackRect(k);
+                if (y >= br.y && y < br.y + br.h) return k;
+            }
+        }
+        var bottom = this.octaveBottomY(guess);
+        var wi = clamp(Math.floor((bottom - y) / this.whiteKeyH()), 0, 6);
+        return clamp(guess - this.axisPc(guess) + WHITE_PC[wi], this.minKey, this.maxKey);
+    };
+
+    // 播放起音回调: 把发声音高换算到本视图的轴 (绝对音高视图需加乐器偏移)
+    SegmentWindow.prototype.flashKey = function (instrument, key) {
+        if (!isNum(key)) return;
+        var axis = this.absolute ? Math.round(key + instrumentOffset(instrument)) : key;
+        if (axis < this.minKey || axis > this.maxKey) return;
+        if (!this._pressedKeys) this._pressedKeys = {};
+        this._pressedKeys[axis] = performance.now() + 140;
     };
 
     // ---------- 分组 (延音合并 + 叠层) ----------
@@ -1497,7 +1453,6 @@
         this._gcache = null;
         this._overlapCache = null;
         this._sceneDirty = true;
-        if (full) this._localSorted = null;
     };
 
     SegmentWindow.prototype.noteZ = function (note) {
@@ -1566,6 +1521,8 @@
         ctx.drawImage(this._scene, 0, 0);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+        // 播放起音闪键 (叠加绘制, 不需要重绘场景)
+        this.drawPlaybackKeys(ctx);
         this.drawAnims(ctx);
         this.drawScanlineHighlight(ctx);
         this.drawPlayhead(ctx);
@@ -1718,10 +1675,11 @@
         ctx.textAlign = 'left';
     };
 
+    // 键盘 (真实钢琴观感): 整个键盘区先铺白键底色, 白键按键面矩形连续铺满,
+    // 黑键是叠在白键上的短窄条; 半音行网格不变, 八度严格对齐
     SegmentWindow.prototype.drawKeybar = function (ctx) {
         var H = this.ch;
         var top = this.stageTop();
-        var rowH = this.rowH;
         var now = performance.now();
         // 按下反馈: 120ms ease-out 明度过渡, 松开后淡回
         var pressAmt = 0;
@@ -1731,68 +1689,121 @@
                 : 1 - clamp((now - this._pressReleaseAt) / 120, 0, 1);
             pressAmt = -0.2 * easeOutCubic(pt);
         }
+        var k, rect, cls, amt;
 
-        // 1) 先完整绘制所有白键 (整宽), 黑键行保留白色底, 便于窄黑键覆盖
-        for (var k = this.minKey; k <= this.maxKey; k++) {
-            var y = this.keyToY(k);
-            if (y > H || y + rowH < top) continue;
-            var blackRow = this.axisBlack(k);
-            var amt = 0;
-            if (!blackRow) {
-                if (this._hoverKey === k) amt -= 0.10;
-                if (this._pressKey === k) amt += pressAmt;
-            }
-            var cls = this.axisClass(k);
-            var base = blackRow ? C.keyWhiteAlt : (cls === 'C' ? C.keyWhite : C.keyWhiteAlt);
-            ctx.fillStyle = amt < 0 ? shadeColor(base, amt) : base;
-            ctx.fillRect(0, y, KEYBAR_W, rowH);
-            // 行分隔
-            ctx.fillStyle = C.keyLine;
-            ctx.fillRect(0, y + rowH - 1, KEYBAR_W, 1);
-            // C 音的分隔更明显
-            if (cls === 'C') {
-                ctx.fillStyle = C.keyCFrame;
-                ctx.fillRect(0, y, KEYBAR_W, 1);
-            }
-            // 白键音名 (黑键文字由窄条覆盖层绘制)
-            if (!blackRow) {
-                ctx.font = (cls === 'C' ? 'bold ' : '') + '9px "Segoe UI", system-ui, sans-serif';
-                ctx.textAlign = 'right';
-                ctx.textBaseline = 'middle';
-                ctx.fillStyle = C.keyTextDark;
-                ctx.fillText(this.axisLabel(k), KEYBAR_W - 5, y + rowH / 2);
+        // 键盘区裁剪: 滚动到视口外的半截键面/边界线不越界画到标尺上
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, top, KEYBAR_W, Math.max(0, H - top));
+        ctx.clip();
+
+        // 1) 整块铺白键底色 (键面之外的缝隙也是白的, 保证白键连续)
+        ctx.fillStyle = C.keyWhite;
+        ctx.fillRect(0, top, KEYBAR_W, H - top);
+
+        // 2) 白键键面明度 (悬停/按下): 只上色, 分隔线交给下一步统一画
+        for (k = this.minKey; k <= this.maxKey; k++) {
+            if (this.axisBlack(k)) continue;
+            rect = this.keyFaceRect(k);
+            if (rect.y > H || rect.y + rect.h < top) continue;
+            amt = 0;
+            if (this._hoverKey === k) amt -= 0.10;
+            if (this._pressKey === k) amt += pressAmt;
+            if (amt !== 0) {
+                ctx.fillStyle = shadeColor(C.keyWhite, amt);
+                ctx.fillRect(0, rect.y, KEYBAR_W, rect.h);
             }
         }
 
-        // 2) 黑键: 锚定键盘背面 (左侧), 正面前端留白露出白键
-        //    与主编辑器键盘 (piano_roll.js) 一致: 黑键从背面起, 不到达标签/正面侧
-        var blackW = Math.round(KEYBAR_W * 0.62);
-        var blackX = 0;
-        for (var b = this.minKey; b <= this.maxKey; b++) {
-            if (!this.axisBlack(b)) continue;
-            var by = this.keyToY(b);
-            if (by > H || by + rowH < top) continue;
-            var bamt = 0;
-            if (this._hoverKey === b) bamt += 0.12;
-            if (this._pressKey === b) bamt += pressAmt;
-            ctx.fillStyle = shadeColor(C.keyBlack, bamt);
-            ctx.fillRect(blackX, by, blackW, rowH - 1);
-            // 前端(右)边缘与顶部细高光, 增强键位边界
-            ctx.fillStyle = C.keyLine;
-            ctx.fillRect(blackX + blackW - 1, by, 1, rowH - 1);
-            ctx.fillStyle = 'rgba(255,255,255,0.07)';
-            ctx.fillRect(blackX, by, Math.max(0, blackW - 1), 1);
-            // 音名 (置于黑键窄条内, 与白键一样右对齐到键面)
-            ctx.font = '9px "Segoe UI", system-ui, sans-serif';
+        // 2b) 白键分隔线: 整条键盘按同一条基准线线性重复,
+        //     不再逐八度逐键叠画, 跨八度也只有一条 1px 线
+        var whiteH = this.whiteKeyH();
+        var anchor = this.keybarBottomAnchor();
+        var n0 = Math.ceil((top - anchor) / whiteH) - 1;
+        var n1 = Math.floor((H - anchor) / whiteH) + 1;
+        ctx.fillStyle = C.keyLine;
+        for (var n = n0; n <= n1; n++) {
+            var by = Math.round(anchor + n * whiteH);
+            if (by <= top || by > H) continue;
+            ctx.fillRect(0, by - 1, KEYBAR_W, 1);
+        }
+
+        // 2c) 白键音名: 在各自键面内垂直居中, 右对齐到键面右侧
+        for (k = this.minKey; k <= this.maxKey; k++) {
+            if (this.axisBlack(k)) continue;
+            rect = this.keyFaceRect(k);
+            if (rect.y > H || rect.y + rect.h < top) continue;
+            cls = this.axisClass(k);
+            ctx.font = (cls === 'C' ? 'bold ' : '') + '9px "Segoe UI", system-ui, sans-serif';
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
-            ctx.fillStyle = C.keyTextLight;
-            ctx.fillText(this.axisLabel(b), blackX + blackW - 4, by + rowH / 2);
+            ctx.fillStyle = C.keyTextDark;
+            ctx.fillText(this.axisLabel(k), KEYBAR_W - 5, Math.round(rect.y + rect.h / 2) + 0.5);
+        }
+
+        // 3) 黑键: 从键盘背面 (左侧) 起的短窄条, 骑在白键分界线上, 右侧露出白键
+        var blackW = Math.round(KEYBAR_W * 0.62);
+        for (k = this.minKey; k <= this.maxKey; k++) {
+            if (!this.axisBlack(k)) continue;
+            rect = this.keyBlackRect(k);
+            if (rect.y > H || rect.y + rect.h < top) continue;
+            var bamt = 0;
+            if (this._hoverKey === k) bamt += 0.12;
+            if (this._pressKey === k) bamt += pressAmt;
+            ctx.fillStyle = shadeColor(C.keyBlack, bamt);
+            ctx.fillRect(0, rect.y, blackW, rect.h);
+            // 前端(右)边缘与顶部细高光, 增强键位边界
+            ctx.fillStyle = C.keyLine;
+            ctx.fillRect(blackW - 1, rect.y, 1, rect.h);
+            ctx.fillStyle = 'rgba(255,255,255,0.07)';
+            ctx.fillRect(0, rect.y, Math.max(0, blackW - 1), 1);
+            // 音名只在黑键条足够高时画在条内, 太矮则省略
+            if (rect.h >= 11) {
+                ctx.font = '9px "Segoe UI", system-ui, sans-serif';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+                ctx.fillStyle = C.keyTextLight;
+                ctx.fillText(this.axisLabel(k), blackW - 4, Math.round(rect.y + rect.h / 2) + 0.5);
+            }
         }
 
         // 右侧分隔线
         ctx.fillStyle = 'rgba(0,0,0,0.35)';
         ctx.fillRect(KEYBAR_W - 1, top, 1, H - top);
+        ctx.restore();
+    };
+
+    // 播放起音闪键: 直接叠加在主画布上 (渲染循环每帧都在跑, 无需让场景失效)
+    SegmentWindow.prototype.drawPlaybackKeys = function (ctx) {
+        var keys = this._pressedKeys;
+        if (!keys) return;
+        var now = performance.now();
+        var top = this.stageTop();
+        var H = this.ch;
+        var blackW = Math.round(KEYBAR_W * 0.62);
+        for (var k in keys) {
+            if (!keys.hasOwnProperty(k)) continue;
+            var left = keys[k] - now;
+            if (left <= 0) { delete keys[k]; continue; }
+            var axis = Number(k);
+            if (!isFinite(axis)) { delete keys[k]; continue; }
+            var remain = clamp(left / 140, 0, 1);
+            var black = this.axisBlack(axis);
+            var rect = black ? this.keyBlackRect(axis) : this.keyFaceRect(axis);
+            // 只画可见部分, 避免溢出到标尺/力度区
+            var y0 = Math.max(rect.y, top);
+            var y1 = Math.min(rect.y + rect.h, H);
+            if (y1 <= y0) continue;
+            if (black) {
+                // 黑键: 叠加亮色脉冲
+                ctx.fillStyle = 'rgba(235,248,255,' + (0.26 * remain).toFixed(3) + ')';
+                ctx.fillRect(0, y0, blackW, y1 - y0);
+            } else {
+                // 白键: 叠加暗色脉冲
+                ctx.fillStyle = 'rgba(20,40,55,' + (0.24 * remain).toFixed(3) + ')';
+                ctx.fillRect(0, y0, KEYBAR_W, y1 - y0);
+            }
+        }
     };
 
     SegmentWindow.prototype.drawSegmentNotes = function (ctx, seg) {
@@ -2447,8 +2458,26 @@
         this.hookMove(apply, null);
     };
 
+    // 试听一个音符: 拖动改音高、放置与落点时发声, 同一音色音高 60ms 内不重复触发
+    SegmentWindow.prototype.auditionNote = function (note) {
+        if (!note || !window.AudioEngine || !AudioEngine.playNote) return;
+        var key = note.key;
+        if (!(key >= 0 && key <= 87)) return;
+        var tag = note.instrument + ':' + key;
+        var now = performance.now();
+        if (tag === this._auditionTag && now - this._auditionAt < 60) return;
+        this._auditionTag = tag;
+        this._auditionAt = now;
+        try {
+            AudioEngine.playNote(note.instrument, key,
+                isNum(note.velocity) ? note.velocity : 100,
+                isNum(note.pan) ? note.pan : 50,
+                isNum(note.pitch) ? note.pitch : 0);
+        } catch (e) {}
+    };
+
     SegmentWindow.prototype.previewKey = function (ev, mx, my) {
-        var axis = this.yToKey(my);
+        var axis = this.axisAtBar(mx, my);
         var key = this.keyFromAxis(axis, this.currentInstrument);
         if (this.absolute) {
             if (axis < this.minKey || axis > this.maxKey) return;
@@ -2465,13 +2494,13 @@
         this.defaultVelocity = vel;
         this._previewVel = vel;
         if (window.AudioEngine && AudioEngine.playNote) {
-            try { AudioEngine.playNote(this.currentInstrument, key, vel, 100); } catch (e) {}
+            try { AudioEngine.playNote(this.currentInstrument, key, vel, 50); } catch (e) {}
         }
         this._sceneDirty = true;
         var self = this;
         function move(e) {
             var rr = self.canvas.getBoundingClientRect();
-            var a = self.yToKey(e.clientY - rr.top);
+            var a = self.axisAtBar(e.clientX - rr.left, e.clientY - rr.top);
             var x = clamp(e.clientX - rr.left, 2, KEYBAR_W - 2);
             var inAxis = self.absolute ? (a >= self.minKey && a <= self.maxKey) : (a >= 0 && a <= 87);
             if (a !== self._hoverKey && inAxis) {
@@ -2484,7 +2513,7 @@
                 var vv = Math.round(20 + clamp(x / KEYBAR_W, 0, 1) * 180);
                 self.defaultVelocity = vv;
                 if (window.AudioEngine && AudioEngine.playNote && kk >= 0 && kk <= 87) {
-                    try { AudioEngine.playNote(self.currentInstrument, kk, vv, 100); } catch (er) {}
+                    try { AudioEngine.playNote(self.currentInstrument, kk, vv, 50); } catch (er) {}
                 }
             }
             self._sceneDirty = true;
@@ -2566,10 +2595,11 @@
                 instrument: this.currentInstrument,
                 key: key,
                 velocity: this.defaultVelocity,
-                pan: 100,
+                pan: 50,
                 pitch: 0
             };
             notes.push(note);
+            this.auditionNote(note);
             if (d) d.placedNote = note;
             this.addAnim('place', key, rel, rel, this.currentInstrument);
             this.commitEdit();
@@ -2609,6 +2639,11 @@
         var anchorRel = (hit.group && isFinite(hit.group.start)) ? hit.group.start : minRel;
         var grabTick = startTick - anchorRel;
         this.dragging = { mode: 'move', notes: notes, orig: orig, grabTick: grabTick };
+        // 拖动全程按被按住音符的音高试听: 起拖、每次跨行改音高、落点各响一次
+        var anchor = hit.note;
+        var lastAuditionKey = anchor.key;
+        var movedAny = false;
+        this.auditionNote(anchor);
         this.hookMove(function (e) {
             var r = self.canvas.getBoundingClientRect();
             var rawDelta = self.xToTick(e.clientX - r.left) - startTick;
@@ -2619,13 +2654,20 @@
             var dk = self.yToKey(e.clientY - r.top) - startKey;
             if (dk < -minKey) dk = -minKey;
             if (dk > 87 - maxKey) dk = 87 - maxKey;
+            if (dt !== 0 || dk !== 0) movedAny = true;
             for (var j = 0; j < orig.length; j++) {
                 var o = orig[j];
                 o.note.rel = Math.max(0, o.rel + dt);
                 o.note.key = clamp(o.key + dk, 0, 87);
             }
+            if (anchor.key !== lastAuditionKey) {
+                lastAuditionKey = anchor.key;
+                self.auditionNote(anchor);
+            }
             self.commitEdit(true);
         }, function () {
+            // 真正发生移动才在落点补一次声音, 单纯点击不重复播放
+            if (movedAny) self.auditionNote(anchor);
             self.finishEdit();
         });
     };
@@ -2640,6 +2682,7 @@
         var proto = originals[0];
         var base = group.start;
         var added = [];
+        var lastAuditionLen = Math.max(1, (group.end - group.start) + 1);
         var removedOrigin = false;
 
         function dropOriginals() {
@@ -2665,13 +2708,15 @@
                     instrument: proto.instrument,
                     key: proto.key,
                     velocity: isFinite(proto.velocity) ? proto.velocity : 100,
-                    pan: isFinite(proto.pan) ? proto.pan : 100,
+                    pan: isFinite(proto.pan) ? proto.pan : 50,
                     pitch: proto.pitch || 0
                 };
                 self.seg.notes.push(note);
                 added.push(note);
             }
             self.selection = added.slice();
+            if (len > lastAuditionLen) self.auditionNote(added[added.length - 1]);
+            lastAuditionLen = len;
             self.commitEdit(true);
         }
 
@@ -2700,7 +2745,6 @@
     SegmentWindow.prototype.commitEdit = function (noRefresh) {
         var h = host();
         if (!h) return;
-        this._localSorted = null;
         if (this.selection.length) {
             var live = [];
             for (var i = 0; i < this.selection.length; i++) {
@@ -2828,7 +2872,7 @@
             return;
         }
         if (mx < KEYBAR_W) {
-            var k = this.yToKey(my);
+            var k = this.axisAtBar(mx, my);
             var inAxis = this.absolute ? (k >= this.minKey && k <= this.maxKey) : (k >= 0 && k <= 87);
             if (inAxis && this._hoverKey !== k) {
                 this._hoverKey = k;
@@ -2970,9 +3014,8 @@
             }
             handled = true;
         } else if (k === ' ' || ev.code === 'Space') {
-            // 空格: 本窗口聚焦时切换播放, 不再穿透到主编辑器
-            if (this.playMode === 'local') this.toggleLocalPause();
-            else if (window.WebNBS && WebNBS.handlePlayToggle) WebNBS.handlePlayToggle();
+            // 空格: 与主编辑器共用同一条时间线, 切换全局播放
+            if (window.WebNBS && WebNBS.handlePlayToggle) WebNBS.handlePlayToggle();
             handled = true;
         } else if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') {
             if (this.selection.length) {
@@ -3012,6 +3055,8 @@
             n.rel = clamp((n.rel || 0) + dt, 0, dur - 1);
             n.key = clamp((n.key || 0) + dk, 0, 87);
         }
+        // 键盘改变音高与拖动一致: 每次跨音级都试听
+        if (dk !== 0) this.auditionNote(this.selection[0]);
         this.commitEdit();
     };
 
@@ -3080,6 +3125,7 @@
             self.addAnim('place', note.key, note.rel, note.rel, note.instrument);
         });
         this.selection = added;
+        this.auditionNote(added[0]);
         this.commitEdit();
     };
 

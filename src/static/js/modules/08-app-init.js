@@ -595,7 +595,7 @@
             }
         }
 
-        // 音符触发时轨道高亮 (总开关默认开启; 用户关闭后记住选择)
+        // 音符触发时轨道高亮 (总开关默认关闭; 用户开启后记住选择)
         var trackHlChk = $('settings-track-highlight');
         var trackHlColorChk = $('settings-track-highlight-color');
         var trackHlPosRadios = document.querySelectorAll('input[name="settings-track-highlight-pos"]');
@@ -604,8 +604,8 @@
         if (trackHlChk) {
             try {
                 var savedTHl = localStorage.getItem('track_highlight');
-                trackHlChk.checked = (savedTHl !== '0');
-            } catch(e) { trackHlChk.checked = true; }
+                trackHlChk.checked = (savedTHl === '1');
+            } catch(e) { trackHlChk.checked = false; }
             try {
                 var savedTHlColor = localStorage.getItem('track_highlight_color');
                 if (trackHlColorChk) trackHlColorChk.checked = (savedTHlColor === null) ? true : (savedTHlColor === '1');

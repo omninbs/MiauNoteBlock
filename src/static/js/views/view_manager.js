@@ -12,18 +12,20 @@
     var N = window.WebNBS;
     var views = {};
     var current = 'nbs';
+    var MODE_ORDER = ['nbs', 'segment', 'piano'];
     var applying = false;
     var inited = false;
 
-    // 同步状态栏三档开关 (NBS / 片段 / 钢琴窗)
+    // 同步状态栏三档切换器 (NBS / 片段 / 钢琴窗)
     function syncSwitch(name) {
         var sw = document.getElementById('edit-mode-switch');
         if (sw) {
             sw.setAttribute('data-mode', name);
-            sw.setAttribute('aria-checked', name === 'segment' ? 'true' : 'false');
             var opts = sw.querySelectorAll('.ems-opt');
             for (var i = 0; i < opts.length; i++) {
-                opts[i].classList.toggle('active', opts[i].getAttribute('data-mode') === name);
+                var on = opts[i].getAttribute('data-mode') === name;
+                opts[i].classList.toggle('active', on);
+                opts[i].setAttribute('aria-selected', on ? 'true' : 'false');
             }
         }
         if (document.body) {
@@ -117,8 +119,7 @@
     }
 
     function onSwitchClick(e) {
-        var opt = e.target.closest ? e.target.closest('.ems-opt') : null;
-        if (!opt) return;
+        var opt = e.target.closest ? e.target.closest('.ems-opt') : null;        if (!opt) return;
         var mode = opt.getAttribute('data-mode');
         if (!mode) return;
         if (mode === current) {
@@ -128,11 +129,25 @@
         switchTo(mode, { origin: current });
     }
 
+    // 方向键在 NBS / 片段 / 钢琴窗 三档间循环, 与点击等效
+    function onSwitchKeydown(e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        var step = e.key === 'ArrowRight' ? 1 : -1;
+        var at = MODE_ORDER.indexOf(current);
+        if (at < 0) at = 0;
+        var next = MODE_ORDER[(at + step + MODE_ORDER.length) % MODE_ORDER.length];
+        switchTo(next, { origin: current });
+    }
+
     function init() {
         if (inited) return;
         inited = true;
         var sw = document.getElementById('edit-mode-switch');
-        if (sw) sw.addEventListener('click', onSwitchClick);
+        if (sw) {
+            sw.addEventListener('click', onSwitchClick);
+            sw.addEventListener('keydown', onSwitchKeydown);
+        }
         document.addEventListener('visibilitychange', onVisibilityChange);
         if (N && N.state && N.state.segmentsEditMode) current = 'segment';
         syncSwitch(current);

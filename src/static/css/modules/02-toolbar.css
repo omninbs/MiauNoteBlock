@@ -575,46 +575,55 @@ body.segment-edit-mode .tool-bar {
     .segment-edit-bar { display: none !important; }
 }
 
-/* ===== 编辑模式切换滑块 (状态栏左下角) ===== */
+/* ===== 编辑模式切换器 (状态栏左下角) =====
+   状态栏只有 32px 高, 因此不用带上下留白的胶囊滑块, 而是三档等宽的通栏页签:
+   每档撑满状态栏高度并从窗口左缘起排, 选中档整块底色高亮 (深色文字压在高亮底色上).
+   三档尺寸只由 --ems-tab-min 与最长标签决定, 不随选中态或所在视图变化:
+   字重/字体固定写在本组件上, 选中只改颜色与底色, 不再改变文字排印度量。 */
 .edit-mode-switch {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    height: 20px;
-    padding: 1px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.07);
-    border: 1px solid var(--ctrl-stroke-default);
+    --ems-tab-min: 64px;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(var(--ems-tab-min), 1fr);
+    align-items: stretch;
+    align-self: stretch;
+    margin-left: -8px;
+    padding: 0;
+    background: transparent;
     cursor: pointer;
     user-select: none;
     flex-shrink: 0;
+    outline: none;
 }
 .edit-mode-switch .ems-opt {
     position: relative;
-    z-index: 2;
-    width: 50px;
-    text-align: center;
-    font-size: 9.5px;
-    line-height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: 0 12px;
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.2px;
     white-space: nowrap;
-    color: var(--text-tertiary);
-    transition: color 0.18s ease;
+    color: var(--text-secondary);
+    border-right: 1px solid rgba(255, 255, 255, 0.12);
+    transition: background 120ms ease, color 120ms ease;
 }
-.edit-mode-switch .ems-opt.active { color: #eaf7ff; }
-.edit-mode-switch .ems-knob {
-    position: absolute;
-    top: 1px;
-    left: 1px;
-    width: 50px;
-    height: 16px;
-    border-radius: 8px;
-    background: rgba(76, 194, 255, 0.32);
-    border: 1px solid rgba(76, 194, 255, 0.58);
-    transition: transform 0.2s ease;
-    z-index: 1;
+.edit-mode-switch .ems-opt:last-of-type { border-right: 0; }
+.edit-mode-switch .ems-opt:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.08);
 }
-.edit-mode-switch[data-mode="segment"] .ems-knob { transform: translateX(50px); }
-.edit-mode-switch[data-mode="piano"] .ems-knob { transform: translateX(100px); }
+.edit-mode-switch .ems-opt.active {
+    color: #06202e;
+    background: var(--ctrl-accent-fill);
+}
+.edit-mode-switch:focus-visible {
+    box-shadow: inset 0 0 0 1px rgba(76, 194, 255, 0.72);
+}
 @media (max-width: 768px) {
     .edit-mode-switch { display: none; }
 }

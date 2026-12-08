@@ -5299,7 +5299,11 @@
                 }
             }
         } else if (e.button === 1) {
-            // 中键: 按住拖动平移画布 (右键已由上方提前返回, 只走 contextmenu)
+            // 中键: 命中音符 = 开始扫除手势; 空白处 = 平移画布
+            if (this._middleEraseStart(x, y)) {
+                e.preventDefault();
+                return;
+            }
             this._isPanning = true;
             this._panButton = e.button;
             this._rightDragMoved = false;
@@ -5512,6 +5516,12 @@
 
         if (!this._mouseDown) return;
 
+        // 中键扫除: 一格一格删除划过的音符
+        if (this._mouseButton === 1 && this._isErasing) {
+            this._middleEraseAt(x, y);
+            return;
+        }
+
         // 歌词片段拖拽: 移动 / 改起点 / 改时长
         if (this._lyricDrag) {
             this._applyLyricDrag(x, y);
@@ -5651,6 +5661,13 @@
         }
         if (!this._mouseDown) return;
         this._mouseDown = false;
+        // 中键扫除收口: 一次手势只记一次撤销, 释放时清空扫除状态
+        if (this._isErasing) {
+            this._isErasing = false;
+            this._erasedNoteIds = {};
+            this._fullRedrawNeeded = true;
+            this.requestRender();
+        }
         // 释放 mousedown 时设置的指针捕获 (未捕获时会抛错, 静默忽略)
         try {
             if (this.canvas.releasePointerCapture && e.pointerId !== undefined) {
@@ -7405,6 +7422,30 @@
 
     // ============ 橡皮: 区域清除 / 连续清除 ============
     // 在指定屏幕坐标执行一次清除 (区域清除 = 以该格为中心; 连续清除 = 从命中音符级联扩散)
+    // 中键扫除握手: 命中音符时接管中键并记一次撤销, 返回 false 则退回中键平移
+    //
+    // 只在 NBS 视图的编辑区生效; 片段模式、只读模式与时间栏/轨道栏上中键仍是平移。
+    PianoRoll.prototype._middleEraseStart = function(x, y) {
+        if (this.segmentsEditMode || this.isReadOnlyMode()) return false;
+        if (x < this._currentPanelWidth || y < this._cfg.timelineHeight) return false;
+        if (!this._getNoteAt(x, y)) return false;
+        if (this.onNoteDragStart) this.onNoteDragStart();
+        this._isErasing = true;
+        this._erasedNoteIds = {};
+        this._middleEraseAt(x, y);
+        return true;
+    };
+
+    // 中键扫过的单个格子: 有音符就删除, 同一手势内不重复删除同一音符
+    PianoRoll.prototype._middleEraseAt = function(x, y) {
+        if (x < this._currentPanelWidth || y < this._cfg.timelineHeight) return;
+        var hit = this._getNoteAt(x, y);
+        if (!hit || this._erasedNoteIds[hit.id]) return;
+        this._erasedNoteIds[hit.id] = true;
+        this.removeNotesByIds([hit.id]);
+        if (this.onNotesChanged) this.onNotesChanged([]);
+    };
+
     PianoRoll.prototype._eraseAt = function(x, y) {
         if (x < this._currentPanelWidth || y < this._cfg.timelineHeight) return;
         var ecfg = this._getEraserConfig();
@@ -9396,16 +9437,17 @@
     };
 
     // 轨道拖动手柄图标 (NBS 轨道与歌词轨道共用同一套绘制, 避免两处样式漂移):
-    // 桌面端: 无底框 6 点 grip dots; 移动端: 浅底 + ≡ 三横线
+    // 桌面端: 淡色 6 点 grip dots; 移动端: 浅底 + ≡ 三横线
     PianoRoll.prototype._drawTrackDragHandle = function(x, w, h, cy, isDesktop) {
         var ctx = this.ctx;
         var cx = x + w / 2;
+        var gripInk = 'rgba(255, 255, 255, 0.26)';
         if (isDesktop) {
-            // 多排点 grip dots 图标, 代表防滑/可拖拽
+            // 多排点 grip dots 图标, 代表防滑/可拖拽; 收敛为背景级淡色, 不与按钮抢注意力
             var dH = h * 0.65;
             var colGap = 5;
             var rowGap = dH / 2;
-            ctx.fillStyle = '#888';
+            ctx.fillStyle = gripInk;
             for (var dr = 0; dr < 3; dr++) {
                 for (var dc = 0; dc < 2; dc++) {
                     var dx = cx + (dc - 0.5) * colGap;
@@ -9419,7 +9461,7 @@
             // ≡ 图标, 长按拖动调整顺序
             ctx.fillStyle = 'rgba(255,255,255,0.08)';
             ctx.fillRect(x, cy - h / 2, h, h);
-            ctx.strokeStyle = '#888';
+            ctx.strokeStyle = gripInk;
             ctx.lineWidth = 1.2;
             ctx.lineCap = 'round';
             var s = h * 0.25;

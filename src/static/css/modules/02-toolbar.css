@@ -577,13 +577,17 @@ body.segment-edit-mode .tool-bar {
 
 /* ===== 编辑模式切换器 (状态栏左下角) =====
    状态栏只有 32px 高, 因此不用带上下留白的胶囊滑块, 而是三档等宽的通栏页签:
-   每档撑满状态栏高度, 选中档整块底色高亮 (与工具条选中态同一强调色), 无边框与下划线。 */
+   每档撑满状态栏高度并从窗口左缘起排, 选中档整块底色高亮 (深色文字压在高亮底色上).
+   三档尺寸只由 --ems-tab-min 与最长标签决定, 不随选中态或所在视图变化:
+   字重/字体固定写在本组件上, 选中只改颜色与底色, 不再改变文字排印度量。 */
 .edit-mode-switch {
+    --ems-tab-min: 64px;
     display: inline-grid;
     grid-auto-flow: column;
-    grid-auto-columns: 1fr;
+    grid-auto-columns: minmax(var(--ems-tab-min), 1fr);
     align-items: stretch;
     align-self: stretch;
+    margin-left: -8px;
     padding: 0;
     background: transparent;
     cursor: pointer;
@@ -596,23 +600,25 @@ body.segment-edit-mode .tool-bar {
     display: flex;
     align-items: center;
     justify-content: center;
+    box-sizing: border-box;
     padding: 0 12px;
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
     font-size: 11px;
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1;
     letter-spacing: 0.2px;
     white-space: nowrap;
-    color: var(--text-tertiary);
-    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text-secondary);
+    border-right: 1px solid rgba(255, 255, 255, 0.12);
     transition: background 120ms ease, color 120ms ease;
 }
 .edit-mode-switch .ems-opt:last-of-type { border-right: 0; }
 .edit-mode-switch .ems-opt:hover {
-    color: var(--text-secondary);
-    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    background: rgba(255, 255, 255, 0.08);
 }
 .edit-mode-switch .ems-opt.active {
-    color: #fff;
+    color: #06202e;
     background: var(--ctrl-accent-fill);
 }
 .edit-mode-switch:focus-visible {

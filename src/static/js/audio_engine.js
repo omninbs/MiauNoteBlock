@@ -55,6 +55,18 @@ var _activeSources = [];
 // 供 自定义音色系统 注册用户音频采样; 播放时按 baseKey 变速到目标 key
 var _customInstruments = {};
 
+// 音符起音监听列表: 每个真正发声的音符回调一次 (供外部 UI 闪烁提示)
+var _noteStartedListeners = [];
+
+// 通知所有监听者一个音符已开始发声; 遍历副本, 单个监听者异常不影响音频
+function notifyNoteStarted(instrument, key) {
+    if (!_noteStartedListeners.length) return;
+    var list = _noteStartedListeners.slice();
+    for (var i = 0; i < list.length; i++) {
+        try { list[i](instrument, key); } catch (e) {}
+    }
+}
+
 // 是否启用音效增强 (混响 + 暖声)。关闭后回到最原始的直连。
 // 用户可在设置弹窗里切换。
 var audioEnhanceEnabled = true;
@@ -889,6 +901,7 @@ function playMinecraftNote(instrument, key, velocity, pan, pitch, layer, when) {
                 baseKey: (typeof custom.baseKey === 'number') ? custom.baseKey : 33,
                 gain: ((typeof custom.gain === 'number' ? custom.gain : 100) / 100) * 0.7
             }, pitch, layer, when);
+            notifyNoteStarted(instrument, key);
         }
         // 未注册或缓冲未就绪: 静音 (缺失提示由上层负责)
         return;
@@ -900,10 +913,12 @@ function playMinecraftNote(instrument, key, velocity, pan, pitch, layer, when) {
     // 如果没有预加载到音频，尝试即时加载
     if (!buffer) {
         loadAndPlaySound(soundName, key, velocity, pan, pitch, when);
+        notifyNoteStarted(instrument, key);
         return;
     }
 
     playBuffer(buffer, key, velocity, pan, soundName, null, pitch, layer, when);
+    notifyNoteStarted(instrument, key);
 }
 
 /**
@@ -1191,10 +1206,27 @@ function clearCustomInstruments() {
     _customInstruments = {};
 }
 
+/**
+ * 注册音符起音监听, 每个真正发声的音符回调一次
+ * @param {Function} fn 回调 (instrument, key)
+ * @returns {Function} 注销函数; 已注册过的函数返回空操作
+ */
+function addNoteStartedListener(fn) {
+    if (typeof fn !== 'function') return function() {};
+    if (_noteStartedListeners.indexOf(fn) >= 0) return function() {};
+    _noteStartedListeners.push(fn);
+    return function() {
+        var idx = _noteStartedListeners.indexOf(fn);
+        if (idx >= 0) _noteStartedListeners.splice(idx, 1);
+    };
+}
+
 // 导出到全局
 window.AudioEngine = {
     init: initAudioEngine,
     playNote: playMinecraftNote,
+    // 音符起音监听: 每个真正发声的音符回调 (instrument, key), 返回注销函数
+    addNoteStartedListener: addNoteStartedListener,
     playNotes: playNotes,
     // 音频轨道: 解码音频文件 + 按绝对时间播放音频块
     decodeAudio: decodeAudio,

@@ -43,6 +43,7 @@ Standard terms describe the layout shape of a surface, not the entry point that 
 | Render pixel budget | `piano_roll.js` derives `_renderScale` from a 3.2e6 device-pixel budget instead of a fixed `min(DPR, 2)`: a 2560×1224 window at DPR 2 drops from 12.5e6 to 3.1e6 backing-store pixels (4×), and the self-tuner steps the scale down when playback frames average over 26 ms. |
 | Module ownership audit | The 2026-12 audit found five structural defects behind the playback stutter: 7 parallel "reset the document" runs over one shared `state` object, 42 private `state.pianoRoll` members touched from 17 files, a dual note store (`state.notes` vs `pianoRoll.notes`, 15 re-alias sites, `setNotes` copies), a document-wide i18n observer with no handle, and `N.markDirty`/`N.handleSave` reassigned by whichever script loaded last. |
 | Release notes prompt | Only a formal `X.Y.Z` release may auto-open the What's new dialog; pre-release versions skip it and do not record `webnbs_release_seen`, so the first formal release afterwards still shows once. |
+| Version bump | The single source of truth is `config.yaml` → `release.version` (its `release.notes` feed the What's new dialog); a bump must also update the two display defaults in `src/index.html` (`#about-version`, `#welcome-version`) and the two fallback copies in `server/app.py` (default config template and the built-in `release` dict). Static HTML updates are served at once, while `/api/config` reports the config loaded at process start, so restart the server for the API version to match. |
 
 ## Design trade-offs
 

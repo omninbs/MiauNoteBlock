@@ -126,7 +126,7 @@ privacy:
 
 # 版本更新提示：修改版本号或内容后，客户端会在下次访问时显示更新日志
 release:
-  version: "2.8.0-alpha.2"
+  version: "2.8.0-alpha.3"
   notes: |
     本次更新
     - 新增 Español、Русский、Deutsch、Français、日本語和한국어界面语言；Português (Brasil) 已继续保留。
@@ -207,7 +207,7 @@ _DEFAULT_CONFIG = {
     },
     'privacy': {'enabled': True, 'message': _PRIVACY_MESSAGE},
     'release': {
-        'version': '2.8.0-alpha.2',
+        'version': '2.8.0-alpha.3',
         'notes': 'See config.yaml for the current release notes.'
     },
     'soundfont': {'url': '', 'name': ''},

@@ -688,6 +688,12 @@
                     && state.pianoRoll.hasRegion()) {
                 limit = Math.min(limit, state.pianoRoll.regionEnd);
             }
+            // 定时器被节流或主线程长时间卡住时, 追不上的 tick 直接跳过: 补发只会挤在同一刻成和弦
+            var nowTime = audioCtx.currentTime;
+            if (_schedTick <= limit && tickTime(_schedTick) < nowTime - 0.02) {
+                var skipTo = Math.ceil(tickForAudioTime(nowTime));
+                if (skipTo > _schedTick) _schedTick = Math.min(skipTo, limit + 1);
+            }
             while (_schedTick <= limit && tickTime(_schedTick) < horizon) {
                 var tick = _schedTick;
                 var when = tickTime(tick);

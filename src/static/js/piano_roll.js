@@ -712,7 +712,13 @@
             if (maxDpr < 1) maxDpr = 1;
         }
         this._maxRenderScale = maxDpr;
-        // 自调优降档后保留更低的实际比例; 只有首次/超出新上限时才重置到上限
+        // 布局尺寸或 DPR 变化时重置上限: 窗口缩回后必须能恢复到原生分辨率
+        var anchor = this._scaleAnchor;
+        var layoutChanged = !anchor || anchor.w !== this.displayWidth
+            || anchor.h !== this.displayHeight || anchor.dpr !== maxDpr;
+        this._scaleAnchor = { w: this.displayWidth, h: this.displayHeight, dpr: maxDpr };
+        // 尺寸未变时保留自调优降档后的比例; 变化时回到上限重新评估
+        if (layoutChanged) this._renderScale = maxDpr;
         if (!(this._renderScale > 0) || this._renderScale > maxDpr) this._renderScale = maxDpr;
 
         if (!this._overlayCanvas) {
@@ -827,7 +833,9 @@
 
     // 帧耗时自调优: 用相邻 render() 的 performance.now() 差值做滚动平均
     //
-    // 平均 >26ms 降一档, 平均 <10ms 持续约 1.5s 升一档; 2s 冷却 + 拖拽中冻结
+    // 门槛随用户帧率上限缩放: 超出预算 1.6 倍降一档, 保持在预算 1.1 倍内持续约 1.5s 升一档
+    //
+    // 2s 冷却 + 拖拽中冻结
     //
     // 空闲/后台间隔 (>200ms) 不计入样本, 只在播放的连续绘制中生效
     PianoRoll.prototype._trackFrameCost = function() {
@@ -859,14 +867,17 @@
         var maxScale = this._maxRenderScale > 0 ? this._maxRenderScale : 1;
         var cooled = (now - (this._lastScaleChangeAt || 0)) >= 2000;
         var dragging = this._isDraggingGesture();
+        // 门槛跟着用户设定的帧率上限走, 否则 30fps 上限下的正常节奏会被误判为慢帧
+        var fpsLimit = (typeof N !== 'undefined' && N.state && N.state.renderFpsLimit) || 60;
+        var budget = 1000 / fpsLimit;
 
-        // 慢帧: 立即降一档 (0.25), 不低于 1
-        if (avg > 26 && cooled && !dragging && scale > 1) {
+        // 慢帧: 超出预算 1.6 倍, 立即降一档 (0.25), 不低于 1
+        if (avg > budget * 1.6 && cooled && !dragging && scale > 1) {
             this._setRenderScale(Math.max(1, scale - 0.25));
             return;
         }
-        // 快帧: 需要持续低于 10ms, 再逐步升回当前屏幕允许的上限
-        if (avg < 10) {
+        // 快帧: 需要持续保持在预算 1.1 倍内, 再逐步升回当前屏幕允许的上限
+        if (avg < budget * 1.1) {
             if (!this._fastFrameSince) this._fastFrameSince = now;
         } else {
             this._fastFrameSince = 0;
@@ -1336,7 +1347,9 @@
         // 播放中 overlay 已隐藏: 播放头由主画布绘制, 这里跳过全屏清空/重绘
         if (this._overlayHidden) {
             if (this.isPlaying) return;
+            // 停止路径可能没把 isPlaying 复位就走到这里, 先恢复 overlay 再补一帧
             // 主画布上还留着播放中绘制的播放头, 由下一帧 render 清除主画布并恢复 overlay
+            this._setOverlayHidden(false);
             this.requestRender();
             return;
         }
@@ -3820,26 +3833,6 @@
         this._fullRedrawNeeded = true;
         this.render();
     };
-
-    PianoRoll.prototype.highlightPianoKey = function(nbsKey, active) {
-        if (active) {
-            this._pianoHighlightKeys = this._pianoHighlightKeys || {};
-            this._pianoHighlightKeys[nbsKey] = true;
-        } else {
-            if (this._pianoHighlightKeys) {
-                delete this._pianoHighlightKeys[nbsKey];
-            }
-        }
-        this._staticLayerDirty = true;
-        this._fullRedrawNeeded = true;
-        this.render();
-    };
-
-    PianoRoll.prototype.setShowKeyLabels = function(show) {
-        this._showKeyLabels = show;
-        this.render();
-    };
-
 
     // 选择矩形: 直接接收网格坐标 (tick/layer), 滚动时不会偏移
     PianoRoll.prototype._selectByRect = function(tick1, layer1, tick2, layer2, additive) {

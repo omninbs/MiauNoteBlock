@@ -130,13 +130,15 @@
     // 写入整份文档音符: 交给卷帘 setNotes, 再把别名指回卷帘的实时数组
     //
     // 设计目的: setNotes 的复制语义让旧别名失效, 逐个调用点手工重指必然漏掉几处, 于是两端漂移.
-    // 约定: 卷帘未创建时直接接管列表; 之后 state.notes 与 roll.notes 恒为同一数组.
+    // 约定: 卷帘未创建时直接接管列表; 之后 state.notes 与 roll.notes 恒为同一数组; 传入空值时不做任何改动.
     function setDocumentNotes(list) {
+        // 缺省参数不应清空文档: 两端行为对称, 都保持原状
+        if (!list) return;
         var roll = state.pianoRoll;
         if (roll && roll.setNotes) {
             roll.setNotes(list);
             state.notes = roll.getNotes();
-        } else if (list) {
+        } else {
             state.notes = list;
         }
         refreshNoteIndex();

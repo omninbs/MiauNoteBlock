@@ -688,11 +688,9 @@
             movedIds.push(note.id);
         }
 
-        state.pianoRoll.setNotes(newNotes);
-        state.notes = newNotes;
+        N.setDocumentNotes(newNotes);
         // 保持选中状态
         state.pianoRoll.selectNotes(movedIds);
-        buildNoteIndex(state.notes);
         updateProgressUI();
         updateNoteCount();
         updateTrackPanelUI();

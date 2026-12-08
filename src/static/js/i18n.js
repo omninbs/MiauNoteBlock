@@ -1128,6 +1128,9 @@
     function apply(locale, persist) {
         // 先停观察: 本函数的批量写入不该再触发一轮增量翻译, 末尾按目标语言重启
         stopObserving();
+        // 模式翻译结果与语言强相关, 换语言必须整体丢弃, 否则先前的语言会永久胜出
+        _patternCache = {};
+        _patternCacheSize = 0;
         current = normalize(locale) || 'en-US';
         document.documentElement.lang = current;
         document.title = t('page_title');

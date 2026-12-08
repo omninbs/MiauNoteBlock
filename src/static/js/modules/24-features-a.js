@@ -646,8 +646,7 @@
             // 同步到 piano roll
             state.pianoRoll.setNotes(notes);
             state.pianoRoll.trackCount = newLayers.length;
-            state.notes = notes;
-            buildNoteIndex(state.notes);
+            N.syncNotesFromRoll();
             updateProgressUI();
             updateNoteCount();
             state.pianoRoll.render();

@@ -581,7 +581,7 @@ function playAudioClip(buffer, whenSec, offsetSec, gain, pan, layerKey) {
     }
 
     source.start(startAt, offset);
-    var entry = { source: source, layer: layerKey, gainNode: gainNode };
+    var entry = { source: source, layer: layerKey, gainNode: gainNode, isClip: true };
     _activeSources.push(entry);
     source.onended = function() {
         var idx = _activeSources.indexOf(entry);
@@ -823,9 +823,10 @@ function prewarmClipStreaming(buffer) {
 // 同时发声的音源上限: 高密度段落里 _activeSources 会无限增长, 每个节点都占用音频线程资源
 var MAX_ACTIVE_VOICES = 96;
 
-// 可被声部上限裁剪的条目: 有 .source 句柄且不是流式音频块; 仅持 .node 的条目不在其列
+// 可被声部上限裁剪的条目: 一次性音符源; 流式音频块、导入音频块与仅持 .node 的条目不在其列
 function _isCappedVoice(entry) {
-    return !!entry && !!entry.source && !entry.stream && typeof entry.source.stop === 'function';
+    return !!entry && !!entry.source && !entry.stream && !entry.isClip
+        && typeof entry.source.stop === 'function';
 }
 
 /**

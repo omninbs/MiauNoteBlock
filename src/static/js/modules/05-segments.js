@@ -1765,10 +1765,9 @@
         var sw = $('edit-mode-switch');
         if (sw) {
             sw.setAttribute('data-mode', 'segment');
-            sw.setAttribute('aria-checked', 'true');
             var on = sw.querySelector('.ems-opt-nbs'), off = sw.querySelector('.ems-opt-seg');
-            if (on) on.classList.remove('active');
-            if (off) off.classList.add('active');
+            if (on) { on.classList.remove('active'); on.setAttribute('aria-selected', 'false'); }
+            if (off) { off.classList.add('active'); off.setAttribute('aria-selected', 'true'); }
         }
         bindSegmentSidePanel();
         segmentSync();
@@ -1819,10 +1818,9 @@
         var sw = $('edit-mode-switch');
         if (sw) {
             sw.setAttribute('data-mode', 'nbs');
-            sw.setAttribute('aria-checked', 'false');
             var on = sw.querySelector('.ems-opt-nbs'), off = sw.querySelector('.ems-opt-seg');
-            if (on) on.classList.add('active');
-            if (off) off.classList.remove('active');
+            if (on) { on.classList.add('active'); on.setAttribute('aria-selected', 'true'); }
+            if (off) { off.classList.remove('active'); off.setAttribute('aria-selected', 'false'); }
         }
         if (window.WebNBSViews && window.WebNBSViews.notifySegmentMode) {
             window.WebNBSViews.notifySegmentMode(false);

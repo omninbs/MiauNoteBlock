@@ -10,7 +10,7 @@
  *   - 中键拖动平移视图 (左键保持编辑操作)
  *   - 音符绘制与 NBS 模式一致 (音色纯色 + 放置/删除补间动画)
  *   - 重叠音符叠层显示, 默认只操作最上层, Alt+滚轮临时切换
- *   - 播放头跟随主窗口并做线性插值; 切到「仅本窗口」时暂停主播放并独立试听本片段
+ *   - 播放头跟随主窗口并做线性插值; 播放始终由全局时间线驱动
  * 依赖 window.WebNBS.host
  */
 (function () {
@@ -385,7 +385,6 @@
         this.manualMiniPos = null;
         this.tool = 'draw';
         this.grid = 1;
-        this.playMode = 'sync';
         this.dragging = null;
         this._auditionTag = '';
         this._auditionAt = 0;
@@ -397,7 +396,6 @@
         this.defaultVelocity = 100;
         this.z = 0;
         this.rafId = 0;
-        this.localTick = 0;
         this.needLayout = true;
         this._hover = null;
         this._hoverKey = -1;
@@ -417,12 +415,6 @@
         this._gcache = null;
         // 放置/删除动画
         this._anims = [];
-        // 「仅本窗口」播放状态
-        this._localPaused = false;
-        this._mainWasPlaying = false;
-        this._localOn = false;
-        this._localPrev = 0;
-        this._localBaseTick = 0;
         // 场景离屏画布 (静态内容只重绘一次, 播放时只叠加播放头)
         this._scene = document.createElement('canvas');
         this._sctx = this._scene.getContext('2d');
@@ -478,11 +470,6 @@
             '</div>' +
             '<div class="spw-body" data-role="body">' +
                 '<div class="spw-toolbar">' +
-                    '<button class="spw-switch" data-act="playmode" role="switch" aria-checked="true" tabindex="-1">' +
-                        '<span class="spw-switch-track"><span class="spw-switch-thumb"></span></span>' +
-                        '<span class="spw-switch-label" data-role="playmode-label"></span>' +
-                    '</button>' +
-                    '<span class="spw-sep"></span>' +
                     '<button class="spw-btn" data-act="tool-draw" data-tool="draw" tabindex="-1" aria-label="画笔"><i class="fa-solid fa-pencil"></i></button>' +
                     '<button class="spw-btn" data-act="tool-erase" data-tool="erase" tabindex="-1" aria-label="橡皮擦"><i class="fa-solid fa-eraser"></i></button>' +
                     '<button class="spw-btn" data-act="tool-select" data-tool="select" tabindex="-1" aria-label="选择"><i class="fa-solid fa-arrow-pointer"></i></button>' +
@@ -523,7 +510,6 @@
         this.ctx = this.canvas.getContext('2d');
         this.velCanvas = root.querySelector('[data-role="velcanvas"]');
         this.velCtx = this.velCanvas.getContext('2d');
-        this.playModeLabel = root.querySelector('[data-role="playmode-label"]');
         this.gridLabel = root.querySelector('[data-role="grid-label"]');
 
         this.bind();
@@ -560,11 +546,8 @@
             || ((lane && lane.name) ? lane.name : t('片段轨道') + ' ' + (lane && lane.id ? lane.id : ''));
         this.titleEl.textContent = laneName;
         this.subtitleEl.textContent = (this.seg && this.seg.name) ? this.seg.name : '';
-        this.playModeLabel.textContent = this.playMode === 'sync' ? t('同步播放') : t('仅本窗口');
         this.gridLabel.textContent = t(GRID_LABELS[this.grid]);
         if (this.betaEl) this.betaEl.textContent = t('测试版');
-        var pm = this.root.querySelector('[data-act="playmode"]');
-        if (pm) pm.setAttribute('aria-checked', this.playMode === 'sync' ? 'true' : 'false');
         this.updateToolButtons();
     };
 
@@ -574,8 +557,6 @@
         for (var i = 0; i < btns.length; i++) {
             btns[i].classList.toggle('active', btns[i].getAttribute('data-tool') === this.tool);
         }
-        var pm = this.root.querySelector('[data-act="playmode"]');
-        if (pm) pm.classList.toggle('on', this.playMode === 'sync');
         var mx = this.root.querySelector('[data-act="maximize"]');
         if (mx) {
             var ic = mx.querySelector('i');
@@ -615,7 +596,6 @@
             else if (act === 'back') self.backToSegments();
             else if (act === 'minimize') self.toggleMinimize();
             else if (act === 'maximize') self.toggleMaximize();
-            else if (act === 'playmode') self.togglePlayMode();
             else if (act === 'grid') self.cycleGrid();
             else if (act === 'rowh-out') self.changeRowH(-1);
             else if (act === 'rowh-in') self.changeRowH(1);
@@ -939,15 +919,6 @@
         }
         this._touchPts = {};
         this._pinch = null;
-        // 关闭时若本窗口暂停了主播放, 恢复主编辑器播放状态
-        if (this.playMode === 'local') {
-            try { if (window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll(); } catch (e) {}
-            var h = host();
-            if (this._mainWasPlaying && h && !h.state.isPlaying && window.WebNBS && WebNBS.handlePlayToggle) {
-                WebNBS.handlePlayToggle();
-            }
-            this._mainWasPlaying = false;
-        }
         if (this.root && this.root.parentNode) this.root.parentNode.removeChild(this.root);
         this.root = null;
         removeWin(this);
@@ -1255,7 +1226,6 @@
         this.rafId = requestAnimationFrame(function tick() {
             if (!self.root) { self.rafId = 0; return; }
             if (self.needLayout) self.resizeCanvas();
-            self.stepLocal();
             self.draw();
             self.rafId = requestAnimationFrame(tick);
         });
@@ -1263,122 +1233,19 @@
 
     // 停止渲染循环
     //
-    // 设计: 与 startLoop 对称, 关闭/挂起时冻结循环内的「仅本窗口」播放进度,
-    // 恢复后从冻结位置继续, 不会因长时间停帧而跳拍。
-    // 契约: 未运行时调用安全 (幂等), 同时冻结本地播放。
+    // 设计: 与 startLoop 对称, 关闭/挂起时停止唯一的可见性驱动画面循环。
+    // 契约: 未运行时调用安全 (幂等)。
     SegmentWindow.prototype.stopLoop = function () {
         if (this.rafId) cancelAnimationFrame(this.rafId);
         this.rafId = 0;
-        this.freezeLocal();
-    };
-
-    SegmentWindow.prototype.togglePlayMode = function () {
-        var h = host();
-        if (this.playMode === 'sync') {
-            this.playMode = 'local';
-            // 仅本窗口播放: 暂停主编辑器播放, 避免整首歌同时发声
-            this._mainWasPlaying = !!(h && h.state.isPlaying);
-            if (this._mainWasPlaying && window.WebNBS && WebNBS.handlePlayToggle) WebNBS.handlePlayToggle();
-            this._localPaused = false;
-            this.freezeLocal();
-            this.localTick = 0;
-            this._localBaseTick = 0;
-            this._localPrev = performance.now();
-            try { if (window.AudioEngine && AudioEngine.init) AudioEngine.init(); } catch (e) {}
-        } else {
-            this.playMode = 'sync';
-            this.freezeLocal();
-            this._localPaused = false;
-            try { if (window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll(); } catch (e) {}
-            // 切回同步: 若原本主窗口正在播放, 则恢复主窗口驱动的播放
-            if (this._mainWasPlaying && h && !h.state.isPlaying && window.WebNBS && WebNBS.handlePlayToggle) {
-                WebNBS.handlePlayToggle();
-            }
-            this._mainWasPlaying = false;
-        }
-        this.updateToolButtons();
-        this.syncTexts();
-    };
-
-    SegmentWindow.prototype.toggleLocalPause = function () {
-        if (this.playMode !== 'local') return;
-        this._localPaused = !this._localPaused;
-        if (this._localPaused) {
-            this.freezeLocal();
-            try { if (window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll(); } catch (e) {}
-        } else {
-            this._localPrev = performance.now();
-        }
     };
 
     SegmentWindow.prototype.segDuration = function () {
         return this.seg ? Math.max(1, this.seg.end - this.seg.start) : 1;
     };
 
-    // 「仅本窗口」播放: 不依赖主窗口播放状态, 独立推进并循环发声, 不推进主播放头
-    SegmentWindow.prototype.stepLocal = function () {
-        var h = host();
-        if (!h || !this.seg) return;
-        if (this.playMode !== 'local' || this._localPaused) {
-            if (this._localOn) {
-                this._localBaseTick = this.localTick;
-                this._localOn = false;
-            }
-            return;
-        }
-        var now = performance.now();
-        if (!this._localOn) {
-            this._localOn = true;
-            this._localPrev = now;
-            if (!isFinite(this._localBaseTick)) this._localBaseTick = this.localTick || 0;
-            this.localTick = this._localBaseTick;
-            this._prevLocalTick = this.localTick;
-        }
-        var dt = Math.min(120, now - this._localPrev);
-        this._localPrev = now;
-        var tempo = Math.max(0.01, h.state.tempo || 20);
-        var dur = this.segDuration();
-        var prev = this.localTick;
-        this.localTick += dt * tempo / 1000;
-        if (this.localTick >= dur) {
-            // 循环: 先播放尾部区间, 再从起点开始
-            this.triggerLocalRange(prev, dur);
-            this.localTick = this.localTick % dur;
-            this.triggerLocalRange(0, this.localTick);
-        } else {
-            this.triggerLocalRange(prev, this.localTick);
-        }
-    };
-
-    SegmentWindow.prototype.triggerLocalRange = function (a, b) {
-        if (!window.AudioEngine || !window.AudioEngine.playNote || !this.seg) return;
-        var notes = this.seg.notes || [];
-        if (!this._localSorted || this._localSortedSeg !== this.seg || this._localSortedLen !== notes.length) {
-            this._localSorted = notes.slice().sort(function (x, y) { return (x.rel || 0) - (y.rel || 0); });
-            this._localSortedSeg = this.seg;
-            this._localSortedLen = notes.length;
-        }
-        var list = this._localSorted;
-        for (var i = 0; i < list.length; i++) {
-            var n = list[i];
-            var rel = n.rel || 0;
-            if (rel < a) continue;
-            if (rel >= b) break;
-            try { AudioEngine.playNote(n.instrument, n.key, n.velocity, n.pan); } catch (e) {}
-        }
-    };
-
-    SegmentWindow.prototype.freezeLocal = function () {
-        if (!this._localOn) return;
-        this._localBaseTick = this.localTick;
-        this._localOn = false;
-    };
-
     SegmentWindow.prototype.playheadTick = function () {
         var h = host();
-        if (this.playMode === 'local') {
-            return (this.seg ? (this.seg.start || 0) : 0) + this.localTick;
-        }
         if (!h) return 0;
         if (h.state.isPlaying) {
             var pr = h.state.pianoRoll;
@@ -1394,16 +1261,8 @@
 
     SegmentWindow.prototype.seekToTick = function (tick) {
         var h = host();
-        if (!h) return;
-        var segStart = this.seg ? (this.seg.start || 0) : 0;
-        if (this.playMode === 'local') {
-            var dur = this.segDuration();
-            this.localTick = clamp(tick - segStart, 0, dur);
-            this._localBaseTick = this.localTick;
-            this._localPrev = performance.now();
-        } else if (h.seekToTick) {
-            h.seekToTick(Math.max(0, Math.round(tick)), true);
-        }
+        if (!h || !h.seekToTick) return;
+        h.seekToTick(Math.max(0, Math.round(tick)), true);
     };
 
     // ---------- 坐标换算 ----------
@@ -1499,7 +1358,6 @@
         this._gcache = null;
         this._overlapCache = null;
         this._sceneDirty = true;
-        if (full) this._localSorted = null;
     };
 
     SegmentWindow.prototype.noteZ = function (note) {
@@ -2736,7 +2594,6 @@
     SegmentWindow.prototype.commitEdit = function (noRefresh) {
         var h = host();
         if (!h) return;
-        this._localSorted = null;
         if (this.selection.length) {
             var live = [];
             for (var i = 0; i < this.selection.length; i++) {
@@ -3006,9 +2863,8 @@
             }
             handled = true;
         } else if (k === ' ' || ev.code === 'Space') {
-            // 空格: 本窗口聚焦时切换播放, 不再穿透到主编辑器
-            if (this.playMode === 'local') this.toggleLocalPause();
-            else if (window.WebNBS && WebNBS.handlePlayToggle) WebNBS.handlePlayToggle();
+            // 空格: 与主编辑器共用同一条时间线, 切换全局播放
+            if (window.WebNBS && WebNBS.handlePlayToggle) WebNBS.handlePlayToggle();
             handled = true;
         } else if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') {
             if (this.selection.length) {

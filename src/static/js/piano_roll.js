@@ -615,8 +615,8 @@
         // 音量透明度映射 (0-100 → 不透明-80%)
         this.volumeOpacityEnabled = false;
 
-        // 音符触发时轨道高亮: 总开关默认开 + 子选项(默认开)
-        this.trackHighlightEnabled = true;
+        // 音符触发时轨道高亮: 总开关默认关 + 子选项(默认开)
+        this.trackHighlightEnabled = false;
         this.trackHighlightColorEnabled = true;   // 高亮使用触发音符的音色颜色
         this.trackHighlightPositionMode = 'pitch'; // 高亮中心位置: 'pitch' 按音调(默认) / 'volume' 按音量
         this._trackHighlights = {};               // layer -> [ { startTime, duration, color, volume, key } ] (可并发多个)

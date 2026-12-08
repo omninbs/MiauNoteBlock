@@ -50,6 +50,14 @@
     background: var(--ctrl-fill-hover);
     color: var(--text-primary);
 }
+.prv-btn.active {
+    background: var(--ctrl-accent-fill);
+    color: #06202e;
+}
+.prv-btn.active:hover {
+    background: var(--ctrl-accent-fill);
+    color: #06202e;
+}
 .prv-close:hover {
     background: rgba(255, 90, 90, 0.22);
     color: #ff8a8a;

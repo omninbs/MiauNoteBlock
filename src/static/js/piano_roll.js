@@ -7146,20 +7146,36 @@
         var bcfg = this._getBrushConfig();
         if (bcfg && bcfg.mode === 'sustain') {
             // 延音放置: 默认工具点击同样触发 (内部按配置处理覆盖/缩小/跳过, 走 onNoteGroupAdded)
-            this._placeBrushNote(tick, layer, this.getSelectedKey(), true);
+            var sustainKey = this._selectionTemplate()
+                ? this._selectionTemplate().key : this.getSelectedKey();
+            this._placeBrushNote(tick, layer, sustainKey, true);
             return;
         }
         var noteAt = this._getNoteAt(x, y);
         if (noteAt) return; // 已有音符则不再放置
         if (!this.onNoteAdded) return;
-        var pianoKey = this.getSelectedKey();
+        // 只选中一个音符时以它为模板: 乐器与音高跟着它走
+        var tpl = this._selectionTemplate();
+        var pianoKey = tpl ? tpl.key : this.getSelectedKey();
         var useKey = (pianoKey !== null && pianoKey !== undefined && pianoKey >= 0)
             ? pianoKey : layer;
         this.onNoteAdded({
             tick: tick, layer: layer,
-            instrument: this.currentInstrument,
+            instrument: tpl ? tpl.instrument : this.currentInstrument,
             key: useKey, velocity: this._getPlaceVelocity(), pan: 50, pitch: 0
         });
+    };
+
+    // 只选定一个音符时返回它, 用作后续放置的乐器与音高模板
+    PianoRoll.prototype._selectionTemplate = function() {
+        if (this.segmentsEditMode) return null;
+        var ids = Object.keys(this.selectedNotes || {});
+        if (ids.length !== 1) return null;
+        var notes = this.notes || [];
+        for (var i = 0; i < notes.length; i++) {
+            if (String(notes[i].id) === ids[0]) return notes[i];
+        }
+        return null;
     };
 
     // ============ 创作辅助: 配置注入 ============
@@ -7201,10 +7217,12 @@
             this._placeSustainAt(tick, layer, isStart);
             return;
         }
+        // 只选中一个音符时, 画笔也跟它的乐器与音高
+        var tpl = this._selectionTemplate();
         var note = {
             tick: tick, layer: layer,
-            instrument: this.currentInstrument,
-            key: key,
+            instrument: tpl ? tpl.instrument : this.currentInstrument,
+            key: tpl ? tpl.key : key,
             velocity: this._getPlaceVelocity(), pan: 50, pitch: 0
         };
         if (isStart) {

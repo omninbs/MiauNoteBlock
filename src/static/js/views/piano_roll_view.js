@@ -26,6 +26,8 @@
     var segSelect = null;
     var trackSelect = null;
     var instSelect = null;
+    // 「只看当前乐器」: 默认打开, 关闭后所有乐器按当前乐器样式绘制与编辑
+    var onlyCurrent = true;
 
     function isNum(v) { return typeof v === 'number' && isFinite(v); }
 
@@ -192,6 +194,9 @@
                 '<select class="prv-select" data-role="segment"></select>' +
                 '<select class="prv-select" data-role="track"></select>' +
                 '<select class="prv-select" data-role="instrument"></select>' +
+                '<button type="button" class="prv-btn prv-filter active" data-act="only-current"' +
+                    ' title="只看当前乐器" aria-pressed="true">' +
+                    '<i class="fa-solid fa-filter"></i></button>' +
                 '<span class="prv-spacer"></span>' +
                 '<button type="button" class="prv-btn prv-close" data-act="close" title="关闭">' +
                     '<i class="fa-solid fa-xmark"></i></button>' +
@@ -218,6 +223,7 @@
             if (act) {
                 var a = act.getAttribute('data-act');
                 if (a === 'back' || a === 'close') exitToOrigin();
+                else if (a === 'only-current') setOnlyCurrent(!onlyCurrent);
                 return;
             }
             var sb = e.target.closest ? e.target.closest('[data-scope]') : null;
@@ -265,6 +271,7 @@
         if (segSelect) segSelect.setAttribute('title', t('选择片段'));
         if (trackSelect) trackSelect.setAttribute('title', t('选择轨道'));
         if (instSelect) instSelect.setAttribute('title', t('选择乐器'));
+        updateToggleUI();
         updateTitleForScope();
     }
 
@@ -312,6 +319,30 @@
             if (N.updateInstrumentSelectorUI) N.updateInstrumentSelectorUI();
         }
         if (instSelect) instSelect.value = String(inst);
+        syncPlaybackFilter();
+    }
+
+    // 「只看当前乐器」开关: 只影响钢琴窗的绘制与命中, 不改歌曲数据
+    function setOnlyCurrent(on) {
+        onlyCurrent = !!on;
+        if (win) win.setOnlyCurrent(onlyCurrent);
+        updateToggleUI();
+        syncPlaybackFilter();
+    }
+
+    // 只看当前乐器时只放范围内的音符: 闸门直接取自窗口模型, 不在视图里重算
+    function syncPlaybackFilter() {
+        if (!window.AudioEngine || !AudioEngine.setInstrumentFilter) return;
+        AudioEngine.setInstrumentFilter(win && win.scopeInstrument ? win.scopeInstrument() : null);
+    }
+
+    function updateToggleUI() {
+        if (!root) return;
+        var btn = root.querySelector('[data-act="only-current"]');
+        if (!btn) return;
+        btn.classList.toggle('active', onlyCurrent);
+        btn.setAttribute('aria-pressed', onlyCurrent ? 'true' : 'false');
+        btn.setAttribute('title', t(onlyCurrent ? '只看当前乐器' : '显示所有乐器'));
     }
 
     function populateInstruments() {
@@ -414,6 +445,7 @@
             filterInstrument: isNum(state.currentInstrument) ? state.currentInstrument : 0,
             container: surface,
             title: title,
+            onlyCurrent: onlyCurrent,
             onCommit: scope === 'song' ? commitSong : null,
             onResync: handleResync,
             onClose: handleWinClose
@@ -517,6 +549,7 @@
         if (scope === 'song') openSong();
         else openSegmentById(segId);
         refreshSelectors();
+        syncPlaybackFilter();
         resume();
     }
 
@@ -556,6 +589,7 @@
         }
         destroyWin();
         hideRoot();
+        if (window.AudioEngine && AudioEngine.setInstrumentFilter) AudioEngine.setInstrumentFilter(null);
     }
 
     // 底部状态栏改音色时, 视图内的编辑音色与音域底色同步跟随
@@ -570,6 +604,7 @@
             win.invalidate(true);
         }
         if (instSelect) instSelect.value = String(inst);
+        syncPlaybackFilter();
     });
 
     document.addEventListener('webnbs:languagechange', function () {
@@ -584,6 +619,8 @@
         exit: exit,
         suspend: suspend,
         resume: resume,
+        // Home: 当前乐器范围内的音符铺满画面
+        fit: function () { return !!(win && win.fitToNotes && win.fitToNotes()); },
         scope: function () { return scope; }
     });
 })();

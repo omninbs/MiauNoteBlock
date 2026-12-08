@@ -57,6 +57,8 @@ var _customInstruments = {};
 
 // 音符起音监听列表: 每个真正发声的音符回调一次 (供外部 UI 闪烁提示)
 var _noteStartedListeners = [];
+// 全局乐器收听闸门: null 表示全部可听, 数字表示只放该乐器
+var _instrumentFilter = null;
 
 // 通知所有监听者一个音符已开始发声; 遍历副本, 单个监听者异常不影响音频
 function notifyNoteStarted(instrument, key) {
@@ -882,6 +884,8 @@ function playMinecraftNote(instrument, key, velocity, pan, pitch, layer, when) {
     if (velocity === undefined) velocity = 100;
     if (pan === undefined) pan = 50;
     pitch = pitch || 0;
+    // 只看当前乐器时全局只放这一个乐器, 其他音符不起音也不触发键闪
+    if (_instrumentFilter !== null && Math.floor(instrument) !== _instrumentFilter) return;
 
     // 懒加载 AudioContext
     if (!audioContext) {
@@ -1211,6 +1215,15 @@ function clearCustomInstruments() {
  * @param {Function} fn 回调 (instrument, key)
  * @returns {Function} 注销函数; 已注册过的函数返回空操作
  */
+/**
+ * 只收听指定乐器 (null 恢复全部): 用于钢琴窗「只看当前乐器」不背景放其他乐器
+ * @param {number|null} instrument 乐器编号, 传 null 取消过滤
+ */
+function setInstrumentFilter(instrument) {
+    _instrumentFilter = (typeof instrument === 'number' && isFinite(instrument))
+        ? Math.floor(instrument) : null;
+}
+
 function addNoteStartedListener(fn) {
     if (typeof fn !== 'function') return function() {};
     if (_noteStartedListeners.indexOf(fn) >= 0) return function() {};
@@ -1227,6 +1240,8 @@ window.AudioEngine = {
     playNote: playMinecraftNote,
     // 音符起音监听: 每个真正发声的音符回调 (instrument, key), 返回注销函数
     addNoteStartedListener: addNoteStartedListener,
+    // 乐器收听闸门: 只放指定乐器, 传 null 恢复全部
+    setInstrumentFilter: setInstrumentFilter,
     playNotes: playNotes,
     // 音频轨道: 解码音频文件 + 按绝对时间播放音频块
     decodeAudio: decodeAudio,

@@ -120,6 +120,35 @@
         '选择 (S)': 'Pilih (S)', '画笔 (B)': 'Kuas (B)', '橡皮擦 (E)': 'Penghapus (E)'
     });
 
+    // 钢琴窗「只看当前乐器」开关
+    Object.assign(UI_TEXT['en-US'], {
+        '只看当前乐器': 'Only current instrument', '显示所有乐器': 'Show all instruments'
+    });
+    Object.assign(UI_TEXT['pt-BR'], {
+        '只看当前乐器': 'Somente o instrumento atual', '显示所有乐器': 'Mostrar todos os instrumentos'
+    });
+    Object.assign(UI_TEXT['id-ID'], {
+        '只看当前乐器': 'Hanya instrumen saat ini', '显示所有乐器': 'Tampilkan semua instrumen'
+    });
+    Object.assign(UI_TEXT['ja-JP'], {
+        '只看当前乐器': '現在の楽器のみ', '显示所有乐器': 'すべての楽器を表示'
+    });
+    Object.assign(UI_TEXT['ko-KR'], {
+        '只看当前乐器': '현재 악기만', '显示所有乐器': '모든 악기 표시'
+    });
+    Object.assign(UI_TEXT['es-ES'], {
+        '只看当前乐器': 'Solo el instrumento actual', '显示所有乐器': 'Mostrar todos los instrumentos'
+    });
+    Object.assign(UI_TEXT['ru-RU'], {
+        '只看当前乐器': 'Только текущий инструмент', '显示所有乐器': 'Показать все инструменты'
+    });
+    Object.assign(UI_TEXT['de-DE'], {
+        '只看当前乐器': 'Nur aktuelles Instrument', '显示所有乐器': 'Alle Instrumente anzeigen'
+    });
+    Object.assign(UI_TEXT['fr-FR'], {
+        '只看当前乐器': 'Instrument actuel uniquement', '显示所有乐器': 'Afficher tous les instruments'
+    });
+
     // Shared editor vocabulary used by settings, import dialogs, context menus and
     // dynamically-created controls. Keeping it here lets MutationObserver translate
     // UI added after the initial page load as well.

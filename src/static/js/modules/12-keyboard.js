@@ -993,6 +993,13 @@
                 return;
             }
 
+            // Home: 让当前视图的音符铺满画布 (三个视图共用同一个入口)
+            if (e.key === 'Home' && !isEditableTarget(e.target)) {
+                if (window.WebNBSViews && WebNBSViews.fit) WebNBSViews.fit();
+                e.preventDefault();
+                return;
+            }
+
             // 只读模式: 仅保留播放/停止, 其余编辑快捷键全部忽略
             if (state.readonly) {
                 if (!isEditableTarget(e.target)) {

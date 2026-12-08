@@ -140,6 +140,18 @@
         switchTo(next, { origin: current });
     }
 
+    // Home: 交给当前视图把音符铺满画布; 视图未实现时静默跳过
+    function fit() {
+        var view = views[current];
+        if (!view || typeof view.fit !== 'function') return false;
+        try {
+            return view.fit();
+        } catch (err) {
+            console.error('[views] fit of ' + current + ' failed:', err);
+            return false;
+        }
+    }
+
     function init() {
         if (inited) return;
         inited = true;
@@ -159,6 +171,7 @@
             if (name && view) views[name] = view;
         },
         switchTo: switchTo,
+        fit: fit,
         openPianoSegment: openPianoSegment,
         leavePiano: leavePiano,
         notifySegmentMode: notifySegmentMode,

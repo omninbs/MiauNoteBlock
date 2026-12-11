@@ -443,10 +443,27 @@
         return fallback;
     }
 
+    // ============ 伪延音质量 ============
+
+    // 延音质量 -> 每个重复音符之间留空的 tick 数
+    //
+    // 设计目的: 延音质量描述的是绝对时间间隔, 以 15 tick/s 下中质量留 1 个空位为基准,
+    // 换算到目标歌曲速度, 使同一设置在任意速度下听感一致 (中 ≈ 0.1333s, 低 ≈ 0.2s)。
+    // 契约: max 或无效速度返回 0 (紧贴); 结果夹在 0..64; 速度太慢时允许退化为无空位。
+    function sustainGapTicks(quality, ticksPerSecond) {
+        if (quality !== 'medium' && quality !== 'low') return 0;
+        var tps = Number(ticksPerSecond);
+        if (!isFinite(tps) || tps <= 0) return 0;
+        var periodSeconds = (quality === 'low' ? 3 : 2) / 15;
+        var stepTicks = Math.max(1, Math.round(periodSeconds * tps));
+        return Math.max(0, Math.min(64, stepTicks - 1));
+    }
+
     // ============ 自定义弹窗系统（替代 alert/confirm/prompt） ============
     // 全局唯一活动弹窗栈，支持嵌套
 
     // ---- 导出 ----
+    N.sustainGapTicks = sustainGapTicks;
     N.nbsKeyToMidiNote = nbsKeyToMidiNote;
     N.getNbsKeyPitchLabel = getNbsKeyPitchLabel;
     N.getNbsKeyOctave = getNbsKeyOctave;

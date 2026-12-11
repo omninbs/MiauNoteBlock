@@ -172,7 +172,9 @@
                 loop: song.loop || 0,
                 max_loop_count: song.max_loop_count || 0,
                 loop_start: song.loop_start || 0,
-                solo_layers: Array.isArray(song.solo_layers) ? song.solo_layers.slice() : []
+                solo_layers: Array.isArray(song.solo_layers) ? song.solo_layers.slice() : [],
+                // V6 自定义乐器定义随标签页保存, 批量导出时才能还原名称与音色键
+                customInstruments: JSON.parse(JSON.stringify(song.customInstruments || []))
             },
             tempo: state.tempo,
             currentTick: state.currentTick || 0,

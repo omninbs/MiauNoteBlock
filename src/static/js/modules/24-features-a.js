@@ -689,6 +689,16 @@
             + '<div class="dlg-hint" title="按行处理选中的多个音符，在每行中从选择区间开始点往后填充；填充的音符使用上一个原音符的音调与音色。">'
             + '<i class="fa-solid fa-circle-info"></i><span>按行补齐选中区间，复用前一个音符的音调与音色</span></div>'
             + '<div class="dlg-field">'
+            + '<span class="dlg-label">延音质量</span>'
+            + '<div class="dlg-preset-row" id="sustain-fill-quality">'
+            + '<button type="button" class="dlg-preset active" data-quality="max">最大质量</button>'
+            + '<button type="button" class="dlg-preset" data-quality="medium">中质量</button>'
+            + '<button type="button" class="dlg-preset" data-quality="low">低质量</button>'
+            + '<button type="button" class="dlg-preset" data-quality="custom">自定义</button>'
+            + '</div>'
+            + '<span class="dlg-footnote">中/低质量按当前歌曲速度自动留空，可再手动微调</span>'
+            + '</div>'
+            + '<div class="dlg-field">'
             + '<span class="dlg-label">音符间隔</span>'
             + '<div class="dlg-slider-row">'
             + '<input type="range" id="sustain-fill-interval" class="dlg-slider" min="0" max="64" step="1" value="0">'
@@ -758,6 +768,35 @@
         var minVelValue = wrapper.querySelector('#sustain-fill-minvel-value');
         var meter = wrapper.querySelector('#sustain-fill-meter');
         var presetRow = wrapper.querySelector('#sustain-fill-presets');
+        var qualityRow = wrapper.querySelector('#sustain-fill-quality');
+        var quality = 'max';
+
+        // 延音质量: 中/低质量按当前速度换算留空 tick, 自定义则沿用用户手填的间隔
+        function setQuality(q) {
+            quality = (q === 'medium' || q === 'low') ? q : (q === 'custom' ? 'custom' : 'max');
+            if (qualityRow) {
+                var qbs = qualityRow.querySelectorAll('.dlg-preset');
+                for (var qi = 0; qi < qbs.length; qi++) {
+                    qbs[qi].classList.toggle('active', qbs[qi].getAttribute('data-quality') === quality);
+                }
+            }
+            if (quality !== 'custom') {
+                var gapTicks = (typeof N.sustainGapTicks === 'function')
+                    ? N.sustainGapTicks(quality, state.tempo) : 0;
+                var maxInterval = parseInt(intervalInput.max, 10) || 64;
+                intervalInput.value = String(Math.min(gapTicks, maxInterval));
+                intervalNum.value = String(gapTicks);
+                renderFillPreview();
+            }
+        }
+        if (qualityRow) {
+            var qbsAll = qualityRow.querySelectorAll('.dlg-preset');
+            for (var qi2 = 0; qi2 < qbsAll.length; qi2++) {
+                qbsAll[qi2].addEventListener('click', function() {
+                    setQuality(this.getAttribute('data-quality'));
+                });
+            }
+        }
 
         // 空位太多时省略成文字, 避免预览撑宽弹窗
         function appendGaps(count, keepClass) {
@@ -807,6 +846,8 @@
         function syncPair(rangeEl, numEl) {
             rangeEl.addEventListener('input', function() {
                 numEl.value = rangeEl.value;
+                // 手动改音符间隔即进入自定义质量, 不再被速度换算覆盖
+                if (rangeEl === intervalInput) setQuality('custom');
                 renderFillPreview();
             });
             numEl.addEventListener('input', function() {
@@ -814,6 +855,7 @@
                 if (isNaN(v) || v < 0) v = 0;
                 if (v > 512) v = 512;
                 rangeEl.value = String(Math.min(v, parseInt(rangeEl.max, 10)));
+                if (numEl === intervalNum) setQuality('custom');
                 renderFillPreview();
             });
         }
@@ -858,6 +900,8 @@
                 btn.addEventListener('click', function() {
                     intervalInput.value = String(v);
                     intervalNum.value = String(v);
+                    // 选用具体留空数视为自定义间隔
+                    setQuality('custom');
                     renderFillPreview();
                 });
                 presetRow.appendChild(btn);

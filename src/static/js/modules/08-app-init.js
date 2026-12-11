@@ -421,13 +421,8 @@
         // 录制时音符动画: 现已常开 (原「录制时显示音符动画」开关已移除)
         state.recordingAnimationEnabled = true;
 
-        // NBS 导出版本已移入「导出 NBS」弹窗, 那里会读取/写入 nbs_export_version
-        try {
-            var savedExportVer = parseInt(localStorage.getItem('nbs_export_version'), 10);
-            if (savedExportVer === 4 || savedExportVer === 5 || savedExportVer === 6) {
-                window.NBS_EXPORT_VERSION = savedExportVer;
-            }
-        } catch (e) {}
+        // NBS 导出版本固定以 V6 为默认, 不再读取旧版设置留下的 nbs_export_version,
+        // 否则残留的 4/5 会静默覆盖新默认值 (界面上已没有切换入口)
 
         // 音量透明度开关 (默认开启)
         var volOpacityChk = $('settings-volume-opacity');

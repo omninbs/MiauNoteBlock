@@ -1058,23 +1058,29 @@
             loRel = 0;
             hiRel = Math.max(1, this.segDuration());
         }
-        if (isFinite(loAxis)) {
-            // 轴贴着内容收缩; 越界音符所在行也保留, 不会因适配而消失
-            this.minKey = this.absolute ? loAxis - 1 : Math.max(0, loAxis - 1);
-            this.maxKey = this.absolute ? hiAxis + 1 : Math.min(87, hiAxis + 1);
-        } else if (this.absolute) {
-            var bounds = this.absoluteAxisBounds();
-            this.minKey = bounds.lo;
-            this.maxKey = bounds.hi;
+        // 琴键范围: 绝对轴固定完整 88 键, 非绝对轴贴内容; 适配只改行高与滚动位置
+        var fitLo = isFinite(loAxis) ? loAxis : ABSOLUTE_MIN;
+        var fitHi = isFinite(hiAxis) ? hiAxis : ABSOLUTE_MAX;
+        if (this.absolute) {
+            var abs = this.absoluteAxisBounds();
+            this.minKey = abs.lo;
+            this.maxKey = abs.hi;
+        } else if (isFinite(loAxis)) {
+            this.minKey = Math.max(0, loAxis - 1);
+            this.maxKey = Math.min(87, hiAxis + 1);
         }
-        var rows = Math.max(1, this.maxKey - this.minKey + 1);
+        var rows = this.absolute
+            ? Math.max(1, fitHi - fitLo + 1)
+            : Math.max(1, this.maxKey - this.minKey + 1);
         var viewH = Math.max(60, this.ch - this.stageTop());
         var availW = Math.max(80, this.cw - KEYBAR_W);
         // 四周留白按视口比例, 只留一个小地板值防止极小窗口贴边
         var padX = Math.max(8, availW * 0.05);
         var padY = Math.max(8, viewH * 0.05);
         this.rowH = clamp((viewH - 2 * padY) / rows, ROW_H_MIN, ROW_H_MAX);
-        this.scrollY = Math.round((rows * this.rowH - viewH) / 2);
+        // 滚动到内容中心, 而不是整条轴的中心
+        var centerAxis = (fitLo + fitHi) / 2;
+        this.scrollY = (this.maxKey - centerAxis) * this.rowH - viewH / 2 + this.rowH / 2;
         this.pxPerTick = clamp((availW - 2 * padX) / Math.max(1, hiRel - loRel + 1), 0.5, 48);
         this.viewStart = (this.seg.start || 0) + loRel - padX / this.pxPerTick;
         this.clampScrollY();
@@ -1231,28 +1237,19 @@
         this.invalidate(true);
     };
 
-    // 绝对轴范围: 只看当前乐器时贴合它的音符, 关闭时并入所有乐器音域的叠加
-    // 轴范围只由范围决定: 开关开时贴当前乐器的音符/音域, 关时取所有乐器的并集
-    // 设计: 轴不预设 88 键底色, 否则开关开启也回不到当前乐器; 越界音符仍参与取范围。
-    // 契约: 范围内没有音符时退回当前乐器音域带, 再退回真实 88 键。
+    // 绝对轴的绘制范围: 始终包含完整 88 键, 再并入越界音符所在行。
+    // 设计: 左侧琴键默认展示最小到最大范围, 不随歌曲音域收缩;
+    //       越界音符仍需可见, 因此两端只扩不缩。
+    // 契约: 返回 { lo, hi }, lo <= ABSOLUTE_MIN, hi >= ABSOLUTE_MAX。
     SegmentWindow.prototype.absoluteAxisBounds = function () {
         var notes = (this.seg && this.seg.notes) || [];
-        var scope = this.scopeInstrument();
-        var lo = Infinity, hi = -Infinity;
+        var lo = ABSOLUTE_MIN, hi = ABSOLUTE_MAX;
         for (var i = 0; i < notes.length; i++) {
-            var n = notes[i];
-            if (scope !== null && (isNum(n.instrument) ? Math.floor(n.instrument) : 0) !== scope) continue;
-            var a = this.axisOfNote(n);
-            lo = Math.min(lo, a - 2);
-            hi = Math.max(hi, a + 2);
-            if (scope !== null) continue;
-            var band = instrumentBand(n.instrument);
-            if (band) { lo = Math.min(lo, band.lo); hi = Math.max(hi, band.hi); }
+            var a = this.axisOfNote(notes[i]);
+            if (a < lo) lo = a;
+            if (a > hi) hi = a;
         }
-        if (isFinite(lo)) return { lo: lo, hi: hi };
-        var own = scope !== null ? instrumentBand(scope) : null;
-        if (own) return { lo: own.lo - 2, hi: own.hi + 2 };
-        return { lo: ABSOLUTE_MIN, hi: ABSOLUTE_MAX };
+        return { lo: lo, hi: hi };
     };
 
     SegmentWindow.prototype.ensureAxisCoversNotes = function () {
@@ -2041,6 +2038,10 @@
                 ctx.textAlign = 'left';
                 ctx.textBaseline = 'middle';
                 ctx.fillStyle = illegal ? '#ff8b8b' : 'rgba(255,255,255,0.92)';
+                // 轻微阴影让文字在相近底色上也能读清, 不额外占位
+                ctx.shadowColor = 'rgba(0,0,0,0.55)';
+                ctx.shadowBlur = 2;
+                ctx.shadowOffsetY = 1;
                 ctx.fillText(this.axisLabel(g.key), x + 3, y + (this.rowH - 1) / 2);
                 ctx.restore();
             }
@@ -2364,6 +2365,8 @@
     };
 
     // ---------- 触屏双指缩放 (Pointer Events) ----------
+    // 双指自由缩放: 横向间距比例控制时间轴, 纵向间距比例控制行高, 中点位移同时平移视图。
+    // 不锁定主轴, 任一方向的手指位移都会立即作用于对应轴, 与手指实时跟手。
     SegmentWindow.prototype.beginPinch = function () {
         var ids = Object.keys(this._touchPts);
         if (ids.length < 2) return;
@@ -2371,11 +2374,9 @@
         var r = this.canvas.getBoundingClientRect();
         this._pinch = {
             ids: [ids[0], ids[1]],
-            dx0: Math.max(1, Math.abs(a.x - b.x)),
-            dy0: Math.max(1, Math.abs(a.y - b.y)),
-            dx: Math.abs(a.x - b.x),
-            dy: Math.abs(a.y - b.y),
-            axis: null,
+            // 实时间距; 小于阈值时只更新基线不缩放, 避免除数极小导致缩放爆走
+            lastDx: Math.abs(a.x - b.x),
+            lastDy: Math.abs(a.y - b.y),
             cx: (a.x + b.x) / 2 - r.left,
             cy: (a.y + b.y) / 2 - r.top
         };
@@ -2394,7 +2395,7 @@
         this._sceneDirty = true;
     };
 
-    // 双指移动只记录比例, 不实时改动视图; 松手时按最终比例一次性应用
+    // 双指移动: 两轴各自按间距比例实时缩放, 中点位移实时平移
     SegmentWindow.prototype.onPinchMove = function (ev) {
         var p = this._pinch;
         if (!p) return;
@@ -2405,28 +2406,29 @@
         if (!a || !b) return;
         ev.preventDefault();
         var dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
-        // 按位移变化量判定主导轴, 一次手势只缩放一个方向, 互不串扰
-        if (!p.axis) {
-            var chX = Math.abs(dx - p.dx0), chY = Math.abs(dy - p.dy0);
-            if (Math.max(chX, chY) > 8) p.axis = chX >= chY ? 'x' : 'y';
-        }
-        p.dx = dx;
-        p.dy = dy;
         var r = this.canvas.getBoundingClientRect();
-        p.cx = (a.x + b.x) / 2 - r.left;
-        p.cy = (a.y + b.y) / 2 - r.top;
-    };
-
-    SegmentWindow.prototype.applyPinch = function () {
-        var p = this._pinch;
-        if (!p || !p.axis) return;
-        if (p.axis === 'x') {
-            var fx = p.dx / p.dx0;
-            if (fx > 0.05 && Math.abs(fx - 1) > 0.01) this.zoomTicks(fx, p.cx);
-        } else {
-            var fy = p.dy / p.dy0;
-            if (fy > 0.05 && Math.abs(fy - 1) > 0.01) this.setRowH(this.rowH * fy, p.cy);
+        var cx = (a.x + b.x) / 2 - r.left;
+        var cy = (a.y + b.y) / 2 - r.top;
+        // 横向缩放
+        if (dx >= 8 && p.lastDx >= 8) {
+            var fx = dx / p.lastDx;
+            if (Math.abs(fx - 1) > 0.002) this.zoomTicks(fx, cx);
         }
+        p.lastDx = dx;
+        // 纵向缩放
+        if (dy >= 8 && p.lastDy >= 8) {
+            var fy = dy / p.lastDy;
+            if (Math.abs(fy - 1) > 0.002) this.setRowH(this.rowH * fy, cy);
+        }
+        p.lastDy = dy;
+        // 中点位移 → 平移视图 (缩放后按新的像素比例换算)
+        var panX = cx - p.cx, panY = cy - p.cy;
+        if (Math.abs(panX) > 0.5) this.viewStart -= panX / Math.max(0.0001, this.pxPerTick);
+        if (Math.abs(panY) > 0.5) this.scrollY -= panY;
+        this.clampScrollY();
+        p.cx = cx;
+        p.cy = cy;
+        this._sceneDirty = true;
     };
 
     // 横向 tick 密度缩放, 以鼠标/手指 X 为锚点
@@ -2445,10 +2447,10 @@
         if (this._touchPts[ev.pointerId]) delete this._touchPts[ev.pointerId];
         if (!this._pinch) return;
         if (Object.keys(this._touchPts).length >= 2) return;
-        // 最后一根手指抬起: 一次性应用双指缩放结果
-        this.applyPinch();
+        // 最后一根手指抬起: 手势已在移动中实时生效, 这里只清理状态
         this._pinch = null;
         this._touchPts = {};
+        this._sceneDirty = true;
     };
 
     // 双指期间清理单指拖拽的残留状态 (用于触摸开始时打断编辑)

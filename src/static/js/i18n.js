@@ -130,24 +130,9 @@
     Object.assign(UI_TEXT['id-ID'], {
         '只看当前乐器': 'Hanya instrumen saat ini', '显示所有乐器': 'Tampilkan semua instrumen'
     });
-    Object.assign(UI_TEXT['ja-JP'], {
-        '只看当前乐器': '現在の楽器のみ', '显示所有乐器': 'すべての楽器を表示'
-    });
-    Object.assign(UI_TEXT['ko-KR'], {
-        '只看当前乐器': '현재 악기만', '显示所有乐器': '모든 악기 표시'
-    });
-    Object.assign(UI_TEXT['es-ES'], {
-        '只看当前乐器': 'Solo el instrumento actual', '显示所有乐器': 'Mostrar todos los instrumentos'
-    });
-    Object.assign(UI_TEXT['ru-RU'], {
-        '只看当前乐器': 'Только текущий инструмент', '显示所有乐器': 'Показать все инструменты'
-    });
-    Object.assign(UI_TEXT['de-DE'], {
-        '只看当前乐器': 'Nur aktuelles Instrument', '显示所有乐器': 'Alle Instrumente anzeigen'
-    });
-    Object.assign(UI_TEXT['fr-FR'], {
-        '只看当前乐器': 'Instrument actuel uniquement', '显示所有乐器': 'Afficher tous les instruments'
-    });
+
+    // 其它语言的词条必须等 addLocale 建好字典后再补, 否则会静默丢失
+
 
     // Shared editor vocabulary used by settings, import dialogs, context menus and
     // dynamically-created controls. Keeping it here lets MutationObserver translate
@@ -477,6 +462,25 @@
         '全选': '모두 선택', '取消选择': '선택 해제', '复制': '복사', '剪切': '잘라내기', '粘贴': '붙여넣기', '删除': '삭제', '更改乐器': '악기 변경', '更改音量': '음량 변경',
         '静音': '음소거', '取消静音': '음소거 해제', '独奏': '솔로', '取消独奏': '솔로 해제', '删除音轨': '트랙 삭제', '上移轨道': '트랙 위로', '下移轨道': '트랙 아래로', '音量:': '음량:', '关闭': '닫기'
     }, ['하프', '더블 베이스', '베이스 드럼', '스네어 드럼', '클릭', '기타', '플루트', '종', '차임', '실로폰', '철 실로폰', '카우벨', '디저리두', '비트', '밴조', '플링', '구리 뿔피리', '노출된 구리 뿔피리', '풍화된 구리 뿔피리', '산화된 구리 뿔피리']);
+
+    Object.assign(UI_TEXT['ja-JP'], {
+        '只看当前乐器': '現在の楽器のみ', '显示所有乐器': 'すべての楽器を表示'
+    });
+    Object.assign(UI_TEXT['ko-KR'], {
+        '只看当前乐器': '현재 악기만', '显示所有乐器': '모든 악기 표시'
+    });
+    Object.assign(UI_TEXT['es-ES'], {
+        '只看当前乐器': 'Solo el instrumento actual', '显示所有乐器': 'Mostrar todos los instrumentos'
+    });
+    Object.assign(UI_TEXT['ru-RU'], {
+        '只看当前乐器': 'Только текущий инструмент', '显示所有乐器': 'Показать все инструменты'
+    });
+    Object.assign(UI_TEXT['de-DE'], {
+        '只看当前乐器': 'Nur aktuelles Instrument', '显示所有乐器': 'Alle Instrumente anzeigen'
+    });
+    Object.assign(UI_TEXT['fr-FR'], {
+        '只看当前乐器': 'Instrument actuel uniquement', '显示所有乐器': 'Afficher tous les instruments'
+    });
 
     function normalize(locale) {
         if (typeof locale !== 'string') return null;
@@ -4711,6 +4715,14 @@
         '延音': 'Sustain',
         '延音处理': 'Sustain handling',
         '带音量变化的延音': 'Sustain with volume changes',
+        '延音质量': 'Sustain quality',
+        '最大质量': 'Maximum quality',
+        '中质量': 'Medium quality',
+        '低质量': 'Low quality',
+        '最大质量不留空；中/低质量按歌曲速度在重复音符之间留空，速度太慢时自动退化为不留空':
+            'Maximum quality leaves no gaps; medium and low quality add gaps between repeated notes scaled to the song tempo, and fall back to no gaps at slow tempos',
+        '中/低质量按当前歌曲速度自动留空，可再手动微调':
+            'Medium and low quality leave gaps scaled to the current song tempo; you can still fine-tune them manually',
         '片段结构': 'Segment structure',
         '自动分割片段': 'Auto-split segments',
         '查找并分割重复片段': 'Find and split repeated segments',

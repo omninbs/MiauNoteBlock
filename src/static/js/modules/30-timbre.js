@@ -1368,6 +1368,8 @@ function buildTimbreFittingRows(info) {
             sustain_volume_fade: $('midi-sustain-volume-fade')
                 ? $('midi-sustain-volume-fade').checked
                 : (N.shared._midiSustainVolumeFade !== false),
+            // 延音质量: max 紧贴 / medium 留 1 空位 / low 留 2 空位 (以 15tps 为基准)
+            sustain_quality: $('midi-sustain-quality') ? $('midi-sustain-quality').value : 'max',
             snap_enabled: $('midi-snap-enabled') ? $('midi-snap-enabled').checked : false,
             snap_beat: $('midi-snap-beat') ? parseInt($('midi-snap-beat').value) : 4,
             // 音域处理模式: 0=不应用, 1=单独音符归一法, 2=整体八度偏移法, 3=整体半音偏移法

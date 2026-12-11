@@ -132,12 +132,7 @@
             var byNo = {};
             for (var ci = 0; ci < lib.length; ci++) byNo[lib[ci].instrument] = lib[ci];
             for (var s = 0; s < slotCount; s++) {
-                var instNumber = 20 + s;
-                var def = byNo[instNumber] || null;
-                customInstruments.push(def ? {
-                    instrument: instNumber, name: def.name, file: def.file, sound: def.file,
-                    pitch: def.pitch, pressKey: 45
-                } : null);
+                customInstruments.push(resolveExportSlotDefinition(s, byNo, meta.customInstruments));
             }
         }
         var soloLayers = Array.isArray(meta.solo_layers) ? meta.solo_layers.slice() : [];
@@ -427,6 +422,38 @@
         return out;
     }
 
+    // 导出槽位定义: 本地音色库优先, 回退到打开文件时读到的 V6 定义
+    //
+    // 设计目的: 打开外部 V6 工程后本地即使没有对应采样, 重新导出也应保留原工程的
+    // 名称、音色基准键与按琴键标记, 而不是把自定义乐器信息丢成空槽。
+    // 契约: slotIndex 从 0 起 (= 文件中的 instrument 20 + slotIndex); 无定义返回 null。
+    function resolveExportSlotDefinition(slotIndex, libByNo, fileDefs) {
+        var instNumber = 20 + slotIndex;
+        var local = libByNo[instNumber];
+        if (local) {
+            return {
+                instrument: instNumber, name: local.name || '', file: local.file || '',
+                sound: local.file || '', pitch: local.pitch, pressKey: 1
+            };
+        }
+        var defs = Array.isArray(fileDefs)
+            ? fileDefs
+            : ((state.song && Array.isArray(state.song.customInstruments)) ? state.song.customInstruments : []);
+        for (var i = 0; i < defs.length; i++) {
+            var def = defs[i];
+            if (!def) continue;
+            var num = (def.instrument === undefined) ? (20 + i) : def.instrument;
+            if (num !== instNumber) continue;
+            var file = def.file || def.sound || '';
+            return {
+                instrument: instNumber, name: def.name || '', file: file, sound: file,
+                pitch: (typeof def.pitch === 'number') ? def.pitch : 45,
+                pressKey: def.pressKey ? 1 : 0
+            };
+        }
+        return null;
+    }
+
     // 组装导出用的歌曲数据 (NBS 与作品包共用): 含 v6 自定义乐器槽位表
     function buildExportSongData(input) {
         // 收集作品使用的自定义音色 (instrument >= 20), 构建 v6 槽位表
@@ -443,16 +470,7 @@
             var byNo = {};
             for (var li = 0; li < lib.length; li++) byNo[lib[li].instrument] = lib[li];
             for (var s = 0; s < slotCount; s++) {
-                var instNumber = 20 + s;
-                var def = byNo[instNumber] || null;
-                customInstruments.push(def ? {
-                    instrument: instNumber,
-                    name: def.name,
-                    file: def.file,
-                    sound: def.file,
-                    pitch: def.pitch,
-                    pressKey: 45
-                } : null);
+                customInstruments.push(resolveExportSlotDefinition(s, byNo));
             }
         }
 

@@ -15,12 +15,9 @@
 // 常量
 // ====================================================================
 
-var NBS_VERSION = 5;
-
-// 导出版本号设置 (可通过设置面板修改, 但含新乐器时强制 V6)
-// V5: 仅支持 0-15 号 vanilla 乐器
-// V6: 支持 0-19 号 vanilla 乐器 (含铜号角系列)
-window.NBS_EXPORT_VERSION = 5;
+// 导出版本号: 默认 V6 (内置乐器 0-19 含铜号角系列, 自定义槽位 20-255 完整保存)
+// V5 仅保留给显式降级的调用方; 含铜号角或自定义音色时仍强制 V6
+window.NBS_EXPORT_VERSION = 6;
 
 // GM Program 音色映射表 (128 项)
 // 每项: [name, main, octave_offset, high_sub, low_sub, sustain]
@@ -1033,24 +1030,49 @@ function _parseNBS(arrayBuffer) {
         });
     }
 
-    // ---- Custom Instruments (v6) ----
-    // 槽位 i 对应 instrument = 20 + i; 空槽(名称为空)视为未使用
+    // ---- Custom Instruments (官方 Part 4, 自 v1 起可选存在) ----
+    // 官方规范: v4/v5/v6 字段完全相同, v6 仅把内置乐器数 16 改成 20;
+    // 自定义乐器在文件中的编号 = header 的内置乐器数 + 槽位, 本项目内部统一从 20 起。
+    // press key 是 0/1 布尔 (钢琴经过时是否自动按下), 不是音高。
     var customInstruments = [];
-    if (version >= 6) {
-        var ciCount = reader.readByte();
-        for (var cii = 0; cii < ciCount; cii++) {
-            var ciName = reader.readString();
-            var ciFile = reader.readString();
-            var ciPitch = reader.readByte();
-            var ciPressKey = reader.readByte();
-            customInstruments.push({
-                instrument: 20 + cii,
-                name: ciName,
-                file: ciFile,
-                sound: ciFile,
-                pitch: ciPitch,
-                pressKey: ciPressKey
-            });
+    var customBase = version > 0 ? vanillaInstruments : 10;
+    // header 的默认乐器数就是自定义乐器的起始编号 (v4/v5=16, v6=20);
+    // 只有 0 等非法值才回退到规范值, 更高基数保持原样, 避免把自定义编号读错
+    if (!(customBase >= 1)) customBase = version >= 6 ? 20 : 16;
+    var hasCustomBlock = version >= 1 && reader.pos < reader.length;
+    if (hasCustomBlock) {
+        try {
+            var ciCount = reader.readByte();
+            for (var cii = 0; cii < ciCount; cii++) {
+                var ciName = reader.readString();
+                var ciFile = reader.readString();
+                var ciPitch = reader.readByte();
+                var ciPressKey = reader.readByte();
+                customInstruments.push({
+                    instrument: customBase + cii,
+                    name: ciName,
+                    file: ciFile,
+                    sound: ciFile,
+                    pitch: ciPitch,
+                    pressKey: ciPressKey === 1 ? 1 : 0
+                });
+            }
+        } catch (ciErr) {
+            // 尾部数据不构成完整的自定义乐器块: 视为没有该可选部分, 不影响主数据
+            customInstruments = [];
+            hasCustomBlock = false;
+        }
+    }
+    // 旧版 (v4/v5) 自带 16 个内置乐器, 其自定义编号从 16 起;
+    // 统一改写到本项目的 20 基址, 避免与 v6 的铜号角 16-19 冲突。
+    // 基数已是 20 或更高 (未来格式) 时保持文件原编号, 不做负向平移。
+    if (hasCustomBlock && customBase < 20) {
+        var _shift = 20 - customBase;
+        for (var csi = 0; csi < customInstruments.length; csi++) {
+            customInstruments[csi].instrument += _shift;
+        }
+        for (var nsi = 0; nsi < notes.length; nsi++) {
+            if (notes[nsi].instrument >= customBase) notes[nsi].instrument += _shift;
         }
     }
 
@@ -1118,8 +1140,11 @@ function _writeNBS(songData) {
         songLength += 1;
     }
 
-    // 含新乐器 (>=16) 强制 V6; 否则使用设置中的版本 (默认 V5)
-    var version = hasNewInstruments ? 6 : (window.NBS_EXPORT_VERSION || 5);
+    // 默认写出 V6; 仅当调用方显式把 NBS_EXPORT_VERSION 设为 4/5 时才降级,
+    // 且含新乐器 (铜号角或自定义槽位) 时无论设置如何都强制 V6, 否则编号无法还原
+    var requestedVersion = (window.NBS_EXPORT_VERSION === 4 || window.NBS_EXPORT_VERSION === 5)
+        ? window.NBS_EXPORT_VERSION : 6;
+    var version = hasNewInstruments ? 6 : requestedVersion;
     var vanillaCount = version >= 6 ? 20 : 16;
 
     var layers = songData.layers || [];
@@ -1291,16 +1316,28 @@ function _writeNBS(songData) {
     // ---- Custom Instruments (v6) ----
     // songData.customInstruments: 数组(长度=槽位数), 槽位 i 对应 instrument = 20+i
     // 元素: {instrument,name,file,sound,pitch,pressKey} (或缺省表示空槽)
-    // 数量 = 最大使用槽位 + 1, 保证 NoteBlockStudio 序号对齐
-    if (version >= 6 && songData.customInstruments
-        && Array.isArray(songData.customInstruments) && songData.customInstruments.length > 0) {
-        writer.wByte(songData.customInstruments.length);
-        for (var cii3 = 0; cii3 < songData.customInstruments.length; cii3++) {
-            var ciDef = songData.customInstruments[cii3];
+    // 数量 = 最大使用槽位 + 1, 保证 NoteBlockStudio 序号对齐; v6 官方上限 236 (20..255)
+    // pressKey 是 0/1 布尔, 不是音高; pitch 才是音色基准键 (Sound key, 0-87)
+    if (version >= 6) {
+        var ciArr = (songData.customInstruments && Array.isArray(songData.customInstruments))
+            ? songData.customInstruments.slice() : [];
+        // 防御: 音符引用了槽位但调用方没给定义时, 补空槽, 避免其它软件读到越界编号
+        var maxUsedCustom = -1;
+        for (var cni = 0; cni < notes.length; cni++) {
+            var cno = notes[cni].instrument;
+            if (cno >= 20 && cno > maxUsedCustom) maxUsedCustom = cno;
+        }
+        var needSlots = maxUsedCustom >= 20 ? Math.min(maxUsedCustom - 19, 236) : 0;
+        while (ciArr.length < needSlots) ciArr.push(null);
+        if (ciArr.length > 236) ciArr = ciArr.slice(0, 236);
+        writer.wByte(ciArr.length);
+        for (var cii3 = 0; cii3 < ciArr.length; cii3++) {
+            var ciDef = ciArr[cii3];
             var ciName = (ciDef && (ciDef.name || '')) || '';
             var ciFile = (ciDef && (ciDef.file || ciDef.sound || '')) || '';
             var ciPitch = (ciDef && typeof ciDef.pitch === 'number') ? _clamp(ciDef.pitch, 0, 87) : 45;
-            var ciPress = (ciDef && typeof ciDef.pressKey === 'number') ? _clamp(ciDef.pressKey, 0, 87) : 45;
+            var ciPress = (ciDef && ciDef.pressKey !== undefined && ciDef.pressKey !== null)
+                ? (ciDef.pressKey ? 1 : 0) : 1;
             writer.wString(ciName);
             writer.wString(ciFile);
             writer.wByte(ciPitch);
@@ -2103,6 +2140,8 @@ function _convertMidiToNBS(arrayBuffer, settings) {
     var sustainTracks = settings.sustain_tracks || [];
     // 带音量变化的延音 (默认开启; 关闭时保持旧的等音量重复音符行为)
     var sustainVolumeFade = settings.sustain_volume_fade !== false;
+    // 延音质量: max 紧贴 / medium 留 1 空位 (15tps) / low 留 2 空位 (15tps)
+    var sustainQuality = settings.sustain_quality || 'max';
     var excludedTracks = settings.excluded_tracks || [];
 
     // 转 Set
@@ -2439,6 +2478,14 @@ function _convertMidiToNBS(arrayBuffer, settings) {
             var tempoRaw = enda / midiSonglengthSeconds;
             songTempo = Math.max(5.0, Math.min(655.0, tempoRaw));
             songTempo = Math.round(songTempo);
+        }
+    }
+
+    // ---- 延音重复步长 (tick): 质量按歌曲速度换算, 最大质量始终为 1 (不留空) ----
+    var sustainStepTicks = 1;
+    if (sustainQuality === 'medium' || sustainQuality === 'low') {
+        if (window.WebNBS && typeof window.WebNBS.sustainGapTicks === 'function') {
+            sustainStepTicks = 1 + window.WebNBS.sustainGapTicks(sustainQuality, songTempo);
         }
     }
 
@@ -2984,7 +3031,7 @@ function _convertMidiToNBS(arrayBuffer, settings) {
                     if (shouldSustain) {
                         var effLen2 = Math.max(2, noteLength);
                         var slotNoteMs = effLen2 * sustainMsPerTick;
-                        for (var st2 = 1; st2 < effLen2; st2++) {
+                        for (var st2 = 1; st2 < effLen2; st2 += sustainStepTicks) {
                             var targetTick2 = nbsTick + st2;
                             if (targetTick2 > maxNbsTick + 100) break;
                             var slotSustainVelocity = slotVelocity;
@@ -3048,7 +3095,7 @@ function _convertMidiToNBS(arrayBuffer, settings) {
         if (shouldSustain) {
             var effectiveLength = Math.max(2, noteLength);
             var mainNoteMs = effectiveLength * sustainMsPerTick;
-            for (var sustainTick = 1; sustainTick < effectiveLength; sustainTick++) {
+            for (var sustainTick = 1; sustainTick < effectiveLength; sustainTick += sustainStepTicks) {
                 var targetTick = nbsTick + sustainTick;
                 if (targetTick > maxNbsTick + 100) break;
                 var sustainVelocity = velocity;

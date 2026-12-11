@@ -333,12 +333,10 @@
         this._pinchMidX = 0;
         this._pinchMidY = 0;
         this._touchMoved = false;
-        // 双指分轴缩放状态: 横向间距 -> 每 tick 像素, 纵向间距 -> 行高
-        this._pinchDX0 = 0;
-        this._pinchDY0 = 0;
+        // 双指缩放状态: 两指间距决定整体缩放 (NBS) / 分轴间距决定分轴缩放 (片段)
+        this._pinchLastDist = 0;
         this._pinchLastDX = 0;
         this._pinchLastDY = 0;
-        this._pinchAxis = null;
         // 触屏长按片段打开全屏
         this._segLongPressTimer = null;
         this._segLongPressFired = false;
@@ -3409,11 +3407,16 @@
     };
 
     // Alt+滚轮: 等比调整所有片段轨道高度
-    PianoRoll.prototype._segScaleLaneHeights = function(factor) {
+    PianoRoll.prototype._segScaleLaneHeights = function(factor, anchorY) {
         var lanes = this.segmentLanes || [];
+        var areaTop = this.getSegmentAreaTop();
+        // 双指缩放以中点为锚点: 先记下该屏幕位置对应的轨道内容偏移, 缩放后还原
+        var anchored = (anchorY !== undefined && anchorY !== null && isFinite(anchorY));
+        var contentY = anchored ? (anchorY - areaTop + (this._segScrollY || 0)) : 0;
         for (var i = 0; i < lanes.length; i++) {
             lanes[i].height = Math.max(28, Math.min(180, lanes[i].height * factor));
         }
+        if (anchored) this._segScrollY = contentY * factor + areaTop - anchorY;
         this._segClampScroll();
         if (typeof this.onSegmentLaneHeightChange === 'function') this.onSegmentLaneHeightChange();
         this._fullRedrawNeeded = true;
@@ -5990,12 +5993,12 @@
             this._touchMoved = false;
             var t1 = e.touches[0], t2 = e.touches[1];
             var dx = t1.clientX - t2.clientX, dy = t1.clientY - t2.clientY;
-            this._pinchDist = Math.sqrt(dx * dx + dy * dy);
-            // 自由缩放: 同时记录横/纵间距, 移动时两个方向各自按比例缩放 (无主轴锁定)
-            this._pinchDX0 = Math.max(1, Math.abs(dx));
-            this._pinchDY0 = Math.max(1, Math.abs(dy));
-            this._pinchLastDX = this._pinchDX0;
-            this._pinchLastDY = this._pinchDY0;
+            var dist = Math.sqrt(dx * dx + dy * dy);
+            this._pinchDist = dist;
+            // 自由缩放基线: 两指间距过小时只记录基线不缩放, 避免除数极小导致缩放爆走
+            this._pinchLastDist = dist;
+            this._pinchLastDX = Math.abs(dx);
+            this._pinchLastDY = Math.abs(dy);
             var rect = this.canvas.getBoundingClientRect();
             this._pinchMidX = (t1.clientX + t2.clientX) / 2 - rect.left;
             this._pinchMidY = (t1.clientY + t2.clientY) / 2 - rect.top;
@@ -6325,21 +6328,26 @@
             var cx = (t1.clientX + t2.clientX) / 2 - rect.left;
             var cy = (t1.clientY + t2.clientY) / 2 - rect.top;
             var dxAbs = Math.abs(dx), dyAbs = Math.abs(dy);
-            // 自由缩放: 横向间距比例 → 时间轴缩放, 纵向间距比例 → 行高缩放。
-            // 两个方向相互独立 (无主轴锁定), 各自变化超过 2px 才应用, 避免抖动。
-            var lastDX = this._pinchLastDX || 1;
-            var lastDY = this._pinchLastDY || 1;
-            if (Math.abs(dxAbs - lastDX) > 2) {
-                var fx = dxAbs / Math.max(1, lastDX);
+            // 自由缩放: 两轴各自按手指间距比例缩放, 不锁定主轴、不做轴向判定。
+            // 间距过小时先只更新基线, 等两指分开后再按真实比例缩放, 避免缩放爆走。
+            if (this.segmentsEditMode) {
+                if (dxAbs >= 8 && this._pinchLastDX >= 8) {
+                    var fx = dxAbs / this._pinchLastDX;
+                    if (Math.abs(fx - 1) > 0.002) this.zoomSegment(fx, cx);
+                }
                 this._pinchLastDX = dxAbs;
-                if (this.segmentsEditMode) this.zoomSegment(fx);
-                else this._pinchZoomHorizontal(fx, cx, cy, true);
-            }
-            if (Math.abs(dyAbs - lastDY) > 2) {
-                var fy = dyAbs / Math.max(1, lastDY);
+                if (dyAbs >= 8 && this._pinchLastDY >= 8) {
+                    var fy = dyAbs / this._pinchLastDY;
+                    if (Math.abs(fy - 1) > 0.002) this.zoomSegmentLanes(fy, cy);
+                }
                 this._pinchLastDY = dyAbs;
-                if (this.segmentsEditMode) this.zoomSegmentLanes(fy);
-                else this.setZoomAxis('y', fy, cx, cy);
+            } else {
+                // NBS 模式: 只允许整体缩放, 音符始终保持正方形; 缩放比例 = 两指间距比例
+                if (dist >= 12 && this._pinchLastDist >= 12) {
+                    var f = dist / this._pinchLastDist;
+                    if (Math.abs(f - 1) > 0.002) this._pinchZoomUniform(f, cx, cy);
+                }
+                this._pinchLastDist = dist;
             }
             this._pinchDist = dist;
             var panX = this._lastTouchX - cx, panY = this._lastTouchY - cy;
@@ -6815,9 +6823,7 @@
         if (this._touchMode === 'zoom') {
             this._touchMode = 'none';
             this._pinchDist = 0;
-            this._pinchAxis = null;
-            this._pinchDX0 = 0;
-            this._pinchDY0 = 0;
+            this._pinchLastDist = 0;
             this._pinchLastDX = 0;
             this._pinchLastDY = 0;
             this._fullRedrawNeeded = true;
@@ -7281,36 +7287,49 @@
         return vels;
     };
 
-    // 计算延音组布局: 返回 {startTick, layer, count, mode} 或 null (整组放弃)
-    // count = 延音音符个数 (不含首音符)
+    // 延音质量换算成重复步长 (tick): 最大质量 = 1 (紧贴), 中/低按歌曲速度留空
+    PianoRoll.prototype._sustainStep = function(quality) {
+        if (quality !== 'medium' && quality !== 'low') return 1;
+        var tempo = (window.WebNBS && window.WebNBS.state && Number(window.WebNBS.state.tempo)) || 20;
+        if (window.WebNBS && typeof window.WebNBS.sustainGapTicks === 'function') {
+            return 1 + window.WebNBS.sustainGapTicks(quality, tempo);
+        }
+        return 1;
+    };
+
+    // 计算延音组布局: 返回 {startTick, layer, count, mode, step} 或 null (整组放弃)
+    // count = 延音音符个数 (不含首音符), step = 相邻延音音符的 tick 步长
     PianoRoll.prototype._sustainPlan = function(tick, layer) {
         var bcfg = this._getBrushConfig() || {};
         var st = bcfg.sustain || {};
         var N = clampInt(st.length, 0, 64, 5);
         var mode = (st.overlap === 'shrink' || st.overlap === 'skip') ? st.overlap : 'overwrite';
         var gap = clampInt(st.gap, 0, 64, 0);
-        var count = N;
+        var step = this._sustainStep(st.quality);
+        var count = Math.floor(N / step);
         // 禁止覆盖: 首音符格被占用 → 整组不放置
         if (mode === 'skip' && this._noteAtCell(tick, layer)) return null;
         // 缩小长度: 遇到障碍提前收尾 (组内最大 tick <= 障碍tick - 留空K - 1)
         if (mode === 'shrink') {
-            var eff = null;
+            var obstacle = null;
             for (var i = 0; i <= N; i++) {
-                if (this._noteAtCell(tick + i, layer)) { eff = i - 1 - gap; break; }
+                if (this._noteAtCell(tick + i, layer)) { obstacle = i; break; }
             }
-            if (eff === null) eff = N;
-            if (eff < 0) return null;
-            count = Math.min(N, eff);
+            if (obstacle !== null) {
+                var maxOffset = obstacle - 1 - gap;
+                if (maxOffset < 0) return null;
+                count = Math.min(count, Math.floor(maxOffset / step));
+            }
         }
         // 曲长上限截断
         var cap = count;
         if (this.totalTicks && this.totalTicks > 0) {
             var remain = Math.floor(this.totalTicks - tick - 1);
             if (remain < 0) remain = 0;
-            cap = Math.min(count, remain);
+            cap = Math.min(count, Math.floor(remain / step));
         }
         count = Math.max(0, cap);
-        return { startTick: tick, layer: layer, count: count, mode: mode };
+        return { startTick: tick, layer: layer, count: count, mode: mode, step: step };
     };
 
     // 生成延音组音符数组 (首音符 + count 个延音音符)
@@ -7327,7 +7346,7 @@
             this.currentInstrument, st.volumeMode);
         var group = [];
         for (var i = 0; i <= plan.count; i++) {
-            var cellTick = plan.startTick + i;
+            var cellTick = plan.startTick + i * plan.step;
             // skip 模式: 已有音符的格子跳过 (不放置, 不替换)
             if (plan.mode === 'skip' && this._noteAtCell(cellTick, plan.layer)) continue;
             group.push({
@@ -7380,7 +7399,7 @@
             this.currentInstrument, st.volumeMode);
         var cells = [];
         for (var i = 0; i <= plan.count; i++) {
-            var cellTick = plan.startTick + i;
+            var cellTick = plan.startTick + i * plan.step;
             // skip 模式: 预览也跳过已占用格子
             if (plan.mode === 'skip' && this._noteAtCell(cellTick, plan.layer)) continue;
             cells.push({ tick: cellTick, layer: plan.layer, velocity: vels[i] });
@@ -8109,28 +8128,29 @@
         this.requestRender();
     };
 
-    // 双指横向缩放 (NBS 模式): 只改每 tick 像素宽度, 行高保持不变
-    // 通过反向调整 zoomY 抵消 zoom 对纵向单元高度的影响
-    PianoRoll.prototype._pinchZoomHorizontal = function(factor, anchorX, anchorY, skipRowCompensation) {
+    // 双指整体缩放 (NBS 模式): 两指间距比例直接作用于统一缩放, 音符恒为正方形。
+    // 以两指中点为锚点, 横纵两个方向按同一比例变化, 缩放幅度与手指位移一比一。
+    // 契约: 片段模式转交 zoomSegment (分轴缩放), 缩放范围夹在 0.15..4。
+    PianoRoll.prototype._pinchZoomUniform = function(factor, anchorX, anchorY) {
         if (!isFinite(factor) || factor <= 0.05) return;
-        if (this.segmentsEditMode) { this.zoomSegment(factor); return; }
+        if (this.segmentsEditMode) { this.zoomSegment(factor, anchorX); return; }
         var cellW = this._cfg.cellW;
+        var cellH = this._cfg.cellH;
         var cx = (anchorX !== undefined) ? anchorX
             : (this._currentPanelWidth + (this.displayWidth - this._currentPanelWidth) / 2);
-        var wx = (cx - this._editOriginX() + this.scrollX) / Math.max(0.0001, cellW * this._zoomX());
+        var cy = (anchorY !== undefined) ? anchorY : (this.displayHeight / 2);
         var oldZoom = this.zoom || 1;
-        var oldZoomY = this.zoomY || 1;
         var newZoom = Math.max(0.15, Math.min(4, oldZoom * factor));
         if (Math.abs(newZoom - oldZoom) < 1e-9) return;
+        var oldCellY = cellH * this._zoomY();
+        var wx = (cx - this._editOriginX() + this.scrollX) / Math.max(0.0001, cellW * oldZoom);
+        var wy = (cy - this._editOriginY() + this.scrollY) / Math.max(0.0001, oldCellY);
         this.zoom = newZoom;
-        // 保持 cellH * zoom * zoomY 不变: 音高行高不随横向缩放跳动。
-        // 双指自由缩放时纵向由 setZoomAxis('y') 独立控制, 跳过此补偿, 否则两轴相互抵消。
-        if (!skipRowCompensation) {
-            this.zoomY = Math.max(0.25, Math.min(4, oldZoomY * oldZoom / newZoom));
-        }
-        this.scrollX = wx * cellW * this._zoomX() - cx + this._editOriginX();
+        // NBS 模式不允许纵向分轴缩放: 复位 zoomY 保证音符始终是正方形
+        this.zoomY = 1;
+        this.scrollX = wx * cellW * newZoom - cx + this._editOriginX();
+        this.scrollY = Math.max(0, wy * cellH * newZoom - cy + this._editOriginY());
         this._clampScrollX();
-        void anchorY;
         this._fullRedrawNeeded = true;
         this.requestRender();
     };
@@ -8173,9 +8193,10 @@
     };
 
     // ============ 片段模式缩放 (唯一入口) ============
-    // 以播放指示器所在 tick 为锚点: 缩放前后该 tick 的屏幕位置保持不变。
+    // 默认以播放指示器所在 tick 为锚点: 缩放前后该 tick 的屏幕位置保持不变。
     // 播放中取插值后的播放头 tick, 所以指示器移动时缩放也不会跳变。
-    PianoRoll.prototype.zoomSegment = function(factor) {
+    // 双指缩放传入 anchorX 时改用该屏幕位置为锚点, 让内容跟着手指走。
+    PianoRoll.prototype.zoomSegment = function(factor, anchorX) {
         if (!this.segmentsEditMode) return false;
         if (!isFinite(factor) || factor <= 0.05) return false;
         var cur = this._segZoomX || 1;
@@ -8186,16 +8207,22 @@
         var w = this.displayWidth;
         var visW = Math.max(1, w - originX);
 
-        // 锚点 = 播放指示器; 没有播放头时退化为视口中心对应的 tick
-        var anchor = this._getDisplayTick();
-        if (anchor === null || anchor === undefined || !isFinite(anchor)) {
-            anchor = (this.scrollX + visW / 2) / Math.max(0.0001, cellW * cur);
+        var anchor, xBefore;
+        if (anchorX !== undefined && anchorX !== null && isFinite(anchorX)) {
+            // 双指中点锚点: 手指下的 tick 保持不动
+            xBefore = anchorX;
+            anchor = (xBefore - originX + this.scrollX) / Math.max(0.0001, cellW * cur);
+        } else {
+            // 锚点 = 播放指示器; 没有播放头时退化为视口中心对应的 tick
+            anchor = this._getDisplayTick();
+            if (anchor === null || anchor === undefined || !isFinite(anchor)) {
+                anchor = (this.scrollX + visW / 2) / Math.max(0.0001, cellW * cur);
+            }
+            // 锚点在缩放前的屏幕位置; 已经滚出可视区时先把它放到视口中心
+            xBefore = anchor * cellW * cur - this.scrollX + originX;
+            if (xBefore < originX || xBefore > w) xBefore = originX + visW / 2;
         }
         anchor = Math.max(0, anchor);
-
-        // 锚点在缩放前的屏幕位置; 已经滚出可视区时先把它放到视口中心
-        var xBefore = anchor * cellW * cur - this.scrollX + originX;
-        if (xBefore < originX || xBefore > w) xBefore = originX + visW / 2;
 
         this._segZoomX = next;
         this.scrollX = anchor * cellW * next + originX - xBefore;
@@ -8225,9 +8252,9 @@
     };
 
     // 片段模式轨道高度缩放 (Alt+滚轮), 与横向缩放分离
-    PianoRoll.prototype.zoomSegmentLanes = function(factor) {
+    PianoRoll.prototype.zoomSegmentLanes = function(factor, anchorY) {
         if (!isFinite(factor) || factor <= 0.05) return;
-        this._segScaleLaneHeights(factor);
+        this._segScaleLaneHeights(factor, anchorY);
     };
 
     // 片段模式最小横向缩放: 恰好显示全曲 (不允许比全曲更小)

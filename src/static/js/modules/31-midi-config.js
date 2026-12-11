@@ -72,6 +72,7 @@
                 read_velocity: settings.read_velocity,
                 precision: settings.precision,
                 keep_note_length: settings.keep_note_length,
+                sustain_quality: settings.sustain_quality || 'max',
                 dedupe_notes: settings.dedupe_notes,
                 dedupe_reorder: settings.dedupe_reorder,
                 snap_enabled: settings.snap_enabled,
@@ -112,6 +113,8 @@
         if (saved.read_velocity !== undefined && $('midi-read-velocity')) $('midi-read-velocity').checked = saved.read_velocity;
         if (saved.precision !== undefined && $('midi-precision')) $('midi-precision').value = saved.precision;
         if (saved.keep_note_length !== undefined && $('midi-keep-note-length')) $('midi-keep-note-length').value = saved.keep_note_length;
+        if (saved.sustain_quality !== undefined && $('midi-sustain-quality')) $('midi-sustain-quality').value = saved.sustain_quality;
+        else if ($('midi-sustain-quality')) $('midi-sustain-quality').value = 'max';
         if (saved.dedupe_notes !== undefined && $('midi-dedupe-notes')) $('midi-dedupe-notes').checked = saved.dedupe_notes;
         if (saved.dedupe_reorder !== undefined && $('midi-dedupe-reorder')) $('midi-dedupe-reorder').checked = saved.dedupe_reorder;
         if (saved.auto_split_segments !== undefined && $('midi-auto-split-segments')) $('midi-auto-split-segments').checked = !!saved.auto_split_segments;
@@ -137,6 +140,7 @@
         setChk('midi-read-velocity', true);
         setVal('midi-precision', '1');
         setVal('midi-keep-note-length', 'none');
+        setVal('midi-sustain-quality', 'max');
         setChk('midi-dedupe-notes', false);
         setChk('midi-dedupe-reorder', true);
         setChk('midi-auto-split-segments', true);

@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -355,6 +355,12 @@
                     <div class="assist-row">
                         <label>延音长度 N</label>
                         <input class="assist-number" type="number" id="assist-sustain-length" min="0" max="64" step="1">
+                    </div>
+                    <div class="assist-row"><label>延音质量</label></div>
+                    <div class="assist-seg" id="assist-quality-seg">
+                        <button class="assist-seg-btn active" data-assist-quality="max">最大质量</button>
+                        <button class="assist-seg-btn" data-assist-quality="medium">中质量</button>
+                        <button class="assist-seg-btn" data-assist-quality="low">低质量</button>
                     </div>
                     <div class="assist-row">
                         <label>覆盖逻辑</label>
@@ -1401,6 +1407,14 @@
                                         <span>带音量变化的延音</span>
                                     </label>
                                 </div>
+                                <div class="midi-row">
+                                    <span class="midi-row-label">延音质量</span>
+                                    <select id="midi-sustain-quality" class="midi-control" title="最大质量不留空；中/低质量按歌曲速度在重复音符之间留空，速度太慢时自动退化为不留空">
+                                        <option value="max">最大质量</option>
+                                        <option value="medium">中质量</option>
+                                        <option value="low">低质量</option>
+                                    </select>
+                                </div>
                             </div>
                         </section>
                     </div>
@@ -1886,18 +1900,18 @@
 <!-- GM 音色拟合组合数据 (由 tools/analyze_nbs_embed.py 生成): 单/双/三音色与音量权重 -->
 <script src="static/data/gm_timbre_match.js?v=20261205h"></script>
 <!-- nbs_client.js 必须在 api_client.js 之前加载 (api_client.js 引用 NBSClient 全局对象) -->
-<script src="static/js/nbs_client.js?v=20261213d"></script>
+<script src="static/js/nbs_client.js?v=20261211c"></script>
 <script src="static/js/compress_est.js?v=20260926b"></script>
 <script src="static/js/api_client.js?v=20260905a"></script>
 <script src="static/js/custom_dropdown.js?v=20261115b"></script>
-<script src="static/js/i18n.js?v=20261214c"></script>
+<script src="static/js/i18n.js?v=20261211a"></script>
 <script src="static/js/audio_engine.js?v=20261214b"></script>
 <script src="static/js/custom_instruments.js?v=20260905a"></script>
 <script src="static/js/audio_fix_utils.js?v=20260905a"></script>
 <script src="static/js/sf3_player.js?v=20260808a"></script>
 <script src="static/js/spessa_player.js?v=20260918a"></script>
 <script src="static/js/soundfont_loader.js?v=20260808b"></script>
-<script src="static/js/piano_roll.js?v=20261214k"></script>
+<script src="static/js/piano_roll.js?v=20261211a"></script>
 <!-- 本地化第三方库: ZIP 打包 (jszip) / MP3 编码 (lamejs) / 取色器 (iro.js) -->
 <script src="static/vendor/jszip.min.js?v=20260905a"></script>
 <script src="static/vendor/lame.min.js?v=20260905a"></script>
@@ -1908,19 +1922,19 @@
 <!-- MIDI 重复片段分割 (MIDI 事件层分析), 必须在 main.js 之前加载 -->
 <script src="static/js/repeat_split.js?v=20261113a"></script>
 <!-- 钢琴窗渲染组件 (浮窗/嵌入式舞台): 依赖 main.js 暴露的 window.WebNBS.host -->
-<script src="static/js/segment_piano_window.js?v=20261214q"></script>
+<script src="static/js/segment_piano_window.js?v=20261211a"></script>
 <!-- 功能模块 (由原 main.js 按功能拆分), 必须按序加载 -->
-<script src="static/js/modules/00-core.js?v=20261113a"></script>
+<script src="static/js/modules/00-core.js?v=20261211a"></script>
 <script src="static/js/modules/01-dialogs.js?v=20261205f"></script>
 <script src="static/js/modules/02-history.js?v=20261210d"></script>
 <script src="static/js/modules/03-segment-model.js?v=20261205b"></script>
 <script src="static/js/modules/04-segment-split.js?v=20261113a"></script>
 <script src="static/js/modules/05-segments.js?v=20261214b"></script>
 <script src="static/js/modules/06-notes-index.js?v=20261113a"></script>
-<script src="static/js/modules/07-tabs.js?v=20261213a"></script>
-<script src="static/js/modules/08-app-init.js?v=20261214a"></script>
+<script src="static/js/modules/07-tabs.js?v=20261211c"></script>
+<script src="static/js/modules/08-app-init.js?v=20261211c"></script>
 <script src="static/js/modules/09-piano-roll.js?v=20261205b"></script>
-<script src="static/js/modules/10-assist.js?v=20261205b"></script>
+<script src="static/js/modules/10-assist.js?v=20261211a"></script>
 <script src="static/js/modules/11-find.js?v=20261205b"></script>
 <script src="static/js/modules/12-keyboard.js?v=20261214a"></script>
 <script src="static/js/modules/13-clipboard.js?v=20261205f"></script>
@@ -1935,16 +1949,16 @@
 <script src="static/js/modules/22-audio.js?v=20261114a"></script>
 <script src="static/js/modules/22-segment-ui.js?v=20261213a"></script>
 <script src="static/js/modules/23-json-io.js?v=20261213a"></script>
-<script src="static/js/modules/24-features-a.js?v=20261205f"></script>
+<script src="static/js/modules/24-features-a.js?v=20261211a"></script>
 <script src="static/js/modules/25-features-b.js?v=20261205d"></script>
 <script src="static/js/modules/26-piano-keyboard.js?v=20261213a"></script>
 <script src="static/js/modules/27-file-io.js?v=20261213d"></script>
 <script src="static/js/modules/28-midi-dialog.js?v=20261113a"></script>
 <script src="static/js/modules/29-midi-tracks.js?v=20261113a"></script>
-<script src="static/js/modules/30-timbre.js?v=20261205d"></script>
-<script src="static/js/modules/31-midi-config.js?v=20261207a"></script>
+<script src="static/js/modules/30-timbre.js?v=20261211a"></script>
+<script src="static/js/modules/31-midi-config.js?v=20261211a"></script>
 <script src="static/js/modules/32-storage.js?v=20261206a"></script>
-<script src="static/js/modules/33-export.js?v=20261113a"></script>
+<script src="static/js/modules/33-export.js?v=20261211c"></script>
 <script src="static/js/modules/34-autosave.js?v=20261206a"></script>
 <script src="static/js/modules/35-lyrics-quick.js?v=20261113a"></script>
 <script src="static/js/modules/36-color-picker.js?v=20261113a"></script>

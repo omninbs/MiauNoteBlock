@@ -28,7 +28,7 @@
                 mode: 'normal',
                 normal: { velocity: 100 },
                 // volumeMode: off 无淡出 / custom 自定义淡出 / timbre 使用音色数据
-                sustain: { preview: true, length: 5, overlap: 'overwrite', gap: 0, fade: false, minVel: 10, ease: 'linear', volumeMode: 'off' }
+                sustain: { preview: true, length: 5, overlap: 'overwrite', gap: 0, quality: 'max', fade: false, minVel: 10, ease: 'linear', volumeMode: 'off' }
             },
             eraser: {
                 mode: 'single',
@@ -222,6 +222,8 @@
         setAssistToggle('assist-sustain-preview', b.sustain.preview);
         var volModeBtn = document.querySelector('#assist-volmode-seg .assist-seg-btn[data-assist-volmode="' + b.sustain.volumeMode + '"]');
         if (volModeBtn) setAssistSegActive('assist-volmode-seg', volModeBtn);
+        var qualityBtn = document.querySelector('#assist-quality-seg .assist-seg-btn[data-assist-quality="' + (b.sustain.quality || 'max') + '"]');
+        if (qualityBtn) setAssistSegActive('assist-quality-seg', qualityBtn);
         syncAssistTabBodies('assist-section-brush', b.mode === 'sustain' ? 'sustain' : 'normal');
         syncAssistTabBodies('assist-section-eraser', e.mode === 'chain' ? 'chain' : (e.mode === 'area' ? 'area' : 'single'));
         var owBtn = document.querySelector('#assist-overwrite-seg .assist-seg-btn[data-assist-overwrite="' + b.sustain.overlap + '"]');
@@ -408,6 +410,10 @@
         }
         bindSeg('assist-overwrite-seg', 'data-assist-overwrite', function(v) { assistConfig.brush.sustain.overlap = v; });
         bindSeg('assist-ease-seg', 'data-assist-ease', function(v) { assistConfig.brush.sustain.ease = v; });
+        // 延音质量: 中/低质量在重复触发的延音音符之间按歌曲速度留空
+        bindSeg('assist-quality-seg', 'data-assist-quality', function(v) {
+            assistConfig.brush.sustain.quality = (v === 'medium' || v === 'low') ? v : 'max';
+        });
         // 带音量延音模式: off / custom / timbre
         bindSeg('assist-volmode-seg', 'data-assist-volmode', function(v) {
             assistConfig.brush.sustain.volumeMode = (v === 'custom' || v === 'timbre') ? v : 'off';

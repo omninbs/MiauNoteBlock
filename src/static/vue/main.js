@@ -2,22 +2,33 @@ import { createApp } from 'vue';
 import OverlayRoot from './OverlayRoot.vue';
 import { closeAppDialog, nextToastId, openAppDialog, openAppDialogCtl, setAppDialogHidden, ui } from './store';
 
-// 挂载点放在 #app 的工具栏位置: 顶栏/功能菜单等属于页面流内的组件直接渲染在这里,
-// 弹窗与浮层各自 Teleport 到 body。display:contents 让这些流内组件仍作为 #app 的
-// 纵向弹性子项参与布局, 与它们原先直接嵌在 #app 下时完全一致。
-const host = document.createElement('div');
-host.id = 'vue-overlay-root';
-host.style.display = 'contents';
+// 两个挂载点, 位置与原 index.html 的书写顺序一一对应:
+//   top    — 多文件标签页 / 工具栏 / 功能菜单, 位于 #main-content 之前 (参与纵向布局)
+//   bottom — 歌词浮层 / 辅助面板 / 移动端浮钮等, 位于 #main-content 之后
+// 顺序不能合并: 同级元素后绘制者在上, 若把 bottom 组放到画布之前, 画布会盖住辅助面板。
+// display:contents 让这些流内组件仍作为 #app 的纵向弹性子项参与布局。
 const appRoot = document.getElementById('app');
 const mainContent = document.getElementById('main-content');
+
+const topHost = document.createElement('div');
+topHost.id = 'vue-overlay-top';
+topHost.style.display = 'contents';
+
+const bottomHost = document.createElement('div');
+bottomHost.id = 'vue-overlay-bottom';
+bottomHost.style.display = 'contents';
+
 if (appRoot && mainContent) {
-  appRoot.insertBefore(host, mainContent);
+  appRoot.insertBefore(topHost, mainContent);
+  appRoot.appendChild(bottomHost);
 } else if (appRoot) {
-  appRoot.appendChild(host);
+  appRoot.appendChild(topHost);
+  appRoot.appendChild(bottomHost);
 } else {
-  document.body.appendChild(host);
+  document.body.appendChild(topHost);
+  document.body.appendChild(bottomHost);
 }
-createApp(OverlayRoot).mount(host);
+createApp(OverlayRoot).mount(topHost);
 
 // ---- 函数式 API: 供原生模块调用 ----
 function openInstrumentMenu(payload) {

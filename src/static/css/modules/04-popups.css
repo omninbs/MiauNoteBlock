@@ -1361,7 +1361,9 @@
 
 .timbre-slot-menu {
     position: fixed;
-    z-index: 10002;
+    /* 音色拟合在 MIDI 导入弹窗内打开, 必须高于模态弹窗(100400);
+       与自定义下拉框同层, 低于替代音色菜单(100430)与 tooltip(100500) */
+    z-index: 100420;
     background: rgba(22, 33, 62, 0.97);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 8px;

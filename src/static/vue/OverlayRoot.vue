@@ -7,6 +7,9 @@
   <Toolbar />
   <FunctionsMenu />
   <ToolbarMoreMenu />
+  <!-- 以下组件与原 index.html 一样排在 #main-content 之后:
+       它们是浮在画布之上的面板与浮层, 放到画布之前会被画布盖住 -->
+  <Teleport to="#vue-overlay-bottom">
   <LyricsOverlay />
   <FileInputs />
   <MobileFab />
@@ -39,6 +42,7 @@
   <CenterPoptip />
   <!-- 通用对话框: 后挂载者在上, 与 .popup 共用同一层级语义 -->
   <AppDialogHost />
+  </Teleport>
 </template>
 
 <script setup>

@@ -293,6 +293,10 @@ _TEMPLATE_SECTIONS = tuple(re.findall(r'^([A-Za-z0-9_]+):', _DEFAULT_CONFIG_YAML
 # 已废弃的配置键: 版本号统一由 APP_VERSION 提供, 配置文件里残留的旧值不再生效
 _OBSOLETE_CONFIG_PATHS = {'release.version'}
 
+# 由程序维护的配置键: 重建时一律写模板值, 不搬用户的旧值, 也不参与「设置是否丢失」比对
+# 否则 config_version 会原样搬回旧版本号, 每次启动都判定为待迁移而重复重构
+_MANAGED_CONFIG_PATHS = {'config_version'}
+
 
 def _config_lookup(config, path):
     """按路径在配置树中取值, 返回 (是否存在, 值)"""
@@ -328,7 +332,11 @@ def _render_config_text(user_config):
         tail = match.group(3).strip()
         while path_stack and path_stack[-1][0] >= indent:
             path_stack.pop()
-        found, value = _config_lookup(user_config, [k for _, k in path_stack] + [key])
+        path = [k for _, k in path_stack] + [key]
+        found, value = _config_lookup(user_config, path)
+        # 程序维护的键 (如 config_version) 始终采用模板值
+        if '.'.join(path) in _MANAGED_CONFIG_PATHS:
+            found = False
         if tail in ('|', '|-', '|+', '>', '>-', '>+'):
             body = []
             i += 1
@@ -358,7 +366,7 @@ def _render_config_text(user_config):
 
 def _lost_settings(original, rendered, prefix=''):
     """对比重构前后的配置, 返回被丢失或被改写的项路径"""
-    if prefix in _OBSOLETE_CONFIG_PATHS:
+    if prefix in _OBSOLETE_CONFIG_PATHS or prefix in _MANAGED_CONFIG_PATHS:
         return []
     if isinstance(original, dict):
         problems = []
@@ -421,7 +429,9 @@ def _migrate_config(config_path, user_config, old_text):
               'config.yaml.bak)' % CONFIG_VERSION, flush=True)
         return rebuilt
     except Exception as e:
-        print('[警告] config.yaml 重构失败, 继续使用原配置: %s' % e, flush=True)
+        # 带上异常类型, 便于部署方据此定位是哪一步失败 (YAML 解析 / 设置比对 / 写盘)
+        print('[警告] config.yaml 重构失败 (%s), 继续使用原配置: %s'
+              % (type(e).__name__, e), flush=True)
         return user_config
 
 

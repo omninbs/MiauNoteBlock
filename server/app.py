@@ -24,7 +24,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_VERSION = '4.1.0.0'
 
 # 配置文件结构版本: 与 APP_VERSION 相互独立, 旧版 config.yaml 在启动时按最新模板重建
-CONFIG_VERSION = 2
+CONFIG_VERSION = 3
 
 # 第三方前端资源缓存插件: 可选, 缺失或下载失败时页面回退到原始 CDN
 try:
@@ -85,7 +85,7 @@ _DEFAULT_CONFIG_YAML = """# MiauNoteBlock 配置文件
 # 修改后需重启服务生效
 
 # 配置结构版本 (由程序维护: 旧版配置会在启动时按最新模板自动重建, 请勿手动修改)
-config_version: 2
+config_version: 3
 
 # 服务器监听配置
 server:
@@ -100,6 +100,12 @@ server:
 # - true  : 公开为站点, 任何人可访问
 # - false : 本地/受控模式, 仅受信任用户访问
 public: true
+
+# 服务器提供者声明
+# 仅服务器部署时显示在「关于」弹窗的版本号下方; 留空则不显示该行
+provider:
+  # 提供者名称 (如社区名 / 站点运营者), 直接按原文展示
+  name: ""
 
 # Auto-update (provided by server/auto_update.py; delete that file to uninstall, the service keeps running)
 auto_update:
@@ -220,6 +226,8 @@ _DEFAULT_CONFIG = {
     'config_version': CONFIG_VERSION,
     'server': {'host': '0.0.0.0', 'port': 8000},
     'public': True,
+    # 服务器提供者声明: 仅服务器部署时展示, 离线包不显示
+    'provider': {'name': ''},
     # No mode/enabled here: legacy configs only have enabled, and migration must not override the user's switch
     'auto_update': {
         'repo': 'omninbs/MiauNoteBlock',
@@ -645,11 +653,16 @@ async def robots_txt():
 async def get_config():
     """获取服务器配置 (供前端决定是否显示隐私弹窗、更新日志、音色库策略)"""
     privacy_cfg = CONFIG.get('privacy', {})
+    provider_cfg = CONFIG.get('provider', {})
     return {
         "version": APP_VERSION,
         "is_public": IS_PUBLIC,
         "server_host": SERVER_HOST,
         "server_port": SERVER_PORT,
+        # 服务器提供者声明: 仅在服务器部署时下发, 名称留空时前端不显示该行
+        "provider": {
+            "name": str(provider_cfg.get('name', '') or '').strip()
+        },
         "privacy": {
             "enabled": privacy_cfg.get('enabled', True),
             "message": privacy_cfg.get('message', '')

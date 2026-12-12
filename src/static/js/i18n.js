@@ -140,7 +140,7 @@
     Object.assign(UI_TEXT['en-US'], {
         '平滑翻页 (播放头居中)': 'Smooth follow (center playhead)', '音符播放高亮动画': 'Note playback highlight', '录制时显示音符动画 (关闭可提升录制性能)': 'Show note animation while recording',
         '音效优化 (混响/立体声)': 'Audio enhancement (reverb/stereo)', 'NBS 导出版本:': 'NBS export version:', '含铜号角乐器时自动 V6': 'Use V6 automatically for copper horn instruments',
-        '关于 MiauNoteBlock': 'About MiauNoteBlock', '调节速度': 'Adjust tempo', '基于 Web 的 Minecraft 音符盒编辑器': 'A web-based Minecraft note block editor',
+        '关于 MiauNoteBlock': 'About MiauNoteBlock', '服务器提供者:': 'Server provider:', '调节速度': 'Adjust tempo', '基于 Web 的 Minecraft 音符盒编辑器': 'A web-based Minecraft note block editor',
         '支持 NBS 格式导入/导出, MIDI 导入, 钢琴卷帘编辑': 'Supports NBS import/export, MIDI import, and piano-roll editing', '版本:': 'Version:', '开发者:': 'Developer:', '反馈邮箱:': 'Feedback:',
         '演奏模式设置': 'Performance mode settings', '节拍器:': 'Metronome:', '启用': 'Enable', '延音录制': 'Sustain recording', '外部 MIDI 设备输入': 'External MIDI input', '未连接': 'Not connected',
         '开始演奏': 'Start performance', '文件:': 'File:', '类型:': 'Type:', '时长:': 'Duration:', '轨道:': 'Tracks:', '基本设置': 'Basic', '通道映射': 'Channel mapping',
@@ -160,7 +160,7 @@
     Object.assign(UI_TEXT['pt-BR'], {
         '平滑翻页 (播放头居中)': 'Rolagem suave (cabeçote central)', '音符播放高亮动画': 'Destaque de nota ao tocar', '录制时显示音符动画 (关闭可提升录制性能)': 'Mostrar animação de notas ao gravar',
         '音效优化 (混响/立体声)': 'Aprimoramento de áudio (reverberação/estéreo)', 'NBS 导出版本:': 'Versão de exportação NBS:', '含铜号角乐器时自动 V6': 'Usar V6 automaticamente com instrumentos de trompa de cobre',
-        '关于 MiauNoteBlock': 'Sobre o MiauNoteBlock', '调节速度': 'Ajustar andamento', '基于 Web 的 Minecraft 音符盒编辑器': 'Editor web de blocos de nota do Minecraft',
+        '关于 MiauNoteBlock': 'Sobre o MiauNoteBlock', '服务器提供者:': 'Provedor do servidor:', '调节速度': 'Ajustar andamento', '基于 Web 的 Minecraft 音符盒编辑器': 'Editor web de blocos de nota do Minecraft',
         '支持 NBS 格式导入/导出, MIDI 导入, 钢琴卷帘编辑': 'Compatível com importação/exportação NBS, MIDI e editor piano roll', '版本:': 'Versão:', '开发者:': 'Desenvolvedor:', '反馈邮箱:': 'Contato:',
         '演奏模式设置': 'Configurações do modo de apresentação', '节拍器:': 'Metrônomo:', '启用': 'Ativar', '延音录制': 'Gravação de sustain', '外部 MIDI 设备输入': 'Entrada MIDI externa', '未连接': 'Desconectado',
         '开始演奏': 'Iniciar apresentação', '文件:': 'Arquivo:', '类型:': 'Tipo:', '时长:': 'Duração:', '轨道:': 'Faixas:', '通道映射': 'Mapeamento de canais',
@@ -180,7 +180,7 @@
     Object.assign(UI_TEXT['id-ID'], {
         '平滑翻页 (播放头居中)': 'Gulir halus (kepala putar di tengah)', '音符播放高亮动画': 'Sorotan not saat dimainkan', '录制时显示音符动画 (关闭可提升录制性能)': 'Tampilkan animasi not saat merekam',
         '音效优化 (混响/立体声)': 'Penyempurnaan audio (reverb/stereo)', 'NBS 导出版本:': 'Versi ekspor NBS:', '含铜号角乐器时自动 V6': 'Gunakan V6 otomatis untuk instrumen terompet tembaga',
-        '关于 MiauNoteBlock': 'Tentang MiauNoteBlock', '调节速度': 'Atur tempo', '基于 Web 的 Minecraft 音符盒编辑器': 'Editor blok nada Minecraft berbasis web',
+        '关于 MiauNoteBlock': 'Tentang MiauNoteBlock', '服务器提供者:': 'Penyedia server:', '调节速度': 'Atur tempo', '基于 Web 的 Minecraft 音符盒编辑器': 'Editor blok nada Minecraft berbasis web',
         '支持 NBS 格式导入/导出, MIDI 导入, 钢琴卷帘编辑': 'Mendukung impor/ekspor NBS, impor MIDI, dan editor piano roll', '版本:': 'Versi:', '开发者:': 'Pengembang:', '反馈邮箱:': 'Umpan balik:',
         '演奏模式设置': 'Pengaturan mode pertunjukan', '节拍器:': 'Metronom:', '启用': 'Aktifkan', '延音录制': 'Rekam sustain', '外部 MIDI 设备输入': 'Input MIDI eksternal', '未连接': 'Tidak terhubung',
         '开始演奏': 'Mulai pertunjukan', '文件:': 'Berkas:', '类型:': 'Jenis:', '时长:': 'Durasi:', '轨道:': 'Trek:', '通道映射': 'Pemetaan kanal',
@@ -480,6 +480,53 @@
     });
     Object.assign(UI_TEXT['fr-FR'], {
         '只看当前乐器': 'Instrument actuel uniquement', '显示所有乐器': 'Afficher tous les instruments'
+    });
+
+    // 设置 → 显示 → 音符显示 → 音符纹理 (Vue 卡片选择器)
+    Object.assign(UI_TEXT['en-US'], {
+        '音符纹理': 'Note texture', '原版默认': 'Default', '低像素': 'Low pixel',
+        '32×32 材质，细节丰富': '32×32 texture with richer detail',
+        '12×12 材质，色块简洁': '12×12 texture with cleaner blocks'
+    });
+    Object.assign(UI_TEXT['pt-BR'], {
+        '音符纹理': 'Textura da nota', '原版默认': 'Padrão original', '低像素': 'Baixa resolução',
+        '32×32 材质，细节丰富': 'Textura 32×32 com mais detalhes',
+        '12×12 材质，色块简洁': 'Textura 12×12 com blocos mais limpos'
+    });
+    Object.assign(UI_TEXT['id-ID'], {
+        '音符纹理': 'Tekstur not', '原版默认': 'Bawaan asli', '低像素': 'Piksel rendah',
+        '32×32 材质，细节丰富': 'Tekstur 32×32 dengan detail lebih kaya',
+        '12×12 材质，色块简洁': 'Tekstur 12×12 dengan blok lebih bersih'
+    });
+    Object.assign(UI_TEXT['ja-JP'], {
+        '音符纹理': '音符のテクスチャ', '原版默认': 'オリジナル', '低像素': '低ピクセル',
+        '32×32 材质，细节丰富': '32×32 テクスチャで細部が豊か',
+        '12×12 材质，色块简洁': '12×12 テクスチャで色面がすっきり'
+    });
+    Object.assign(UI_TEXT['ko-KR'], {
+        '音符纹理': '음표 텍스처', '原版默认': '기본', '低像素': '저해상도',
+        '32×32 材质，细节丰富': '32×32 텍스처로 세부 묘사가 풍부함',
+        '12×12 材质，色块简洁': '12×12 텍스처로 색면이 단순함'
+    });
+    Object.assign(UI_TEXT['es-ES'], {
+        '音符纹理': 'Textura de la nota', '原版默认': 'Original', '低像素': 'Baja resolución',
+        '32×32 材质，细节丰富': 'Textura 32×32 con más detalle',
+        '12×12 材质，色块简洁': 'Textura 12×12 con bloques más limpios'
+    });
+    Object.assign(UI_TEXT['ru-RU'], {
+        '音符纹理': 'Текстура ноты', '原版默认': 'Оригинал', '低像素': 'Низкое разрешение',
+        '32×32 材质，细节丰富': 'Текстура 32×32 с более богатыми деталями',
+        '12×12 材质，色块简洁': 'Текстура 12×12 с более простыми блоками'
+    });
+    Object.assign(UI_TEXT['de-DE'], {
+        '音符纹理': 'Notentextur', '原版默认': 'Original', '低像素': 'Niedrige Auflösung',
+        '32×32 材质，细节丰富': '32×32-Textur mit mehr Details',
+        '12×12 材质，色块简洁': '12×12-Textur mit schlichteren Flächen'
+    });
+    Object.assign(UI_TEXT['fr-FR'], {
+        '音符纹理': 'Texture de note', '原版默认': 'Original', '低像素': 'Basse résolution',
+        '32×32 材质，细节丰富': 'Texture 32×32 plus détaillée',
+        '12×12 材质，色块简洁': 'Texture 12×12 aux aplats plus nets'
     });
 
     function normalize(locale) {
@@ -1430,7 +1477,7 @@
         '展开/折叠钢琴键盘': 'ピアノ鍵盤の表示/非表示', '设置小键盘弹奏音域': 'テンキー演奏音域の設定', '超出范围': '範囲外', '音符:': '音符:', '位置:': '位置:',
         '平滑翻页 (播放头居中)': 'スムーズ追従 (再生ヘッド中央)', '音符播放高亮动画': 'ノート再生ハイライト', '录制时显示音符动画 (关闭可提升录制性能)': '録音中にノートアニメを表示 (オフで録音性能向上)',
         '音效优化 (混响/立体声)': 'オーディオ強化 (リバーブ/ステレオ)', 'NBS 导出版本:': 'NBS エクスポート版:', '含铜号角乐器时自动 V6': '銅の角笛があるとき自動で V6 に',
-        '关于 MiauNoteBlock': 'MiauNoteBlock について', '调节速度': 'テンポを調整', '基于 Web 的 Minecraft 音符盒编辑器': 'Web ベースの Minecraft 音符ブロックエディター',
+        '关于 MiauNoteBlock': 'MiauNoteBlock について', '服务器提供者:': 'サーバー提供者:', '调节速度': 'テンポを調整', '基于 Web 的 Minecraft 音符盒编辑器': 'Web ベースの Minecraft 音符ブロックエディター',
         '支持 NBS 格式导入/导出, MIDI 导入, 钢琴卷帘编辑': 'NBS のインポート/エクスポート、MIDI インポート、ピアノロール編集に対応', '版本:': 'バージョン:', '开发者:': '開発者:', '反馈邮箱:': 'フィードバック:',
         '演奏模式设置': '演奏モード設定', '节拍器:': 'メトロノーム:', '启用': '有効', '延音录制': 'サステイン録音', '外部 MIDI 设备输入': '外部 MIDI デバイス入力', '未连接': '未接続',
         '开始演奏': '演奏を開始', '文件:': 'ファイル:', '类型:': 'タイプ:', '时长:': '長さ:', '轨道:': 'トラック:', '通道映射': 'チャンネルマッピング',
@@ -2051,6 +2098,7 @@
             'NBS 导出版本:': 'Versión de exportación NBS:',
             '含铜号角乐器时自动 V6': 'Usar V6 automáticamente con instrumentos de cuerno de cobre',
             '关于 MiauNoteBlock': 'Acerca de MiauNoteBlock',
+            '服务器提供者:': 'Proveedor del servidor:',
             '通用': 'General', '个性化': 'Personalización', '清除': 'Borrar', '平铺': 'Mosaico', '拉伸': 'Estirar',
             '缩放适配': 'Ajustar escala', '普通半透明': 'Semitransparente normal', '毛玻璃': 'Vidrio esmerilado', '亚克力': 'Acrílico',
             '背景图片:': 'Imagen de fondo:', '背景透明度:': 'Transparencia de fondo:', '背景模式:': 'Modo de fondo:',
@@ -2071,6 +2119,7 @@
             'NBS 导出版本:': 'Версия экспорта NBS:',
             '含铜号角乐器时自动 V6': 'Автоматически переключаться на V6 при наличии медных горнов',
             '关于 MiauNoteBlock': 'О MiauNoteBlock',
+            '服务器提供者:': 'Провайдер сервера:',
             '通用': 'Общие', '个性化': 'Персонализация', '清除': 'Очистить', '平铺': 'Замостить', '拉伸': 'Растянуть',
             '缩放适配': 'Вписать по размеру', '普通半透明': 'Обычный полупрозрачный', '毛玻璃': 'Матовое стекло', '亚克力': 'Акрил',
             '背景图片:': 'Фоновая картинка:', '背景透明度:': 'Прозрачность фона:', '背景模式:': 'Режим фона:',
@@ -2091,6 +2140,7 @@
             'NBS 导出版本:': 'NBS-Exportversion:',
             '含铜号角乐器时自动 V6': 'Automatisch V6 bei Kupferhorn-Instrumenten verwenden',
             '关于 MiauNoteBlock': 'Über MiauNoteBlock',
+            '服务器提供者:': 'Serveranbieter:',
             '通用': 'Allgemein', '个性化': 'Personalisierung', '清除': 'Löschen', '平铺': 'Kacheln', '拉伸': 'Strecken',
             '缩放适配': 'Skalieren', '普通半透明': 'Normales halbtransparentes', '毛玻璃': 'Mattglas', '亚克力': 'Acryl',
             '背景图片:': 'Hintergrundbild:', '背景透明度:': 'Hintergrundtransparenz:', '背景模式:': 'Hintergrundmodus:',
@@ -2111,6 +2161,7 @@
             'NBS 导出版本:': 'Version d’exportation NBS :',
             '含铜号角乐器时自动 V6': 'Utiliser V6 automatiquement avec les instruments à cor de cuivre',
             '关于 MiauNoteBlock': 'À propos de MiauNoteBlock',
+            '服务器提供者:': 'Fournisseur du serveur :',
             '通用': 'Général', '个性化': 'Personnalisation', '清除': 'Effacer', '平铺': 'Mosaïque', '拉伸': 'Étirer',
             '缩放适配': 'Ajuster à l’échelle', '普通半透明': 'Semi-transparent normal', '毛玻璃': 'Verre dépoli', '亚克力': 'Acrylique',
             '背景图片:': 'Image de fond :', '背景透明度:': 'Transparence du fond :', '背景模式:': 'Mode de fond :',
@@ -2131,6 +2182,7 @@
             'NBS 导出版本:': 'NBS 내보내기 버전:',
             '含铜号角乐器时自动 V6': '구리 호른 악기가 있으면 자동으로 V6 사용',
             '关于 MiauNoteBlock': 'MiauNoteBlock 정보',
+            '服务器提供者:': '서버 제공자:',
             '通用': '일반', '个性化': '개인화', '清除': '지우기', '平铺': '바둑판식 반복', '拉伸': '늘리기',
             '缩放适配': '크기에 맞춤', '普通半透明': '일반 반투명', '毛玻璃': '매트 글라스', '亚克力': '아크릴',
             '背景图片:': '배경 이미지:', '背景透明度:': '배경 투명도:', '背景模式:': '배경 모드:',

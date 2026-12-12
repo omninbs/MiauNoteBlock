@@ -8,7 +8,6 @@
     // ---- 跨模块依赖 ----
     var state = N.state;
     function $() { return N.$.apply(this, arguments); }
-    var _appDialogStack = N._appDialogStack;
     function addNoteToIndex() { return N.addNoteToIndex.apply(this, arguments); }
     function assistPanelVisible() { return N.assistPanelVisible.apply(this, arguments); }
     function buildNoteIndex() { return N.buildNoteIndex.apply(this, arguments); }
@@ -914,8 +913,8 @@
 
     // 判断当前是否有模态弹窗打开 (自定义弹窗 / .popup / 隐私弹窗)
     // 用途: 弹窗打开时阻塞主窗口快捷键 (空格播放、Delete 删除、Escape 停止等)
+    // 弹窗已全部迁至 Vue, 统一渲染为 .app-dialog-overlay, 因此只按可见性判断即可
     function isAnyModalOpen() {
-        if (_appDialogStack.length > 0) return true;
         var nodes = document.querySelectorAll('.popup, .privacy-popup-mask, .app-dialog-overlay');
         for (var i = 0; i < nodes.length; i++) {
             if (_isElementVisible(nodes[i])) return true;

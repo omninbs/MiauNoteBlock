@@ -7,11 +7,6 @@
 
     // ---- 跨模块依赖 ----
     function $() { return N.$.apply(this, arguments); }
-    function _appDialogBox() { return N._appDialogBox.apply(this, arguments); }
-    function _appDialogBtn() { return N._appDialogBtn.apply(this, arguments); }
-    function _appDialogOverlay() { return N._appDialogOverlay.apply(this, arguments); }
-    var _appDialogStack = N._appDialogStack;
-    function _closeAppDialog() { return N._closeAppDialog.apply(this, arguments); }
     function dismissToast() { return N.dismissToast.apply(this, arguments); }
     function showAppConfirm() { return N.showAppConfirm.apply(this, arguments); }
     function showToast() { return N.showToast.apply(this, arguments); }
@@ -161,6 +156,14 @@
                 var aboutVer = $('about-version');
                 if (aboutVer && version) aboutVer.textContent = version;
             }
+            // 服务器提供者声明: 仅服务器部署会下发该字段, 离线打开时整行保持隐藏
+            var providerName = (cfg && cfg.provider) ? String(cfg.provider.name || '').trim() : '';
+            var providerRow = $('about-provider');
+            var providerText = $('about-provider-name');
+            if (providerRow && providerText) {
+                providerText.textContent = providerName;
+                providerRow.style.display = providerName ? '' : 'none';
+            }
             // 公开模式且首次访问才显示隐私弹窗
             if (!embedded && !alreadyAgreed && cfg && cfg.privacy && cfg.privacy.enabled && cfg.is_public) {
                 // 政策正文: 优先使用服务端 config.yaml 提供的文本, 未提供则沿用页面内置的完整政策
@@ -202,26 +205,12 @@
             if (localStorage.getItem(storageKey) === version) return;
             localStorage.setItem(storageKey, version);
         } catch (e) {}
-        var overlay = _appDialogOverlay();
         var title = (window.WebNBSI18n && WebNBSI18n.t ? WebNBSI18n.t('update_notes') : '更新日志') + ' · ' + version;
-        var box = _appDialogBox(title, '', 'fa-solid fa-sparkles', { maxWidth: 560 });
-        var body = box.querySelector('.settings-body');
-        body.textContent = '';
-        var notes = document.createElement('textarea');
-        notes.readOnly = true;
-        notes.value = String(release.notes || '');
-        notes.setAttribute('aria-label', title);
-        notes.style.cssText = 'width:100%;min-height:130px;resize:vertical;box-sizing:border-box;padding:8px;border:0;border-radius:6px;background:var(--ctrl-fill-default);color:var(--text-primary);font:12px/1.55 var(--font-family);';
-        body.appendChild(notes);
-        var close = function() { _closeAppDialog(overlay); };
-        box.querySelector('#app-dialog-x').addEventListener('click', close);
-        var closeBtn = _appDialogBtn(window.WebNBSI18n && WebNBSI18n.t ? WebNBSI18n.t('close') : '关闭', true);
-        closeBtn.addEventListener('click', close);
-        box.querySelector('.popup-actions').appendChild(closeBtn);
-        overlay.appendChild(box);
-        document.body.appendChild(overlay);
-        _appDialogStack.push(overlay);
-        overlay.addEventListener('click', function(e) { if (e.target === overlay) close(); });
+        // 弹窗视觉与关闭逻辑交给 Vue 对话框, 这里只提供标题与正文
+        window.WebNBSVue.dialog.releaseNotes(
+            title,
+            String(release.notes || '')
+        );
     }
 
     // ============ 横屏模式抽屉 ============

@@ -8,14 +8,8 @@
     // ---- 跨模块依赖 ----
     var state = N.state;
     function $() { return N.$.apply(this, arguments); }
-    function _appDialogBox() { return N._appDialogBox.apply(this, arguments); }
-    function _appDialogBtn() { return N._appDialogBtn.apply(this, arguments); }
-    function _appDialogOverlay() { return N._appDialogOverlay.apply(this, arguments); }
-    var _appDialogStack = N._appDialogStack;
-    function _closeAppDialog() { return N._closeAppDialog.apply(this, arguments); }
     function applySubstituteToNote() { return N.applySubstituteToNote.apply(this, arguments); }
     function buildNoteIndex() { return N.buildNoteIndex.apply(this, arguments); }
-    function escapeHTML() { return N.escapeHTML.apply(this, arguments); }
     function getKeyboardLabelForNbsKey() { return N.getKeyboardLabelForNbsKey.apply(this, arguments); }
     function getNbsKeyDisplayLabel() { return N.getNbsKeyDisplayLabel.apply(this, arguments); }
     function getNbsKeyOctave() { return N.getNbsKeyOctave.apply(this, arguments); }
@@ -759,72 +753,71 @@
             showAppAlert('当前没有可处理的音符。', {title: '音域处理'});
             return;
         }
-        var overlay = _appDialogOverlay();
         var t = i18nText;
-        var box = _appDialogBox(t('音域处理'), '', 'fa-solid fa-sliders', {maxWidth: 640});
-        var body = box.querySelector('.settings-body');
-        body.textContent = '';
-        body.style.whiteSpace = 'normal';
-        body.innerHTML = '<div class="dlg-hint" title="目标为 Minecraft 原版音符盒标准音域 F#3-F#5。处理顺序：先应用偏移，再尝试音色替代，最后可选择强制归位。">'
-            + '<i class="fa-solid fa-circle-info"></i><span>' + t('把音符收进 Minecraft 标准音域 F#3–F#5') + '</span></div>'
-            + '<div class="settings-row"><span class="settings-label">' + t('偏移转换') + '</span> <select id="range-mode" class="settings-control"><option value="0">' + t('不启用') + '</option><option value="1">' + t('单独音符归一法') + '</option><option value="2">' + t('整体八度偏移法') + '</option><option value="3">' + t('整体音调偏移法') + '</option></select></div>'
-            + '<div class="settings-row" id="range-key-bias-row" style="display:none;"><span class="settings-label">' + t('同分偏移') + '</span> <select id="range-key-bias" class="settings-control"><option value="major">' + t('优先大调') + '</option><option value="minor">' + t('优先小调') + '</option></select></div>'
-            + '<div class="settings-row">'
-            + '<label class="midi-check" style="margin:0;"><input type="checkbox" id="range-substitute" checked> ' + t('启用音色替代') + '</label>'
-            + '<button id="range-substitute-settings" class="popup-btn">' + t('音色替代设置') + '</button>'
-            + '<button id="range-substitute-reset" class="popup-btn">' + t('恢复默认替代') + '</button>'
-            + '</div>'
-            + '<div class="settings-row"><label class="midi-check" style="margin:0;"><input type="checkbox" id="range-force-fold"> ' + t('强制转音域内') + '</label></div>'
-            + '<div class="settings-row" style="justify-content:space-between;"><span class="settings-label">' + t('应用音轨') + '</span><label class="midi-check" style="margin:0;"><input type="checkbox" id="range-all-tracks" checked> ' + t('全部') + '</label></div>'
-            + '<div id="range-track-list" class="range-track-grid"></div>';
-        var trackList = body.querySelector('#range-track-list');
+        var tracks = [];
+        var selected = [];
         for (var i = 0; i < state.song.layers.length; i++) {
             var layer = state.song.layers[i] || {};
-            var label = document.createElement('label');
-            label.style.cssText = 'font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-            label.innerHTML = '<input type="checkbox" class="range-track" value="' + i + '" checked> ' + escapeHTML(layer.name || ('Track ' + (i + 1)));
-            trackList.appendChild(label);
+            tracks.push({ index: i, name: String(layer.name || ('Track ' + (i + 1))) });
+            selected.push(i);
         }
-        var mode = body.querySelector('#range-mode');
-        var biasRow = body.querySelector('#range-key-bias-row');
-        mode.addEventListener('change', function() { biasRow.style.display = mode.value === '3' ? 'flex' : 'none'; });
 
-        // 音色替代设置: 打开替代配置弹窗 (与 MIDI 导入共用, 功能区场景直接进入配置页签)
-        var subSettingsBtn = body.querySelector('#range-substitute-settings');
-        if (subSettingsBtn) subSettingsBtn.addEventListener('click', function(e) {
-            e.stopPropagation();
-            openSubstituteSettings('instrument');
-        });
-        // 恢复默认替代配置
-        var subResetBtn = body.querySelector('#range-substitute-reset');
-        if (subResetBtn) subResetBtn.addEventListener('click', function(e) {
-            e.stopPropagation();
-            N.shared._substituteConfig = JSON.parse(JSON.stringify(N.shared.DEFAULT_SUBSTITUTE));
-            saveSubstituteConfig(N.shared._substituteConfig);
-            showAppAlert(t('音色替代配置已恢复为默认。'), {title: t('音域处理')});
+        var ctl = window.WebNBSVue.dialog.custom({
+            type: 'rangeProcess',
+            tracks: tracks,
+            values: {
+                mode: 0,
+                bias: 'major',
+                substitute: true,
+                forceFold: false,
+                allTracks: true,
+                selected: selected
+            },
+            handlers: {
+                // 音色替代设置: 打开替代配置弹窗 (与 MIDI 导入共用, 功能区场景直接进入配置页签)
+                onSubSettings: function() { openSubstituteSettings('instrument'); },
+                // 恢复默认替代配置
+                onSubReset: function() {
+                    N.shared._substituteConfig = JSON.parse(JSON.stringify(N.shared.DEFAULT_SUBSTITUTE));
+                    saveSubstituteConfig(N.shared._substituteConfig);
+                    showAppAlert(t('音色替代配置已恢复为默认。'), {title: t('音域处理')});
+                }
+            },
+            t: {
+                title: t('音域处理'),
+                icon: 'fa-solid fa-sliders',
+                maxWidth: 640,
+                hint: t('把音符收进 Minecraft 标准音域 F#3–F#5'),
+                hintTitle: '目标为 Minecraft 原版音符盒标准音域 F#3-F#5。处理顺序：先应用偏移，再尝试音色替代，最后可选择强制归位。',
+                modeLabel: t('偏移转换'),
+                modeOptions: [
+                    { value: 0, label: t('不启用') },
+                    { value: 1, label: t('单独音符归一法') },
+                    { value: 2, label: t('整体八度偏移法') },
+                    { value: 3, label: t('整体音调偏移法') }
+                ],
+                biasLabel: t('同分偏移'),
+                biasOptions: [
+                    { value: 'major', label: t('优先大调') },
+                    { value: 'minor', label: t('优先小调') }
+                ],
+                substituteLabel: t('启用音色替代'),
+                substituteSettings: t('音色替代设置'),
+                substituteReset: t('恢复默认替代'),
+                forceLabel: t('强制转音域内'),
+                tracksLabel: t('应用音轨'),
+                allLabel: t('全部'),
+                cancel: t('取消'),
+                apply: t('应用')
+            }
         });
 
-        body.querySelector('#range-all-tracks').addEventListener('change', function(e) {
-            var inputs = trackList.querySelectorAll('.range-track');
-            for (var j = 0; j < inputs.length; j++) inputs[j].checked = e.target.checked;
+        ctl.promise.then(function(res) {
+            if (!res) return;
+            var picked = {};
+            for (var k = 0; k < res.selected.length; k++) picked[res.selected[k]] = true;
+            applyRangeProcessing(res.mode, picked, res.substitute, res.forceFold);
         });
-        function close() { _closeAppDialog(overlay); }
-        box.querySelector('#app-dialog-x').addEventListener('click', close);
-        var cancel = _appDialogBtn(t('取消'), false);
-        cancel.addEventListener('click', close);
-        var apply = _appDialogBtn(t('应用'), true);
-        apply.addEventListener('click', function() {
-            var selected = {};
-            var trackInputs = trackList.querySelectorAll('.range-track');
-            for (var k = 0; k < trackInputs.length; k++) if (trackInputs[k].checked) selected[parseInt(trackInputs[k].value, 10)] = true;
-            applyRangeProcessing(parseInt(mode.value, 10), selected, body.querySelector('#range-substitute').checked, body.querySelector('#range-force-fold').checked);
-            close();
-        });
-        box.querySelector('.popup-actions').appendChild(cancel);
-        box.querySelector('.popup-actions').appendChild(apply);
-        overlay.appendChild(box);
-        document.body.appendChild(overlay);
-        _appDialogStack.push(overlay);
     }
 
     function foldToMinecraftRange(key) {

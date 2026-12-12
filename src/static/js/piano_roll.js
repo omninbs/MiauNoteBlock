@@ -116,6 +116,15 @@
         noteBlockEnabled = localStorage.getItem('noteblock.show_note_block') === '1';
     } catch (e) {}
 
+    // 音符块纹理贴图表: 键即设置项 texture 的取值
+    // 设计目的: 花纹贴图只影响观感, 与乐器色、文字、图标相互独立, 因此做成可换的贴图而非
+    // 多套绘制代码; 新增纹理只需在此加一条并在设置界面露出一张卡片。
+    // 约定: 所有贴图在构造时一次性预加载, 切换时只换引用, 不重建 Image 以免闪白。
+    var NOTE_TEXTURES = {
+        default: 'static/sprites/spr_block/note_block.png',
+        lowpixel: 'static/sprites/spr_block/note_block_lowpixel.png'
+    };
+
     // 音符显示配置 (设置 → 显示 → 音符显示): 图标/文字的尺寸、位置与颜色
     // 档位语义: 「小」= 旧版的「中」尺寸, 中/大整体上移一级
     var NOTE_DISPLAY_VERSION = 3;
@@ -125,7 +134,8 @@
         pitchSize: 'small', pitchColor: '#ffffff', pitchPos: 'top-left',
         blockSize: 'small', blockColor: '#ffffff', blockPos: 'bottom-left',
         indexSize: 'small', indexColor: '#ffffff', indexPos: 'top-right',
-        markOutOfRange: true
+        markOutOfRange: true,
+        texture: 'default'
     };
     (function loadNoteDisplayCfg() {
         var raw = null;
@@ -152,6 +162,8 @@
                 }
             }
         } catch (e) {}
+        // 纹理名可能来自旧存档或被手工改坏, 非法值回落到原版纹理
+        if (!NOTE_TEXTURES[noteDisplayCfg.texture]) noteDisplayCfg.texture = 'default';
         if (migrated) {
             try { localStorage.setItem('noteblock.note_display', JSON.stringify(noteDisplayCfg)); } catch (e2) {}
         }
@@ -390,12 +402,19 @@
         // 音轨信息 (layer -> track info)
         this.trackInfo = {};  // { layer: { name, muted, solo } }
 
-        // 2D 音符盒 sprite
-        this._noteBlockImg = new Image();
-        this._noteBlockImg.src = 'static/sprites/spr_block/note_block.png';
-        this._noteBlockLoaded = false;
+        // 2D 音符盒 sprite: 全部纹理一次预加载, 当前贴图由 noteDisplayCfg.texture 决定
+        this._noteBlockImgs = {};
+        this._noteBlockImg = null;
         var selfImg = this;
-        this._noteBlockImg.onload = function() { selfImg._noteBlockLoaded = true; selfImg.render(); };
+        for (var texName in NOTE_TEXTURES) {
+            (function(name) {
+                var img = new Image();
+                img.src = NOTE_TEXTURES[name];
+                img.onload = function() { selfImg.render(); };
+                selfImg._noteBlockImgs[name] = img;
+            })(texName);
+        }
+        this._applyNoteTexture(noteDisplayCfg.texture);
 
         // 乐器图标
         this._instrumentImages = [];
@@ -10987,14 +11006,22 @@
     // 应用音符显示配置 (图标/文字尺寸、位置、颜色) 并持久化
     PianoRoll.prototype.setNoteDisplayConfig = function(partial) {
         if (!partial) return;
+        var textureChanged = partial.texture !== undefined && partial.texture !== noteDisplayCfg.texture;
         for (var k in noteDisplayCfg) {
             if (partial[k] !== undefined && partial[k] !== null) noteDisplayCfg[k] = partial[k];
         }
+        if (textureChanged) this._applyNoteTexture(noteDisplayCfg.texture);
         try {
             localStorage.setItem('noteblock.note_display', JSON.stringify(noteDisplayCfg));
         } catch (e) {}
         this._fullRedrawNeeded = true;
         this.render();
+    };
+
+    // 切换音符块纹理贴图 (只换引用, 贴图已在构造时预加载)
+    PianoRoll.prototype._applyNoteTexture = function(name) {
+        var imgs = this._noteBlockImgs;
+        this._noteBlockImg = (imgs && imgs[name]) || null;
     };
 
     // 供设置界面读取当前配置 (副本)

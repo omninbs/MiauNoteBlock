@@ -1,4 +1,4 @@
-/* 35-lyrics-quick.js — MiauNoteBlock 功能模块
+﻿/* 35-lyrics-quick.js — MiauNoteBlock 功能模块
    歌词「快速添加」: LRC 导入 (秒 → tick) / 人声轨道逐字对齐
    依赖 window.WebNBS 命名空间, 加载顺序见 index.html */
 (function (N) {
@@ -8,10 +8,6 @@
 
     // ---- 跨模块依赖 ----
     var state = N.state;
-    function _appDialogBox() { return N._appDialogBox.apply(this, arguments); }
-    function _appDialogBtn() { return N._appDialogBtn.apply(this, arguments); }
-    function _appDialogOverlay() { return N._appDialogOverlay.apply(this, arguments); }
-    function _closeAppDialog() { return N._closeAppDialog.apply(this, arguments); }
     function findTrackByLayer() { return N.findTrackByLayer.apply(this, arguments); }
     function genLyricId() { return N.genLyricId.apply(this, arguments); }
     function getNbsKeyDisplayLabel() { return N.getNbsKeyDisplayLabel.apply(this, arguments); }
@@ -601,33 +597,19 @@
 
     // 已有歌词时让用户选择 覆盖 / 追加; 返回 Promise<'replace'|'append'|null>
     function askWriteMode() {
-        return new Promise(function(resolve) {
-            var overlay = _appDialogOverlay();
-            var box = _appDialogBox(
-                i18nText('写入歌词'),
-                i18nText('当前已有歌词标注') + ': ' + ((state.lyrics || []).length) + '\n'
+        return window.WebNBSVue.dialog.custom({
+            type: 'choice',
+            title: i18nText('写入歌词'),
+            icon: 'fa-solid fa-circle-question',
+            maxWidth: 430,
+            message: i18nText('当前已有歌词标注') + ': ' + ((state.lyrics || []).length) + '\n'
                 + i18nText('覆盖会清空已有歌词；追加只会替换同轨重叠的部分。'),
-                'fa-solid fa-circle-question',
-                { maxWidth: 430 }
-            );
-            overlay.appendChild(box);
-            document.body.appendChild(overlay);
-            if (N._appDialogStack) N._appDialogStack.push(overlay);
-            var close = function(v) { _closeAppDialog(overlay, resolve, v); };
-            box.querySelector('#app-dialog-x').addEventListener('click', function() { close(null); });
-            var actions = box.querySelector('.popup-actions');
-            var cancelBtn = _appDialogBtn(i18nText('取消'), false);
-            cancelBtn.addEventListener('click', function() { close(null); });
-            var appendBtn = _appDialogBtn(i18nText('追加'), false);
-            appendBtn.addEventListener('click', function() { close('append'); });
-            var replaceBtn = _appDialogBtn(i18nText('覆盖'), true);
-            replaceBtn.addEventListener('click', function() { close('replace'); });
-            actions.appendChild(cancelBtn);
-            actions.appendChild(appendBtn);
-            actions.appendChild(replaceBtn);
-            overlay.addEventListener('click', function(e) { if (e.target === overlay) close(null); });
-            setTimeout(function() { replaceBtn.focus(); }, 50);
-        });
+            options: [
+                { value: 'cancel', label: i18nText('取消'), primary: false },
+                { value: 'append', label: i18nText('追加'), primary: false },
+                { value: 'replace', label: i18nText('覆盖'), primary: true }
+            ]
+        }).promise.then(function(v) { return (v === 'append' || v === 'replace') ? v : null; });
     }
 
     // 把生成的片段写入 state.lyrics (已有歌词时先询问覆盖 / 追加)
@@ -686,26 +668,19 @@
         return opts;
     }
 
-    function laneSelectHtml(selected) {
+    // 歌词轨道下拉的可选项 (value 用数字, 由 Vue 侧统一转字符串比较)
+    function laneOptionList() {
         var lanes = (state.lyricLanes || []);
+        var out = [];
         if (!lanes.length) {
-            return '<option value="0">' + escapeHtml(i18nText('请先添加歌词轨道')) + '</option>';
+            out.push({ value: '', label: i18nText('请先添加歌词轨道') });
+            return out;
         }
-        var html = '';
         for (var i = 0; i < lanes.length; i++) {
             var name = (lanes[i] && lanes[i].name) ? lanes[i].name : (i18nText('歌词') + ' ' + (i + 1));
-            html += '<option value="' + i + '"' + (i === selected ? ' selected' : '') + '>'
-                + escapeHtml(name) + '</option>';
+            out.push({ value: i, label: name });
         }
-        return html;
-    }
-
-    function escapeHtml(str) {
-        return String(str == null ? '' : str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
+        return out;
     }
 
     function readTextFile(onLoad) {
@@ -731,127 +706,26 @@
 
     // 打开「快速添加歌词」弹窗; initialTab: 'lrc' (默认) | 'char'
     function showLyricsQuickDialog(initialTab) {
-        var overlay = _appDialogOverlay();
-        var box = _appDialogBox(i18nText('快速添加歌词'), '', 'fa-solid fa-wand-magic-sparkles', { maxWidth: 780 });
-        box.style.maxHeight = '90vh';
-        var body = box.querySelector('.settings-body');
-        body.style.whiteSpace = 'normal';
-        body.style.gap = '10px';
-        body.textContent = '';
-
+        // 解析、对齐与写回都依赖本模块的辅助函数, 因此弹窗状态留在原生侧:
+        // Vue 组件只负责呈现与转发, 通过记录字段读状态、通过 handlers 回传操作。
         var dlg = {
-            tab: initialTab === 'char' ? 'char' : 'lrc',
-            lrc: { lane: 0, offsetSec: 0, tailDuration: defaultLyricDuration() },
-            align: { layer: null, lane: 0, mode: 'char', chars: [], align: [], notes: [], selected: 0 }
+            lrc: { text: '', lane: 0, offsetSec: 0, tailDuration: defaultLyricDuration() },
+            align: { layer: null, lane: 0, mode: 'char', text: '', chars: [], align: [], notes: [], selected: 0 }
         };
+        var ctl = null;
 
-        // ---- 标签页 ----
-        var tabs = document.createElement('div');
-        tabs.className = 'lq-tabs';
-        tabs.innerHTML =
-            '<button type="button" class="lq-tab" data-tab="lrc">' + escapeHtml(i18nText('LRC 导入')) + '</button>'
-            + '<button type="button" class="lq-tab" data-tab="char">' + escapeHtml(i18nText('逐字对齐')) + '</button>';
-        body.appendChild(tabs);
-
-        // ---- LRC 面板 ----
-        var lrcPanel = document.createElement('div');
-        lrcPanel.className = 'lq-panel';
-        lrcPanel.setAttribute('data-panel', 'lrc');
-        lrcPanel.innerHTML =
-            '<div class="lq-hint">' + escapeHtml(i18nText('按当前速度把 LRC 时间换算为 tick')) + ': '
-            + '<b id="lq-lrc-tempo">' + currentTempo() + '</b> tick/s (1 tick = <span id="lq-lrc-tick-ms">'
-            + Math.round(1000 / currentTempo()) + '</span> ms)</div>'
-            + '<textarea class="lq-textarea" id="lq-lrc-input" spellcheck="false" placeholder="'
-            + escapeHtml('[00:12.34]' + i18nText('第一句')) + '&#10;' + escapeHtml('[00:15.60]' + i18nText('第二句')) + '"></textarea>'
-            + '<div class="lq-row">'
-            + '<button type="button" class="lq-btn" id="lq-lrc-file"><i class="fa-solid fa-file-import"></i> '
-            + escapeHtml(i18nText('选择 LRC 文件')) + '</button>'
-            + '<button type="button" class="lq-btn" id="lq-lrc-clear">' + escapeHtml(i18nText('清空')) + '</button>'
-            + '<span class="lq-spacer"></span>'
-            + '<label class="lq-field">' + escapeHtml(i18nText('歌词轨道'))
-            + ' <select id="lq-lrc-lane">' + laneSelectHtml(dlg.lrc.lane) + '</select></label>'
-            + '<label class="lq-field">' + escapeHtml(i18nText('时间偏移 (秒)'))
-            + ' <input type="number" id="lq-lrc-offset" step="0.01" value="0" style="width:82px;"></label>'
-            + '<label class="lq-field">' + escapeHtml(i18nText('末句时长 (tick)'))
-            + ' <input type="number" id="lq-lrc-tail" min="1" step="1" value="' + dlg.lrc.tailDuration + '" style="width:74px;"></label>'
-            + '</div>'
-            + '<div class="lq-stat" id="lq-lrc-preview"></div>';
-        body.appendChild(lrcPanel);
-
-        // ---- 逐字对齐面板 ----
-        var charPanel = document.createElement('div');
-        charPanel.className = 'lq-panel';
-        charPanel.setAttribute('data-panel', 'char');
-        charPanel.style.display = 'none';
-        charPanel.innerHTML =
-            '<div class="lq-row">'
-            + '<label class="lq-field">' + escapeHtml(i18nText('人声轨道'))
-            + ' <select id="lq-char-layer"></select></label>'
-            + '<label class="lq-field">' + escapeHtml(i18nText('歌词轨道'))
-            + ' <select id="lq-char-lane">' + laneSelectHtml(dlg.align.lane) + '</select></label>'
-            + '<label class="lq-field">' + escapeHtml(i18nText('拆分方式'))
-            + ' <select id="lq-char-mode">'
-            + '<option value="char">' + escapeHtml(i18nText('按字')) + '</option>'
-            + '<option value="word">' + escapeHtml(i18nText('按词')) + '</option>'
-            + '</select></label>'
-            + '</div>'
-            + '<textarea class="lq-textarea" id="lq-char-input" spellcheck="false" placeholder="'
-            + escapeHtml(i18nText('粘贴歌词文本，每个字会对齐到所选轨道的一个音符')) + '"></textarea>'
-            + '<div class="lq-row">'
-            + '<button type="button" class="lq-btn" id="lq-char-realign">' + escapeHtml(i18nText('重新对齐')) + '</button>'
-            + '<button type="button" class="lq-btn" id="lq-char-restore">' + escapeHtml(i18nText('载入已有对齐')) + '</button>'
-            + '<button type="button" class="lq-btn" id="lq-char-pick"><i class="fa-solid fa-crosshairs"></i> '
-            + escapeHtml(i18nText('为选中字点选音符')) + '</button>'
-            + '<span class="lq-spacer"></span>'
-            + '<span class="lq-stat-inline" id="lq-char-stat"></span>'
-            + '</div>'
-            + '<div class="lq-list" id="lq-char-list"></div>'
-            + '<div class="lq-hint">' + escapeHtml(i18nText('修改某个字对应的音符后，后面的字会按顺序重新对齐；同一音符上的多个字会合并为一条歌词。')) + '</div>';
-        body.appendChild(charPanel);
-
-        var lrcInput = lrcPanel.querySelector('#lq-lrc-input');
-        var lrcPreview = lrcPanel.querySelector('#lq-lrc-preview');
-        var lrcLaneSel = lrcPanel.querySelector('#lq-lrc-lane');
-        var lrcOffsetInput = lrcPanel.querySelector('#lq-lrc-offset');
-        var lrcTailInput = lrcPanel.querySelector('#lq-lrc-tail');
-
-        var charLayerSel = charPanel.querySelector('#lq-char-layer');
-        var charLaneSel = charPanel.querySelector('#lq-char-lane');
-        var charModeSel = charPanel.querySelector('#lq-char-mode');
-        var charInput = charPanel.querySelector('#lq-char-input');
-        var charStat = charPanel.querySelector('#lq-char-stat');
-        var charList = charPanel.querySelector('#lq-char-list');
-
-        // ---- 标签页切换 ----
-        function setTab(tab) {
-            dlg.tab = tab === 'char' ? 'char' : 'lrc';
-            var btns = tabs.querySelectorAll('.lq-tab');
-            for (var i = 0; i < btns.length; i++) {
-                var on = btns[i].getAttribute('data-tab') === dlg.tab;
-                btns[i].classList[on ? 'add' : 'remove']('is-active');
-            }
-            lrcPanel.style.display = dlg.tab === 'lrc' ? '' : 'none';
-            charPanel.style.display = dlg.tab === 'char' ? '' : 'none';
-            if (dlg.tab === 'char') refreshCharTab();
-        }
-        tabs.addEventListener('click', function(e) {
-            var btn = e.target && e.target.closest ? e.target.closest('.lq-tab') : null;
-            if (btn) setTab(btn.getAttribute('data-tab'));
-        });
+        function view() { return ctl.view; }
 
         // ---- LRC 预览 ----
         function updateLrcPreview() {
-            var result = convertLrcToClips(lrcInput.value, {
+            if (!dlg.lrc.text.trim()) { view().lrcPreview = ''; return; }
+            var result = convertLrcToClips(dlg.lrc.text, {
                 tempo: currentTempo(),
                 lane: dlg.lrc.lane,
                 offsetSec: dlg.lrc.offsetSec,
                 tailDuration: dlg.lrc.tailDuration
             });
-            if (!lrcInput.value.trim()) { lrcPreview.textContent = ''; return; }
-            if (!result.count) {
-                lrcPreview.textContent = i18nText('没有解析到带时间标签的歌词行');
-                return;
-            }
+            if (!result.count) { view().lrcPreview = i18nText('没有解析到带时间标签的歌词行'); return; }
             var txt = i18nText('解析到') + ' ' + result.count + ' ' + i18nText('句')
                 + ' · tick ' + result.minTick + ' – ' + result.maxTick;
             if (result.conflicts) {
@@ -860,150 +734,81 @@
             if (result.empty) {
                 txt += ' · ' + result.empty + ' ' + i18nText('行没有文字已跳过');
             }
-            lrcPreview.textContent = txt;
+            view().lrcPreview = txt;
         }
 
-        lrcInput.addEventListener('input', updateLrcPreview);
-        lrcLaneSel.addEventListener('change', function() {
-            dlg.lrc.lane = clampLane(lrcLaneSel.value);
-            updateLrcPreview();
-        });
-        lrcOffsetInput.addEventListener('input', function() {
-            var v = parseFloat(lrcOffsetInput.value);
-            dlg.lrc.offsetSec = isFinite(v) ? v : 0;
-            updateLrcPreview();
-        });
-        lrcTailInput.addEventListener('input', function() {
-            var v = parseInt(lrcTailInput.value, 10);
-            if (!isFinite(v) || v < 1) v = defaultLyricDuration();
-            dlg.lrc.tailDuration = v;
-            updateLrcPreview();
-        });
-        lrcPanel.querySelector('#lq-lrc-file').addEventListener('click', function() {
-            readTextFile(function(txt) {
-                lrcInput.value = txt;
-                updateLrcPreview();
-            });
-        });
-        lrcPanel.querySelector('#lq-lrc-clear').addEventListener('click', function() {
-            lrcInput.value = '';
-            updateLrcPreview();
-            lrcInput.focus();
-        });
-
-        // ---- 逐字对齐: 轨道下拉 ----
+        // ---- 逐字对齐: 人声轨道下拉 ----
         function rebuildLayerSelect() {
             var opts = collectLayerOptions();
-            charLayerSel.textContent = '';
             if (!opts.length) {
-                var empty = document.createElement('option');
-                empty.value = '';
-                empty.textContent = i18nText('没有可用轨道');
-                charLayerSel.appendChild(empty);
-                charLayerSel.disabled = true;
                 dlg.align.layer = null;
+                view().charLayerOptions = [{ value: '', label: i18nText('没有可用轨道') }];
+                view().charLayerDisabled = true;
+                view().charLayer = '';
                 return;
             }
-            charLayerSel.disabled = false;
+            var options = [];
             for (var i = 0; i < opts.length; i++) {
-                var o = document.createElement('option');
-                o.value = String(opts[i].layer);
-                o.textContent = opts[i].name + ' (' + opts[i].count + ' ' + i18nText('音符') + ')';
-                charLayerSel.appendChild(o);
+                options.push({
+                    value: opts[i].layer,
+                    label: opts[i].name + ' (' + opts[i].count + ' ' + i18nText('音符') + ')'
+                });
             }
-            var wanted = (dlg.align.layer != null) ? String(dlg.align.layer) : null;
-            var found = false;
-            if (wanted != null) {
-                for (var j = 0; j < charLayerSel.options.length; j++) {
-                    if (charLayerSel.options[j].value === wanted) { charLayerSel.selectedIndex = j; found = true; break; }
+            view().charLayerOptions = options;
+            view().charLayerDisabled = false;
+
+            var chosen = null;
+            if (dlg.align.layer != null) {
+                for (var j = 0; j < opts.length; j++) {
+                    if (opts[j].layer === dlg.align.layer) { chosen = opts[j].layer; break; }
                 }
             }
-            if (!found) {
+            if (chosen == null) {
                 // 默认选择音符最多的轨道 (旋律 / 人声轨通常音符最多)
                 var bestIdx = 0;
                 for (var k = 0; k < opts.length; k++) {
-                    if (opts[k].count > (opts[bestIdx] ? opts[bestIdx].count : -1)) bestIdx = k;
+                    if (opts[k].count > opts[bestIdx].count) bestIdx = k;
                 }
-                charLayerSel.selectedIndex = bestIdx;
+                chosen = opts[bestIdx].layer;
             }
-            dlg.align.layer = Number(charLayerSel.value);
-            dlg.align.notes = collectLayerNotes(dlg.align.layer);
+            dlg.align.layer = chosen;
+            view().charLayer = String(chosen);
+            dlg.align.notes = collectLayerNotes(chosen);
         }
 
         // ---- 逐字对齐: 列表渲染 ----
         function renderAlignList() {
-            var scrollTop = charList.scrollTop;
-            charList.textContent = '';
             var chars = dlg.align.chars;
             var align = dlg.align.align;
             var notes = dlg.align.notes;
-            if (!chars.length) {
-                var emptyTip = document.createElement('div');
-                emptyTip.className = 'lq-list-empty';
-                emptyTip.textContent = i18nText('粘贴歌词文本后会自动生成对齐列表');
-                charList.appendChild(emptyTip);
-                return;
-            }
-            var frag = document.createDocumentFragment();
+            var rows = [];
             for (var i = 0; i < chars.length; i++) {
                 var ni = align[i];
                 var note = notes[ni];
-                var row = document.createElement('div');
-                row.className = 'lq-item' + (i === dlg.align.selected ? ' is-active' : '');
-                row.setAttribute('data-idx', String(i));
-
-                var idxSpan = document.createElement('span');
-                idxSpan.className = 'lq-item-idx';
-                idxSpan.textContent = String(i + 1);
-
-                var chSpan = document.createElement('span');
-                chSpan.className = 'lq-item-ch';
-                chSpan.textContent = chars[i].ch;
-
-                var noteSpan = document.createElement('span');
-                noteSpan.className = 'lq-item-note';
-                noteSpan.textContent = note
-                    ? ('#' + (ni + 1) + ' · tick ' + note.tick + ' · ' + getNbsKeyDisplayLabel(note.key))
-                    : i18nText('无对应音符');
-
-                var minus = document.createElement('button');
-                minus.type = 'button';
-                minus.className = 'lq-step';
-                minus.setAttribute('data-dir', '-1');
-                minus.textContent = '−';
-                minus.title = i18nText('对齐到前一个音符');
-
-                var plus = document.createElement('button');
-                plus.type = 'button';
-                plus.className = 'lq-step';
-                plus.setAttribute('data-dir', '1');
-                plus.textContent = '+';
-                plus.title = i18nText('对齐到后一个音符');
-
-                row.appendChild(idxSpan);
-                row.appendChild(chSpan);
-                row.appendChild(noteSpan);
-                row.appendChild(minus);
-                row.appendChild(plus);
-                frag.appendChild(row);
+                rows.push({
+                    idx: i,
+                    ch: chars[i].ch,
+                    noteLabel: note
+                        ? ('#' + (ni + 1) + ' · tick ' + note.tick + ' · ' + getNbsKeyDisplayLabel(note.key))
+                        : i18nText('无对应音符'),
+                    active: i === dlg.align.selected
+                });
             }
-            charList.appendChild(frag);
-            charList.scrollTop = scrollTop;
+            view().charRows = rows;
         }
 
         function updateCharStat() {
             var noteCount = dlg.align.notes.length;
             var charCount = dlg.align.chars.length;
-            if (!charCount) { charStat.textContent = ''; return; }
+            if (!charCount) { view().charStat = ''; return; }
             var used = 0;
             if (noteCount) {
                 for (var i = 0; i < charCount; i++) {
-                    if ((i === 0 || dlg.align.align[i] !== dlg.align.align[i - 1])) used++;
+                    if (i === 0 || dlg.align.align[i] !== dlg.align.align[i - 1]) used++;
                 }
             }
-            var txt = i18nText('字数') + ' ' + charCount + ' · ' + i18nText('音符') + ' ' + noteCount
+            view().charStat = i18nText('字数') + ' ' + charCount + ' · ' + i18nText('音符') + ' ' + noteCount
                 + ' · ' + i18nText('生成') + ' ' + used + ' ' + i18nText('条');
-            charStat.textContent = txt;
         }
 
         function renderCharTab() {
@@ -1015,7 +820,7 @@
         function rebuildChars(keepAlign) {
             var prevAlign = dlg.align.align;
             var prevChars = dlg.align.chars;
-            dlg.align.chars = splitLyricChars(charInput.value, dlg.align.mode);
+            dlg.align.chars = splitLyricChars(dlg.align.text, dlg.align.mode);
             var noteCount = dlg.align.notes.length;
             if (keepAlign && prevChars.length === dlg.align.chars.length && prevAlign.length === dlg.align.chars.length) {
                 dlg.align.align = prevAlign.slice();
@@ -1033,30 +838,62 @@
             rebuildChars(true);
         }
 
-        charLayerSel.addEventListener('change', function() {
-            dlg.align.layer = Number(charLayerSel.value);
-            dlg.align.notes = collectLayerNotes(dlg.align.layer);
-            rebuildChars(false);
-        });
-        charLaneSel.addEventListener('change', function() {
-            dlg.align.lane = clampLane(charLaneSel.value);
-        });
-        charModeSel.addEventListener('change', function() {
-            dlg.align.mode = charModeSel.value === 'word' ? 'word' : 'char';
-            rebuildChars(false);
-        });
-        charInput.addEventListener('input', function() { rebuildChars(true); });
-
-        charList.addEventListener('click', function(e) {
-            var target = e.target;
-            if (!target) return;
-            var row = target.closest ? target.closest('.lq-item') : null;
-            if (!row) return;
-            var idx = parseInt(row.getAttribute('data-idx'), 10);
-            if (!isFinite(idx)) return;
-            var dirAttr = target.getAttribute ? target.getAttribute('data-dir') : null;
-            if (dirAttr) {
-                var dir = dirAttr === '1' ? 1 : -1;
+        var handlers = {
+            onTab: function(tab) {
+                if (tab === 'char') refreshCharTab();
+            },
+            onLrcInput: function(text) {
+                dlg.lrc.text = String(text || '');
+                updateLrcPreview();
+            },
+            onLrcLane: function(value) {
+                dlg.lrc.lane = clampLane(value);
+                updateLrcPreview();
+            },
+            onLrcOffset: function(value) {
+                var n = parseFloat(value);
+                dlg.lrc.offsetSec = isFinite(n) ? n : 0;
+                updateLrcPreview();
+            },
+            onLrcTail: function(value) {
+                var n = parseInt(value, 10);
+                if (!isFinite(n) || n < 1) n = defaultLyricDuration();
+                dlg.lrc.tailDuration = n;
+                updateLrcPreview();
+            },
+            onPickLrcFile: function() {
+                readTextFile(function(txt) {
+                    dlg.lrc.text = txt;
+                    view().lrcText = txt;
+                    updateLrcPreview();
+                });
+            },
+            onClearLrc: function() {
+                dlg.lrc.text = '';
+                view().lrcText = '';
+                updateLrcPreview();
+            },
+            onLayerChange: function(value) {
+                dlg.align.layer = Number(value);
+                dlg.align.notes = collectLayerNotes(dlg.align.layer);
+                rebuildChars(false);
+            },
+            onCharLane: function(value) {
+                dlg.align.lane = clampLane(value);
+            },
+            onCharMode: function(value) {
+                dlg.align.mode = value === 'word' ? 'word' : 'char';
+                rebuildChars(false);
+            },
+            onCharInput: function(text) {
+                dlg.align.text = String(text || '');
+                rebuildChars(true);
+            },
+            onSelect: function(idx) {
+                dlg.align.selected = idx;
+                renderCharTab();
+            },
+            onStep: function(idx, dir) {
                 var cur = dlg.align.align[idx];
                 var next = cur + dir;
                 var lastNote = dlg.align.notes.length - 1;
@@ -1065,133 +902,142 @@
                 realignFrom(dlg.align.align, idx, next, dlg.align.notes.length);
                 dlg.align.selected = idx;
                 renderCharTab();
-                return;
-            }
-            dlg.align.selected = idx;
-            renderCharTab();
-            var active = charList.querySelector('.lq-item.is-active');
-            if (active && active.scrollIntoView) {
-                active.scrollIntoView({ block: 'nearest' });
-            }
-        });
-
-        charPanel.querySelector('#lq-char-realign').addEventListener('click', function() {
-            dlg.align.align = defaultAlign(dlg.align.chars.length, dlg.align.notes.length);
-            dlg.align.selected = 0;
-            renderCharTab();
-        });
-
-        charPanel.querySelector('#lq-char-restore').addEventListener('click', function() {
-            if (dlg.align.layer == null) return;
-            var notes = dlg.align.notes.length ? dlg.align.notes : collectLayerNotes(dlg.align.layer);
-            var restored = readExistingAlign(dlg.align.layer, dlg.align.lane, notes);
-            if (!restored) {
-                showAppAlert(i18nText('该轨道上还没有逐字对齐的歌词'), {
-                    title: i18nText('快速添加歌词'), icon: 'fa-solid fa-circle-info'
-                });
-                return;
-            }
-            dlg.align.notes = notes;
-            dlg.align.chars = restored.chars;
-            dlg.align.align = restored.align;
-            dlg.align.selected = 0;
-            var txt = '';
-            for (var i = 0; i < restored.chars.length; i++) txt += restored.chars[i].ch;
-            charInput.value = txt;
-            renderCharTab();
-            showSmallTip(i18nText('已载入上一次的逐字对齐'));
-        });
-
-        charPanel.querySelector('#lq-char-pick').addEventListener('click', function() {
-            if (!dlg.align.chars.length) {
-                showSmallTip(i18nText('请先粘贴歌词文本'));
-                return;
-            }
-            if (dlg.align.layer == null || !dlg.align.notes.length) {
-                showSmallTip(i18nText('所选轨道没有音符'));
-                return;
-            }
-            var idx = dlg.align.selected;
-            overlay.style.display = 'none';
-            showSmallTip(i18nText('点击钢琴卷帘中的音符，为该字指定对齐位置'));
-            beginNotePick(function(tick) {
-                overlay.style.display = 'flex';
-                var noteIdx = findNearestNoteIndex(dlg.align.notes, tick);
-                if (noteIdx < 0) return;
-                realignFrom(dlg.align.align, idx, noteIdx, dlg.align.notes.length);
-                dlg.align.selected = Math.min(idx + 1, dlg.align.chars.length - 1);
+            },
+            onRealign: function() {
+                dlg.align.align = defaultAlign(dlg.align.chars.length, dlg.align.notes.length);
+                dlg.align.selected = 0;
                 renderCharTab();
-                var active = charList.querySelector('.lq-item.is-active');
-                if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
-            }, function() {
-                overlay.style.display = 'flex';
-            });
-        });
-
-        // ---- 底部按钮 ----
-        var actions = box.querySelector('.popup-actions');
-        var cancelBtn = _appDialogBtn(i18nText('取消'), false);
-        var writeBtn = _appDialogBtn(i18nText('写入歌词'), true);
-        actions.appendChild(cancelBtn);
-        actions.appendChild(writeBtn);
-
-        var closeDialog = function() {
-            document.removeEventListener('keydown', onKeydown, true);
-            _closeAppDialog(overlay, null);
-        };
-        var onKeydown = function(e) {
-            if (e.key !== 'Escape') return;
-            if (overlay.style.display === 'none') return;   // 拾取音符期间由拾取逻辑处理
-            e.preventDefault();
-            e.stopPropagation();
-            closeDialog();
-        };
-
-        cancelBtn.addEventListener('click', closeDialog);
-        box.querySelector('#app-dialog-x').addEventListener('click', closeDialog);
-        overlay.addEventListener('click', function(e) { if (e.target === overlay) closeDialog(); });
-        document.addEventListener('keydown', onKeydown, true);
-        if (N._appDialogStack) N._appDialogStack.push(overlay);
-
-        writeBtn.addEventListener('click', function() {
-            var clips;
-            if (dlg.tab === 'lrc') {
-                var r = convertLrcToClips(lrcInput.value, {
-                    tempo: currentTempo(),
-                    lane: dlg.lrc.lane,
-                    offsetSec: dlg.lrc.offsetSec,
-                    tailDuration: dlg.lrc.tailDuration
-                });
-                clips = r.clips;
-            } else {
-                if (!dlg.align.notes.length || !dlg.align.chars.length) {
-                    showSmallTip(i18nText('请先选择有音符的轨道并粘贴歌词文本'));
+            },
+            onRestore: function() {
+                if (dlg.align.layer == null) return;
+                var notes = dlg.align.notes.length ? dlg.align.notes : collectLayerNotes(dlg.align.layer);
+                var restored = readExistingAlign(dlg.align.layer, dlg.align.lane, notes);
+                if (!restored) {
+                    showAppAlert(i18nText('该轨道上还没有逐字对齐的歌词'), {
+                        title: i18nText('快速添加歌词'), icon: 'fa-solid fa-circle-info'
+                    });
                     return;
                 }
-                clips = buildCharClips(dlg.align.chars, dlg.align.notes, dlg.align.align, {
-                    lane: dlg.align.lane,
-                    layer: dlg.align.layer,
-                    tailDuration: defaultLyricDuration()
+                dlg.align.notes = notes;
+                dlg.align.chars = restored.chars;
+                dlg.align.align = restored.align;
+                dlg.align.selected = 0;
+                var txt = '';
+                for (var i = 0; i < restored.chars.length; i++) txt += restored.chars[i].ch;
+                dlg.align.text = txt;
+                view().charText = txt;
+                renderCharTab();
+                showSmallTip(i18nText('已载入上一次的逐字对齐'));
+            },
+            onPickNote: function() {
+                if (!dlg.align.chars.length) { showSmallTip(i18nText('请先粘贴歌词文本')); return; }
+                if (dlg.align.layer == null || !dlg.align.notes.length) {
+                    showSmallTip(i18nText('所选轨道没有音符'));
+                    return;
+                }
+                var idx = dlg.align.selected;
+                // 拾取音符需要让出画布, 因此先隐藏弹窗 (状态留在原生侧, 不会丢)
+                window.WebNBSVue.dialog.setHidden(ctl.view, true);
+                showSmallTip(i18nText('点击钢琴卷帘中的音符，为该字指定对齐位置'));
+                beginNotePick(function(tick) {
+                    window.WebNBSVue.dialog.setHidden(ctl.view, false);
+                    var noteIdx = findNearestNoteIndex(dlg.align.notes, tick);
+                    if (noteIdx < 0) return;
+                    realignFrom(dlg.align.align, idx, noteIdx, dlg.align.notes.length);
+                    dlg.align.selected = Math.min(idx + 1, dlg.align.chars.length - 1);
+                    renderCharTab();
+                }, function() {
+                    window.WebNBSVue.dialog.setHidden(ctl.view, false);
                 });
+            },
+            onCancel: function() {
+                window.WebNBSVue.dialog.closeRecord(ctl.view);
+            },
+            onWrite: function() {
+                var clips;
+                if (view().tab !== 'char') {
+                    clips = convertLrcToClips(dlg.lrc.text, {
+                        tempo: currentTempo(),
+                        lane: dlg.lrc.lane,
+                        offsetSec: dlg.lrc.offsetSec,
+                        tailDuration: dlg.lrc.tailDuration
+                    }).clips;
+                } else {
+                    if (!dlg.align.notes.length || !dlg.align.chars.length) {
+                        showSmallTip(i18nText('请先选择有音符的轨道并粘贴歌词文本'));
+                        return;
+                    }
+                    clips = buildCharClips(dlg.align.chars, dlg.align.notes, dlg.align.align, {
+                        lane: dlg.align.lane,
+                        layer: dlg.align.layer,
+                        tailDuration: defaultLyricDuration()
+                    });
+                }
+                if (!clips || !clips.length) {
+                    showAppAlert(i18nText('没有可写入的歌词'), {
+                        title: i18nText('快速添加歌词'), icon: 'fa-solid fa-circle-info'
+                    });
+                    return;
+                }
+                writeQuickLyrics(clips, function() { window.WebNBSVue.dialog.closeRecord(ctl.view); });
             }
-            if (!clips || !clips.length) {
-                showAppAlert(i18nText('没有可写入的歌词'), {
-                    title: i18nText('快速添加歌词'), icon: 'fa-solid fa-circle-info'
-                });
-                return;
+        };
+
+        var tempo = currentTempo();
+        ctl = window.WebNBSVue.dialog.custom({
+            type: 'lyricsQuick',
+            tab: initialTab === 'char' ? 'char' : 'lrc',
+            tempo: tempo,
+            tickMs: Math.round(1000 / tempo),
+            lrcText: '',
+            lrcLane: 0,
+            lrcLaneOptions: laneOptionList(),
+            lrcOffset: 0,
+            lrcTail: dlg.lrc.tailDuration,
+            lrcPreview: '',
+            lrcPlaceholder: '[00:12.34]' + i18nText('第一句') + '\n' + '[00:15.60]' + i18nText('第二句'),
+            charLayer: '',
+            charLayerOptions: [],
+            charLayerDisabled: false,
+            charLane: 0,
+            charLaneOptions: laneOptionList(),
+            charMode: 'char',
+            charText: '',
+            charStat: '',
+            charRows: [],
+            handlers: handlers,
+            t: {
+                title: i18nText('快速添加歌词'),
+                icon: 'fa-solid fa-wand-magic-sparkles',
+                maxWidth: 780,
+                maxHeight: '90vh',
+                lrcTab: i18nText('LRC 导入'),
+                charTab: i18nText('逐字对齐'),
+                tempoHint: i18nText('按当前速度把 LRC 时间换算为 tick'),
+                chooseFile: i18nText('选择 LRC 文件'),
+                clear: i18nText('清空'),
+                laneLabel: i18nText('歌词轨道'),
+                offsetLabel: i18nText('时间偏移 (秒)'),
+                tailLabel: i18nText('末句时长 (tick)'),
+                voiceLayer: i18nText('人声轨道'),
+                splitMode: i18nText('拆分方式'),
+                byChar: i18nText('按字'),
+                byWord: i18nText('按词'),
+                charPlaceholder: i18nText('粘贴歌词文本，每个字会对齐到所选轨道的一个音符'),
+                realign: i18nText('重新对齐'),
+                restore: i18nText('载入已有对齐'),
+                pickNote: i18nText('为选中字点选音符'),
+                listEmptyTip: i18nText('粘贴歌词文本后会自动生成对齐列表'),
+                alignHint: i18nText('修改某个字对应的音符后，后面的字会按顺序重新对齐；同一音符上的多个字会合并为一条歌词。'),
+                stepPrev: i18nText('对齐到前一个音符'),
+                stepNext: i18nText('对齐到后一个音符'),
+                cancel: i18nText('取消'),
+                write: i18nText('写入歌词')
             }
-            writeQuickLyrics(clips, function() { closeDialog(); });
         });
 
-        document.body.appendChild(overlay);
-        overlay.appendChild(box);
-        setTab(dlg.tab);
+        if (ctl.view.tab === 'char') refreshCharTab();
         updateLrcPreview();
-        setTimeout(function() {
-            if (dlg.tab === 'lrc') lrcInput.focus();
-            else charInput.focus();
-        }, 50);
-        return overlay;
     }
 
     // ---- 导出 ----

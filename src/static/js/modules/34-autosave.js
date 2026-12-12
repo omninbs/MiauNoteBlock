@@ -14,11 +14,6 @@
     var PROJECT_STORE = N.PROJECT_STORE;
     var SEG_DEFAULT_LANE_H = N.SEG_DEFAULT_LANE_H;
     var STORAGE_KEY = N.STORAGE_KEY;
-    function _appDialogBox() { return N._appDialogBox.apply(this, arguments); }
-    function _appDialogBtn() { return N._appDialogBtn.apply(this, arguments); }
-    function _appDialogOverlay() { return N._appDialogOverlay.apply(this, arguments); }
-    var _appDialogStack = N._appDialogStack;
-    function _closeAppDialog() { return N._closeAppDialog.apply(this, arguments); }
     function buildNoteIndex() { return N.buildNoteIndex.apply(this, arguments); }
     function createDefaultLayers() { return N.createDefaultLayers.apply(this, arguments); }
     function estimateStoreBytes() { return N.estimateStoreBytes.apply(this, arguments); }
@@ -676,21 +671,6 @@
     }
 
     function showStorageCleanupDialog(breakdown) {
-        var overlay = _appDialogOverlay();
-        var box = _appDialogBox(i18nText('本地缓存占用提醒'), '', 'fa-solid fa-hard-drive', { maxWidth: 520 });
-        var body = box.querySelector('.settings-body');
-        body.style.whiteSpace = 'normal';
-        body.innerHTML = '';
-
-        var desc = document.createElement('p');
-        desc.className = 'storage-clean-desc';
-        desc.textContent = i18nText('本地缓存占用已超过 100 MB，可勾选下方内容进行清理，或选择忽略。');
-        body.appendChild(desc);
-
-        var list = document.createElement('div');
-        list.className = 'storage-clean-list';
-        body.appendChild(list);
-
         var items = [
             { key: 'projects', label: i18nText('历史歌曲数据'), size: breakdown.projects, checked: true },
             {
@@ -704,67 +684,35 @@
             { key: 'background', label: i18nText('背景图片'), size: breakdown.background, checked: true }
         ];
 
-        var inputs = {};
-        items.forEach(function(it) {
-            var row = document.createElement('label');
-            row.className = 'storage-clean-row';
-            var cb = document.createElement('input');
-            cb.type = 'checkbox';
-            cb.checked = it.checked && it.size > 0;
-            if (!it.size) cb.disabled = true;
-            inputs[it.key] = cb;
-
-            var name = document.createElement('span');
-            name.className = 'storage-clean-name';
-            name.textContent = it.label;
-            var size = document.createElement('span');
-            size.className = 'storage-clean-size';
-            size.textContent = formatStorageSize(it.size);
-
-            row.appendChild(cb);
-            row.appendChild(name);
-            row.appendChild(size);
-            list.appendChild(row);
-
-            if (it.warn) {
-                var warn = document.createElement('div');
-                warn.className = 'storage-clean-warn';
-                warn.textContent = it.warn;
-                list.appendChild(warn);
+        window.WebNBSVue.dialog.custom({
+            type: 'storageCleanup',
+            title: i18nText('本地缓存占用提醒'),
+            icon: 'fa-solid fa-hard-drive',
+            maxWidth: 520,
+            desc: i18nText('本地缓存占用已超过 100 MB，可勾选下方内容进行清理，或选择忽略。'),
+            // 体积为 0 的项目不可勾选, 避免「清理了但什么都没释放」
+            items: items.map(function(it) {
+                return {
+                    key: it.key,
+                    label: it.label,
+                    sizeText: formatStorageSize(it.size),
+                    checked: it.checked && it.size > 0,
+                    disabled: !it.size,
+                    warn: it.warn || ''
+                };
+            }),
+            totalText: i18nText('当前总占用') + ': ' + formatStorageSize(breakdown.total),
+            ignoreText: i18nText('忽略'),
+            cleanText: i18nText('立即清理')
+        }).promise.then(function(res) {
+            if (!res) return;
+            if (res.action === 'ignore') {
+                // 记住本次占用, 只有继续明显增长才会再次提醒
+                try { localStorage.setItem(STORAGE_SNOOZE_KEY, String(breakdown.total)); } catch (e) {}
+                return;
             }
+            if (res.action === 'clean' && res.picked.length) performStorageCleanup(res.picked);
         });
-
-        var totalEl = document.createElement('div');
-        totalEl.className = 'storage-clean-total';
-        totalEl.textContent = i18nText('当前总占用') + ': ' + formatStorageSize(breakdown.total);
-        body.appendChild(totalEl);
-
-        var close = function() { _closeAppDialog(overlay); };
-        var ignoreBtn = _appDialogBtn(i18nText('忽略'), false);
-        var cleanBtn = _appDialogBtn(i18nText('立即清理'), true);
-
-        ignoreBtn.addEventListener('click', function() {
-            // 记住本次占用, 只有继续明显增长才会再次提醒
-            try { localStorage.setItem(STORAGE_SNOOZE_KEY, String(breakdown.total)); } catch (e) {}
-            close();
-        });
-
-        cleanBtn.addEventListener('click', function() {
-            var picked = Object.keys(inputs).filter(function(k) {
-                return inputs[k].checked && !inputs[k].disabled;
-            });
-            close();
-            if (!picked.length) return;
-            performStorageCleanup(picked);
-        });
-
-        box.querySelector('#app-dialog-x').addEventListener('click', close);
-        var actions = box.querySelector('.popup-actions');
-        actions.appendChild(ignoreBtn);
-        actions.appendChild(cleanBtn);
-        overlay.appendChild(box);
-        document.body.appendChild(overlay);
-        _appDialogStack.push(overlay);
     }
 
     function performStorageCleanup(picked) {
@@ -832,79 +780,9 @@
     // 展示各分区占用, 并支持按时间范围(7 天前 / 1 个月前 / 全部)批量清理工程。
     function showStorageManagerDialog() {
         collectStorageBreakdown().then(function(b) {
-            var overlay = _appDialogOverlay();
-            var box = _appDialogBox(i18nText('清理本地缓存'), '', 'fa-solid fa-broom', { maxWidth: 560 });
-            var body = box.querySelector('.settings-body');
-            body.style.whiteSpace = 'normal';
-            body.innerHTML = '';
-
-            var desc = document.createElement('p');
-            desc.className = 'storage-clean-desc';
-            desc.textContent = i18nText('当前总占用') + ' ' + formatStorageSize(b.total)
-                + '。' + i18nText('清理后无法恢复，请先导出需要保留的作品。');
-            body.appendChild(desc);
-
-            var list = document.createElement('div');
-            list.className = 'storage-clean-list';
-            var parts = [
-                { label: '历史歌曲数据', size: b.projects },
-                { label: '自定义音色音频', size: b.customInstruments },
-                { label: '音色库文件', size: b.soundfont },
-                { label: '背景图片', size: b.background },
-                { label: '设置与元数据', size: b.settings }
-            ];
-            parts.forEach(function(it) {
-                var row = document.createElement('div');
-                row.className = 'storage-clean-row storage-clean-row-static';
-                var name = document.createElement('span');
-                name.className = 'storage-clean-name';
-                name.textContent = i18nText(it.label);
-                var size = document.createElement('span');
-                size.className = 'storage-clean-size';
-                size.textContent = formatStorageSize(it.size);
-                row.appendChild(name);
-                row.appendChild(size);
-                list.appendChild(row);
-            });
-            body.appendChild(list);
-
-            // ---- 按时间清理工程 ----
+            // 时间筛选与预览在组件内完成, 这里只交出去「可比较的时间戳 + 预格式化文案」
             var history = getHistoryFiles();
             var currentId = state.currentFileId ? String(state.currentFileId) : null;
-
-            var section = document.createElement('div');
-            section.className = 'storage-manager-section';
-            var title = document.createElement('div');
-            title.className = 'storage-manager-section-title';
-            title.textContent = i18nText('按时间清理工程');
-            section.appendChild(title);
-
-            var rangeRow = document.createElement('div');
-            rangeRow.className = 'storage-manager-range';
-            var rangeSelect = document.createElement('select');
-            rangeSelect.className = 'settings-control';
-            [
-                { value: 'none', label: '不清理工程' },
-                { value: '7', label: '清理 7 天前的工程' },
-                { value: '30', label: '清理 1 个月前的工程' },
-                { value: 'all', label: '清理全部工程' }
-            ].forEach(function(opt) {
-                var o = document.createElement('option');
-                o.value = opt.value;
-                o.textContent = i18nText(opt.label);
-                rangeSelect.appendChild(o);
-            });
-            rangeRow.appendChild(rangeSelect);
-            section.appendChild(rangeRow);
-
-            var preview = document.createElement('div');
-            preview.className = 'storage-manager-preview';
-            section.appendChild(preview);
-
-            var summaryEl = document.createElement('div');
-            summaryEl.className = 'storage-manager-summary';
-            section.appendChild(summaryEl);
-            body.appendChild(section);
 
             function entryTs(h) {
                 var ts = Number(h && h.ts);
@@ -912,115 +790,73 @@
                 var parsed = h && h.date ? new Date(h.date).getTime() : NaN;
                 return isFinite(parsed) ? parsed : 0;
             }
-            function pickEntries(range) {
-                if (range === 'none') return [];
-                if (range === 'all') return history.slice();
-                var days = parseInt(range, 10) || 0;
-                var cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
-                return history.filter(function(h) { return entryTs(h) < cutoff; });
-            }
-            function isCurrentEntry(h) {
-                return !!currentId && String(h.id) === currentId;
-            }
 
-            function renderPreview() {
-                preview.innerHTML = '';
-                if (rangeSelect.value === 'none') {
-                    preview.style.display = 'none';
-                    summaryEl.textContent = '';
-                    return;
-                }
-                preview.style.display = 'block';
-                var picked = pickEntries(rangeSelect.value);
-                var removable = picked.filter(function(h) { return !isCurrentEntry(h); });
-                if (!removable.length) {
-                    var empty = document.createElement('div');
-                    empty.className = 'storage-manager-empty';
-                    empty.textContent = i18nText('没有符合该时间范围的工程');
-                    preview.appendChild(empty);
-                    summaryEl.textContent = '';
-                    return;
-                }
-                removable.forEach(function(h) {
-                    var row = document.createElement('div');
-                    row.className = 'storage-manager-preview-row';
-                    var name = document.createElement('span');
-                    name.className = 'storage-clean-name';
-                    name.textContent = (h.name || 'Untitled') + ' · ' + (h.date || '');
-                    var size = document.createElement('span');
-                    size.className = 'storage-clean-size';
-                    size.textContent = (Number(h.size) || 0) + ' ' + i18nText('音符');
-                    row.appendChild(name);
-                    row.appendChild(size);
-                    preview.appendChild(row);
-                });
-                summaryEl.textContent = i18nText('将删除') + ' ' + removable.length + ' ' + i18nText('个工程')
-                    + (picked.length > removable.length ? '（' + i18nText('当前打开的工程会保留') + '）' : '');
-            }
-            rangeSelect.addEventListener('change', renderPreview);
+            var entries = history.map(function(h) {
+                return {
+                    id: String(h.id),
+                    ts: entryTs(h),
+                    label: (h.name || 'Untitled') + ' · ' + (h.date || ''),
+                    sizeText: (Number(h.size) || 0) + ' ' + i18nText('音符'),
+                    isCurrent: !!currentId && String(h.id) === currentId
+                };
+            });
 
-            // ---- 其它缓存 (可选清理) ----
-            var extraSection = document.createElement('div');
-            extraSection.className = 'storage-manager-section';
-            var extraTitle = document.createElement('div');
-            extraTitle.className = 'storage-manager-section-title';
-            extraTitle.textContent = i18nText('其它缓存');
-            extraSection.appendChild(extraTitle);
+            var parts = [
+                { label: '历史歌曲数据', size: b.projects },
+                { label: '自定义音色音频', size: b.customInstruments },
+                { label: '音色库文件', size: b.soundfont },
+                { label: '背景图片', size: b.background },
+                { label: '设置与元数据', size: b.settings }
+            ].map(function(it) {
+                return { label: i18nText(it.label), sizeText: formatStorageSize(it.size) };
+            });
+
             var extras = [
                 { key: 'customInstruments', label: '自定义音色音频', size: b.customInstruments },
                 { key: 'soundfont', label: '音色库文件', size: b.soundfont },
                 { key: 'background', label: '背景图片', size: b.background }
-            ];
-            var extraInputs = {};
-            extras.forEach(function(it) {
-                var row = document.createElement('label');
-                row.className = 'storage-clean-row';
-                var cb = document.createElement('input');
-                cb.type = 'checkbox';
-                cb.disabled = it.size <= 0;
-                extraInputs[it.key] = cb;
-                var name = document.createElement('span');
-                name.className = 'storage-clean-name';
-                name.textContent = i18nText(it.label);
-                var size = document.createElement('span');
-                size.className = 'storage-clean-size';
-                size.textContent = formatStorageSize(it.size);
-                row.appendChild(cb);
-                row.appendChild(name);
-                row.appendChild(size);
-                extraSection.appendChild(row);
+            ].map(function(it) {
+                return {
+                    key: it.key,
+                    label: i18nText(it.label),
+                    sizeText: formatStorageSize(it.size),
+                    disabled: it.size <= 0
+                };
             });
-            body.appendChild(extraSection);
 
-            renderPreview();
-
-            var close = function() { _closeAppDialog(overlay); };
-            var cancelBtn = _appDialogBtn(i18nText('取消'), false);
-            var cleanBtn = _appDialogBtn(i18nText('清理'), true);
-
-            cancelBtn.addEventListener('click', close);
-            cleanBtn.addEventListener('click', function() {
-                var pickedProjects = pickEntries(rangeSelect.value).filter(function(h) {
-                    return !isCurrentEntry(h);
-                });
-                var extraKeys = Object.keys(extraInputs).filter(function(k) {
-                    return extraInputs[k].checked && !extraInputs[k].disabled;
-                });
-                if (!pickedProjects.length && !extraKeys.length) {
-                    showToast(i18nText('没有需要清理的内容'));
-                    return;
+            window.WebNBSVue.dialog.custom({
+                type: 'storageManager',
+                title: i18nText('清理本地缓存'),
+                icon: 'fa-solid fa-broom',
+                maxWidth: 560,
+                desc: i18nText('当前总占用') + ' ' + formatStorageSize(b.total)
+                    + '。' + i18nText('清理后无法恢复，请先导出需要保留的作品。'),
+                parts: parts,
+                sectionProjects: i18nText('按时间清理工程'),
+                rangeOptions: [
+                    { value: 'none', label: i18nText('不清理工程') },
+                    { value: '7', label: i18nText('清理 7 天前的工程') },
+                    { value: '30', label: i18nText('清理 1 个月前的工程') },
+                    { value: 'all', label: i18nText('清理全部工程') }
+                ],
+                entries: entries,
+                emptyText: i18nText('没有符合该时间范围的工程'),
+                deleteText: i18nText('将删除') + ' {n} ' + i18nText('个工程'),
+                keepCurrentText: '（' + i18nText('当前打开的工程会保留') + '）',
+                sectionExtras: i18nText('其它缓存'),
+                extras: extras,
+                cancelText: i18nText('取消'),
+                cleanText: i18nText('清理'),
+                handlers: {
+                    onEmpty: function() { showToast(i18nText('没有需要清理的内容')); }
                 }
-                close();
-                performRangeCleanup(pickedProjects, extraKeys);
+            }).promise.then(function(res) {
+                if (!res) return;
+                var byId = {};
+                history.forEach(function(h) { byId[String(h.id)] = h; });
+                var pickedProjects = res.projectIds.map(function(id) { return byId[id]; }).filter(Boolean);
+                performRangeCleanup(pickedProjects, res.extraKeys);
             });
-
-            box.querySelector('#app-dialog-x').addEventListener('click', close);
-            var actions = box.querySelector('.popup-actions');
-            actions.appendChild(cancelBtn);
-            actions.appendChild(cleanBtn);
-            overlay.appendChild(box);
-            document.body.appendChild(overlay);
-            _appDialogStack.push(overlay);
         }).catch(function() {
             showAppAlert('读取本地缓存占用失败，请稍后再试。', {
                 title: '清理本地缓存',

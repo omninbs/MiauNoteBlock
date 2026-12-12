@@ -9,11 +9,6 @@
     var state = N.state;
     var INSTRUMENT_NAMES = N.INSTRUMENT_NAMES;
     var SEG_DEFAULT_LANE_H = N.SEG_DEFAULT_LANE_H;
-    function _appDialogBox() { return N._appDialogBox.apply(this, arguments); }
-    function _appDialogBtn() { return N._appDialogBtn.apply(this, arguments); }
-    function _appDialogOverlay() { return N._appDialogOverlay.apply(this, arguments); }
-    var _appDialogStack = N._appDialogStack;
-    function _closeAppDialog() { return N._closeAppDialog.apply(this, arguments); }
     function applyLoadedSongData() { return N.applyLoadedSongData.apply(this, arguments); }
     function buildLyricsJson() { return N.buildLyricsJson.apply(this, arguments); }
     function buildSegmentsJson() { return N.buildSegmentsJson.apply(this, arguments); }
@@ -221,54 +216,23 @@
         tabStash();
         var tabs = state.tabs || [];
         if (!tabs.length) { showAppAlert('没有可导出的文件', { title: '批量导出' }); return; }
-        var overlay = _appDialogOverlay();
-        var box = _appDialogBox(i18nText('批量导出'), '', 'fa-solid fa-box-archive', { maxWidth: 440 });
-        var body = box.querySelector('.settings-body');
-        body.textContent = '';
-        var tip = document.createElement('div');
-        tip.style.cssText = 'font-size:12px;color:var(--text-secondary);line-height:1.7;margin-bottom:10px;';
-        tip.textContent = i18nText('将导出全部标签页（共') + ' ' + tabs.length + ' ' + i18nText('个文件') + '）';
-        body.appendChild(tip);
-
-        var mkRadio = function(value, label, checked) {
-            var lbl = document.createElement('label');
-            lbl.style.cssText = 'display:flex;align-items:flex-start;gap:6px;font-size:13px;color:var(--text-primary);cursor:pointer;line-height:1.7;margin-top:6px;';
-            var r = document.createElement('input');
-            r.type = 'radio';
-            r.name = 'batch-export-mode';
-            r.value = value;
-            r.checked = !!checked;
-            r.style.cssText = 'accent-color:var(--accent,#4ecdc4);width:14px;height:14px;margin-top:3px;flex-shrink:0;';
-            lbl.appendChild(r);
-            lbl.appendChild(document.createTextNode(label));
-            body.appendChild(lbl);
-            return r;
-        };
-        var zipRadio = mkRadio('zip', i18nText('打包为一个 ZIP 下载（推荐，避免同时下载多个文件）'), true);
-        var oneRadio = mkRadio('files', i18nText('逐个下载（每个文件单独下载）'), false);
-        var hint = document.createElement('div');
-        hint.style.cssText = 'font-size:11px;color:var(--text-tertiary);line-height:1.6;margin-top:8px;';
-        hint.textContent = i18nText('ZIP 内每个文件为 <歌曲名>.nbs；含歌词或片段分割时会附带对应的 json 文件。');
-        body.appendChild(hint);
-
-        overlay.appendChild(box);
-        document.body.appendChild(overlay);
-        _appDialogStack.push(overlay);
-
-        var close = function() { _closeAppDialog(overlay, function() {}, null); };
-        box.querySelector('#app-dialog-x').addEventListener('click', close);
-        var cancelBtn = _appDialogBtn(i18nText('取消'), false);
-        cancelBtn.addEventListener('click', close);
-        var okBtn = _appDialogBtn(i18nText('导出'), true);
-        okBtn.addEventListener('click', function() {
-            var mode = zipRadio.checked ? 'zip' : 'files';
-            close();
+        window.WebNBSVue.dialog.custom({
+            type: 'batchExport',
+            title: i18nText('批量导出'),
+            icon: 'fa-solid fa-box-archive',
+            maxWidth: 440,
+            tipText: i18nText('将导出全部标签页（共') + ' ' + tabs.length + ' ' + i18nText('个文件') + '）',
+            options: [
+                { value: 'zip', label: i18nText('打包为一个 ZIP 下载（推荐，避免同时下载多个文件）') },
+                { value: 'files', label: i18nText('逐个下载（每个文件单独下载）') }
+            ],
+            hint: i18nText('ZIP 内每个文件为 <歌曲名>.nbs；含歌词或片段分割时会附带对应的 json 文件。'),
+            cancelText: i18nText('取消'),
+            okText: i18nText('导出')
+        }).promise.then(function(mode) {
+            if (!mode) return;
             runBatchExport(tabs.slice(), mode);
         });
-        var actions = box.querySelector('.popup-actions');
-        actions.appendChild(cancelBtn);
-        actions.appendChild(okBtn);
-        overlay.addEventListener('click', function(e) { if (e.target === overlay) close(); });
     }
 
     function runBatchExport(tabs, mode) {
@@ -795,29 +759,19 @@
 
     // ---- 单个音色导入 (处理 同名同hash跳过 / 同名异hash询问) ----
     function ciAskRenameOrReplace(name) {
-        return new Promise(function(resolve) {
-            var overlay = _appDialogOverlay();
-            var box = _appDialogBox('同名音色冲突', '已存在同名音色「' + name + '」，但音频内容不同。\n\n请选择处理方式：', 'fa-solid fa-circle-question', { maxWidth: 430 });
-            var body = box.querySelector('.settings-body');
-            var tip = document.createElement('div');
-            tip.style.cssText = 'font-size:12px;color:var(--text-tertiary,#888);margin-bottom:4px;';
-            tip.textContent = '「替换」会用新音频覆盖本地同名音色；「重命名」则作为新音色导入。';
-            body.appendChild(tip);
-            overlay.appendChild(box);
-            document.body.appendChild(overlay);
-            _appDialogStack.push(overlay);
-            var done = function(res) { _closeAppDialog(overlay, resolve, res); };
-            box.querySelector('#app-dialog-x').addEventListener('click', function() { done(null); });
-            var btnRename = _appDialogBtn('重命名导入', false);
-            btnRename.addEventListener('click', function() { done('rename'); });
-            var btnReplace = _appDialogBtn('替换现有音色', true);
-            btnReplace.addEventListener('click', function() { done('replace'); });
-            var actions = box.querySelector('.popup-actions');
-            actions.appendChild(btnRename);
-            actions.appendChild(btnReplace);
-            overlay.addEventListener('click', function(e) { if (e.target === overlay) done(null); });
-            setTimeout(function() { btnRename.focus(); }, 50);
-        });
+        // 「重命名」= rename, 「替换」= replace, 关闭 = null
+        return window.WebNBSVue.dialog.custom({
+            type: 'choice',
+            title: '同名音色冲突',
+            icon: 'fa-solid fa-circle-question',
+            maxWidth: 430,
+            message: '已存在同名音色「' + name + '」，但音频内容不同。\n\n请选择处理方式：',
+            tip: '「替换」会用新音频覆盖本地同名音色；「重命名」则作为新音色导入。',
+            options: [
+                { value: 'rename', label: '重命名导入', primary: false },
+                { value: 'replace', label: '替换现有音色', primary: true }
+            ]
+        }).promise.then(function(res) { return res || null; });
     }
 
     function ciAddImportItem(inst, blob, nameOverride) {
@@ -1049,106 +1003,63 @@
         // 默认 NBS 音色列表 (值 = nbs:编号)
         var nbsNames = INSTRUMENT_NAMES.map(function(_, idx) { return getInstName(idx); });
 
-        return new Promise(function(resolve) {
-            var overlay = _appDialogOverlay();
-            var box = _appDialogBox('缺少自定义音色', '', 'fa-solid fa-triangle-exclamation', { maxWidth: 540 });
-            var body = box.querySelector('.settings-body');
-            body.textContent = '';
-
-            var intro = document.createElement('div');
-            intro.style.cssText = 'font-size:13px;color:var(--text-secondary,#aaa);line-height:1.7;margin-bottom:4px;';
-            intro.innerHTML = '这首歌使用了 <b>' + missingNos.length + '</b> 个自定义音色，但本地音色库中找不到对应的音频。'
-                + '<br>请为每个缺失音色选择替代方案后继续加载；或点「稍后导入」取消加载，先完成音色导入。';
-            body.appendChild(intro);
-
-            var rows = [];
-            missingNos.forEach(function(no) {
-                var def = defByName[no] || null;
-                var defName = def ? (def.name || '') : '';
-                var title = document.createElement('div');
-                title.style.cssText = 'display:flex;align-items:center;gap:8px;margin:12px 0 4px;font-size:12px;color:var(--text-secondary,#aaa);';
-                title.innerHTML = '<span style="font-weight:500;">' + escapeHtml(defName || ('自定义音色 #' + (no - 19))) + '</span>'
-                    + '<span style="color:var(--text-tertiary,#888);font-size:11px;">(槽位 ' + (no - 20) + ')</span>';
-                body.appendChild(title);
-
-                var sel = document.createElement('select');
-                sel.style.cssText = 'width:100%;padding:7px 8px;font-size:13px;border:1px solid var(--ctrl-stroke-default,#444);border-radius:var(--radius-sm,6px);background:var(--ctrl-fill-default,#1c1c1c);color:var(--text-primary,#fff);box-sizing:border-box;';
-
-                var ph = document.createElement('option');
-                ph.value = '';
-                ph.textContent = '— 请选择替换音色 —';
-                sel.appendChild(ph);
-
-                // 可自动匹配: 同名音色的库内音色放在最前面
-                var matched = defName ? lib.filter(function(it) { return it.name === defName; }) : [];
-                matched.concat(lib.filter(function(it) { return it.name !== defName; })).forEach(function(item) {
-                    var o = document.createElement('option');
-                    o.value = 'custom:' + item.instrument;
-                    o.textContent = item.name + ' (自定义音色)';
-                    sel.appendChild(o);
-                });
-
-                for (var ni = 0; ni < nbsNames.length; ni++) {
-                    var o2 = document.createElement('option');
-                    o2.value = 'nbs:' + ni;
-                    o2.textContent = nbsNames[ni];
-                    sel.appendChild(o2);
-                }
-
-                var oSkip = document.createElement('option');
-                oSkip.value = 'skip';
-                oSkip.textContent = '跳过（该音色静音）';
-                sel.appendChild(oSkip);
-
-                sel.addEventListener('change', function() { updateOkState(); });
-                body.appendChild(sel);
-                rows.push({ no: no, sel: sel });
+        // 每个缺失槽位一行: 先放同名音色 (自动匹配), 再放其余库内音色, 最后是内置 NBS 音色与「跳过」
+        var rows = missingNos.map(function(no) {
+            var def = defByName[no] || null;
+            var defName = def ? (def.name || '') : '';
+            var matched = defName ? lib.filter(function(it) { return it.name === defName; }) : [];
+            var rest = lib.filter(function(it) { return it.name !== defName; });
+            var options = [];
+            matched.concat(rest).forEach(function(item) {
+                options.push({ value: 'custom:' + item.instrument, label: item.name + ' (自定义音色)' });
             });
-
-            // 底部提示: 替换后的映射关系说明
-            var tip = document.createElement('div');
-            tip.style.cssText = 'font-size:12px;color:var(--text-tertiary,#888);margin-top:10px;line-height:1.6;';
-            tip.textContent = '「替换」会把歌曲中该音色的音符改用到所选音色；「跳过」则让这些音符静音（仍保留在歌曲中）。';
-            body.appendChild(tip);
-
-            var okBtn = _appDialogBtn('替换并加载', true);
-            okBtn.disabled = true;
-            var cancelBtn = _appDialogBtn('稍后导入', false);
-            var updateOkState = function() {
-                var allChosen = rows.every(function(r) { return r.sel.value !== ''; });
-                okBtn.disabled = !allChosen;
+            for (var ni = 0; ni < nbsNames.length; ni++) {
+                options.push({ value: 'nbs:' + ni, label: nbsNames[ni] });
+            }
+            options.push({ value: 'skip', label: '跳过（该音色静音）' });
+            return {
+                no: no,
+                name: defName || ('自定义音色 #' + (no - 19)),
+                slot: no - 20,
+                options: options
             };
+        });
 
-            var done = function(res) { _closeAppDialog(overlay, resolve, res); };
-            box.querySelector('#app-dialog-x').addEventListener('click', function() { done(false); });
-            cancelBtn.addEventListener('click', function() { done(false); });
-            okBtn.addEventListener('click', function() {
-                // 应用替换映射
-                var remap = {};
-                rows.forEach(function(r) {
-                    var v = r.sel.value;
-                    if (v === 'skip') { remap[r.no] = null; }
-                    else if (v.indexOf('custom:') === 0) { remap[r.no] = parseInt(v.slice(7), 10); }
-                    else if (v.indexOf('nbs:') === 0) { remap[r.no] = parseInt(v.slice(4), 10); }
-                });
-                var changed = false;
-                song.notes = (song.notes || []).map(function(n) {
-                    if (n.instrument >= 20 && remap[n.instrument] !== undefined) {
-                        changed = true;
-                        var c = Object.assign({}, n);
-                        c.instrument = remap[n.instrument];
-                        return c;
-                    }
-                    return n;
-                });
-                // 槽位已重映射, v6 自定义乐器表不再适用
-                if (changed) song.customInstruments = [];
-                done(true);
+        return window.WebNBSVue.dialog.custom({
+            type: 'missingInstruments',
+            title: '缺少自定义音色',
+            icon: 'fa-solid fa-triangle-exclamation',
+            maxWidth: 540,
+            introHtml: '这首歌使用了 <b>' + missingNos.length + '</b> 个自定义音色，但本地音色库中找不到对应的音频。'
+                + '<br>请为每个缺失音色选择替代方案后继续加载；或点「稍后导入」取消加载，先完成音色导入。',
+            rows: rows,
+            tip: '「替换」会把歌曲中该音色的音符改用到所选音色；「跳过」则让这些音符静音（仍保留在歌曲中）。',
+            cancelText: '稍后导入',
+            okText: '替换并加载'
+        }).promise.then(function(values) {
+            if (!values) return false;
+            // values = { 槽位: 目标值 }, 目标值形如 custom:N / nbs:N / skip
+            var remap = {};
+            Object.keys(values).forEach(function(k) {
+                var v = values[k];
+                var no = Number(k);
+                if (v === 'skip') remap[no] = null;
+                else if (v.indexOf('custom:') === 0) remap[no] = parseInt(v.slice(7), 10);
+                else if (v.indexOf('nbs:') === 0) remap[no] = parseInt(v.slice(4), 10);
             });
-            var actions = box.querySelector('.popup-actions');
-            actions.appendChild(cancelBtn);
-            actions.appendChild(okBtn);
-            overlay.addEventListener('click', function(e) { if (e.target === overlay) done(false); });
+            var changed = false;
+            song.notes = (song.notes || []).map(function(n) {
+                if (n.instrument >= 20 && remap[n.instrument] !== undefined) {
+                    changed = true;
+                    var c = Object.assign({}, n);
+                    c.instrument = remap[n.instrument];
+                    return c;
+                }
+                return n;
+            });
+            // 槽位已重映射, v6 自定义乐器表不再适用
+            if (changed) song.customInstruments = [];
+            return true;
         });
     }
 

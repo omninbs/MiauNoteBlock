@@ -12,10 +12,6 @@
     var COMPRESS_LEVELS = N.COMPRESS_LEVELS;
     var COMPRESS_WARN_BELOW_IDX = N.COMPRESS_WARN_BELOW_IDX;
     var LEGACY_COMPRESS_Q = N.LEGACY_COMPRESS_Q;
-    function _appDialogBox() { return N._appDialogBox.apply(this, arguments); }
-    function _appDialogBtn() { return N._appDialogBtn.apply(this, arguments); }
-    function _appDialogOverlay() { return N._appDialogOverlay.apply(this, arguments); }
-    var _appDialogStack = N._appDialogStack;
     function applySustainFill() { return N.applySustainFill.apply(this, arguments); }
     function buildNoteIndex() { return N.buildNoteIndex.apply(this, arguments); }
     function compressResolveTicksPerBeat() { return N.compressResolveTicksPerBeat.apply(this, arguments); }
@@ -98,11 +94,11 @@
             function savePseudo() {
                 try { localStorage.setItem('nbs_compress_pseudo', JSON.stringify(cfg.pseudoSustain)); } catch (e) {}
             }
+
             // 弹窗生命周期内的歌曲音符快照: 选轨往返时复用同一引用,
             // 保证 CompressEst 后台预计算缓存能跨往返复用而非误判为换歌重算
             var dialogSrc = state.pianoRoll ? state.pianoRoll.getNotes() : [];
-            var overlay = null;
-            var panel = null;
+            var ctl = null;    // 压缩弹窗的 { view, promise }
 
             function layerName(layer) {
                 var tr = (typeof findTrackByLayer === 'function') ? findTrackByLayer(layer) : null;
@@ -114,403 +110,220 @@
                 for (var i = 0; i < arr.length; i++) names.push(layerName(arr[i]));
                 return names.join('、');
             }
-
-            function destroyDialog() {
-                if (!overlay) return;
-                var idx = _appDialogStack.indexOf(overlay);
-                if (idx >= 0) _appDialogStack.splice(idx, 1);
-                if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-                overlay = null;
+            // 选轨浮窗里的列表文案: 名称 + 数量
+            function pickTextOf(layers) {
+                return (layers.length ? namesOf(layers) : i18nText('未选择任何轨道')) + '  (' + layers.length + ')';
             }
 
-            function finish(value) {
-                destroyDialog();
-                if (panel && panel.parentNode) panel.parentNode.removeChild(panel);
-                panel = null;
-                resolve(value);
-            }
+            // 实时预估参数 (src 复用外层快照, 供后台 Worker 预计算)
+            var estCfg = {
+                src: dialogSrc,
+                ticksPerBeat: compressResolveTicksPerBeat(),
+                reorder: cfg.reorder,
+                lighten: cfg.lighten,
+                exclude: cfg.exclude,
+                pseudoSustain: cfg.pseudoSustain[cfg.model] === true,
+                // 优先算当前档位; 去重模式下游标不参与, 优先算 q=0.99 档
+                priorityQ: cfg.mode === 'dedupe' ? COMPRESS_DEDUPE_Q : COMPRESS_LEVELS[cfg.qualityIdx].q,
+                priorityModel: cfg.model
+            };
 
-            // ===== 选轨: 隐藏弹窗 -> 画布中点击音轨行多选 -> 悬浮窗确定/取消 -> 重开弹窗 =====
-            function openTrackPicker(kind) {
-                destroyDialog();
-                var pr = state.pianoRoll;
-                if (!pr || typeof pr.setCompressionLayers !== 'function') { openDialog(); return; }
-                var entry = (kind === 'lighten' ? cfg.lighten : cfg.exclude).slice();
-
-                panel = document.createElement('div');
-                panel.className = 'popup-content';
-                panel.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:8%;z-index:100002;'
-                    + 'width:min(520px,92vw);max-height:46vh;display:flex;flex-direction:column;';
-                panel.innerHTML =
-                    '<div class="settings-header">'
-                    + '<i class="fa-solid fa-layer-group"></i>'
-                    + '<h4>' + (kind === 'lighten' ? i18nText('选择减轻处理的轨道') : i18nText('选择不被处理的轨道')) + '</h4>'
-                    + '</div>'
-                    + '<div class="settings-body">'
-                    + '<div class="dlg-hint"><i class="fa-solid fa-circle-info"></i><span>'
-                    + i18nText('在画布中点击音轨行进行选择/取消，可多选。') + '</span></div>'
-                    + '<div class="cs-pick-list" style="font-size:12px;color:var(--text-primary);line-height:1.6;word-break:break-all;"></div>'
-                    + '</div>'
-                    + '<div class="popup-actions">'
-                    + '<button class="popup-btn popup-btn-cancel" data-cs="cancel">' + i18nText('取消') + '</button>'
-                    + '<button class="popup-btn popup-btn-primary" data-cs="ok">' + i18nText('确定') + '</button>'
-                    + '</div>';
-                var listEl = panel.querySelector('.cs-pick-list');
-                function renderList(layers) {
-                    listEl.textContent = (layers.length ? namesOf(layers) : i18nText('未选择任何轨道'))
-                        + '  (' + layers.length + ')';
+            // 刷新预估行: 后台预计算命中 → 显示数值; 未算出 → 「正在计算…」占位
+            function refreshEstimate() {
+                if (!ctl) return;
+                // 去重模式固定 q=0.99 (核心在该档只做完全去重, 不进入任何有损引擎)
+                var q = cfg.mode === 'dedupe' ? COMPRESS_DEDUPE_Q : COMPRESS_LEVELS[cfg.qualityIdx].q;
+                var m = cfg.model;
+                var deleted, total, kept;
+                if (window.CompressEst) {
+                    var est = window.CompressEst.getEstimate(estCfg, q, m);
+                    if (est.status !== 'ready') { ctl.view.estText = i18nText('正在计算…'); return; }
+                    deleted = est.deleted; total = est.total; kept = est.kept;
+                } else {
+                    // 无 CompressEst（旧构建产物）: 同步估算降级, 保持原行为
+                    var src = dialogSrc;
+                    var est2 = window.compressSongEstimate
+                        ? window.compressSongEstimate(src, q, { lightenLayers: estCfg.lighten, excludeLayers: estCfg.exclude, model: m, pseudoSustain: cfg.pseudoSustain[m] === true })
+                        : { total: src.length, deleted: 0, kept: src.length };
+                    deleted = est2.deleted; total = est2.total; kept = est2.kept;
                 }
+                var pct = total > 0 ? Math.round(deleted / total * 100) : 0;
+                ctl.view.estText = i18nText('预计删除') + ' ' + deleted + ' (' + pct + '%)  ·  '
+                    + i18nText('保留') + ' ' + kept;
+            }
 
+            // 刷新两条轨道选择行的摘要
+            function refreshTracks() {
+                if (!ctl) return;
+                ctl.view.trackSummary.lighten = namesOf(cfg.lighten);
+                ctl.view.trackSummary.exclude = namesOf(cfg.exclude);
+            }
+
+            // 参数变化可能影响缓存键, 统一交给预计算重跑
+            function reprefetch() {
+                if (window.CompressEst) window.CompressEst.startPrefetch(estCfg);
+                refreshEstimate();
+            }
+
+            var handlers = {
+                onMode: function (mode) {
+                    estCfg.priorityQ = mode === 'dedupe' ? COMPRESS_DEDUPE_Q : COMPRESS_LEVELS[cfg.qualityIdx].q;
+                    reprefetch();
+                },
+                onQuality: function () { refreshEstimate(); },
+                onModel: function (model) {
+                    estCfg.pseudoSustain = cfg.pseudoSustain[model] === true;
+                    estCfg.priorityModel = model;
+                    reprefetch();
+                },
+                onPseudo: function (on) {
+                    savePseudo();
+                    estCfg.pseudoSustain = on;
+                    reprefetch();
+                },
+                onReorder: function (on) {
+                    estCfg.reorder = on;
+                    reprefetch();
+                },
+                onPickTrack: openTrackPicker
+            };
+
+            // ===== 选轨: 压缩弹窗让位 -> 画布中点击音轨行多选 -> 浮窗确定/取消 -> 弹窗复出 =====
+            function openTrackPicker(kind) {
+                var pr = state.pianoRoll;
+                if (!pr || typeof pr.setCompressionLayers !== 'function') return;
+                // 遮罩会挡住画布里的轨道行, 因此先把弹窗隐起来 (保留状态, 不销毁)
+                window.WebNBSVue.dialog.setHidden(ctl.view, true);
+
+                var entry = (kind === 'lighten' ? cfg.lighten : cfg.exclude).slice();
                 pr._trackSelectMode = 'compression';
                 var prevCb = pr.onTrackSelectChanged;
-                pr.onTrackSelectChanged = function (layers) { renderList(layers); };
                 pr.setCompressionLayers(entry);      // 高亮回显
-                renderList(entry);
 
-                function closePicker(apply) {
-                    if (apply) {
-                        var picked = pr.getCompressionLayers();
-                        if (kind === 'lighten') cfg.lighten = picked; else cfg.exclude = picked;
-                    }
+                var picker = window.WebNBSVue.dialog.custom({
+                    type: 'trackPicker',
+                    title: kind === 'lighten' ? i18nText('选择减轻处理的轨道') : i18nText('选择不被处理的轨道'),
+                    hint: i18nText('在画布中点击音轨行进行选择/取消，可多选。'),
+                    listText: pickTextOf(entry),
+                    cancelText: i18nText('取消'),
+                    okText: i18nText('确定')
+                });
+                pr.onTrackSelectChanged = function (layers) { picker.view.listText = pickTextOf(layers); };
+
+                picker.promise.then(function (ok) {
                     pr.onTrackSelectChanged = prevCb || null;
                     pr._trackSelectMode = null;
                     pr.setCompressionLayers([]);     // 清除高亮
-                    if (panel && panel.parentNode) panel.parentNode.removeChild(panel);
-                    panel = null;
-                    openDialog();                    // 重新显示压缩弹窗
-                }
-                panel.querySelector('[data-cs="ok"]').addEventListener('click', function () { closePicker(true); });
-                panel.querySelector('[data-cs="cancel"]').addEventListener('click', function () { closePicker(false); });
-                document.body.appendChild(panel);
-            }
-
-            function openDialog() {
-                overlay = _appDialogOverlay();
-                var box = _appDialogBox(i18nText('歌曲压缩'), '', 'fa-solid fa-compress', { maxWidth: 460 });
-                var body = box.querySelector('.settings-body');
-                body.style.whiteSpace = 'normal';
-
-                // 压缩方式分段按钮组 (替代圆形单选按钮, 与创作辅助面板同风格)
-                var modeWrap = document.createElement('div');
-                modeWrap.style.cssText = 'margin-bottom:14px;';
-                var modeLabel = document.createElement('label');
-                modeLabel.style.cssText = 'display:block;font-size:13px;color:var(--text-primary,#fff);margin-bottom:6px;';
-                modeLabel.textContent = i18nText('压缩方式') + ': ';
-                var modeSeg = document.createElement('div');
-                modeSeg.className = 'assist-seg';
-                modeSeg.style.marginBottom = '0';
-                var segDedupe = document.createElement('button');
-                segDedupe.type = 'button';
-                segDedupe.className = 'assist-seg-btn';
-                segDedupe.setAttribute('data-compress-mode', 'dedupe');
-                segDedupe.textContent = i18nText('仅删除重复音符');
-                var segCompress = document.createElement('button');
-                segCompress.type = 'button';
-                segCompress.className = 'assist-seg-btn';
-                segCompress.setAttribute('data-compress-mode', 'compress');
-                segCompress.textContent = i18nText('使用压缩算法');
-                segDedupe.title = i18nText('只删除同一时间点、同一音色、同一音高完全重复的音符，几乎不影响质量。');
-                segCompress.title = i18nText('在去重的基础上按「压缩等级」进一步删除存在感低的音符，压缩率更高。');
-                modeSeg.appendChild(segDedupe); modeSeg.appendChild(segCompress);
-                var modeHint = document.createElement('div');
-                modeHint.className = 'dlg-hint';
-                modeHint.innerHTML = '<i class="fa-solid fa-circle-info"></i><span></span>';
-                modeHint._textEl = modeHint.querySelector('span');
-                modeHint.title = i18nText('去重只删除完全重复的音符；压缩按等级删除存在感低的音符。');
-                modeWrap.appendChild(modeLabel); modeWrap.appendChild(modeSeg); modeWrap.appendChild(modeHint);
-                body.appendChild(modeWrap);
-                // 以下控件仅「使用压缩算法」模式下有意义, 去重模式下整块隐藏
-                var lossyWrap = document.createElement('div');
-                body.appendChild(lossyWrap);
-
-                // 压缩等级滑块
-                var qWrap = document.createElement('div');
-                qWrap.style.cssText = 'margin-bottom:16px;';
-                var qLabel = document.createElement('label');
-                qLabel.style.cssText = 'display:block;font-size:13px;color:var(--text-primary,#fff);margin-bottom:6px;';
-                qLabel.textContent = i18nText('压缩等级') + ': ';
-                var qVal = document.createElement('span');
-                qVal.style.cssText = 'color:var(--accent,#4c9aff);font-weight:bold;';
-                qVal.textContent = i18nText(COMPRESS_LEVELS[cfg.qualityIdx].label);
-                qLabel.appendChild(qVal);
-                var qSlider = document.createElement('input');
-                qSlider.type = 'range';
-                qSlider.min = '0'; qSlider.max = String(COMPRESS_LEVELS.length - 1); qSlider.step = '1'; qSlider.value = String(cfg.qualityIdx);
-                qSlider.style.cssText = 'width:100%;';
-                // 最强压缩档的黄色警示 (可能过度删除音符)
-                var qWarn = document.createElement('div');
-                qWarn.style.cssText = 'display:none;margin-top:6px;font-size:12px;line-height:1.45;color:#f5c542;';
-                qWarn.textContent = i18nText('最强压缩：可能过度删除音符，歌曲听感可能明显受损');
-                // 实时预估: 当前档位预计删除/保留的音符数
-                // 弹窗生命周期内的估算参数 (src 复用外层快照, 供后台 Worker 预计算)
-                var estCfg = {
-                    src: dialogSrc,
-                    ticksPerBeat: compressResolveTicksPerBeat(),
-                    reorder: cfg.reorder,
-                    lighten: cfg.lighten,
-                    exclude: cfg.exclude,
-                    pseudoSustain: cfg.pseudoSustain[cfg.model] === true,
-                    // 优先算当前档位; 去重模式下游标不参与, 优先算 q=0.99 档
-                    priorityQ: cfg.mode === 'dedupe' ? COMPRESS_DEDUPE_Q : COMPRESS_LEVELS[cfg.qualityIdx].q,
-                    priorityModel: cfg.model
-                };
-                var qEst = document.createElement('div');
-                qEst.style.cssText = 'margin-top:4px;font-size:12px;line-height:1.45;color:var(--text-secondary,#a0a0a0);';
-                var syncQuality = function () {
-                    var isDedupe = cfg.mode === 'dedupe';
-                    var idx = parseInt(qSlider.value, 10);
-                    cfg.qualityIdx = idx;
-                    qVal.textContent = i18nText(COMPRESS_LEVELS[idx].label);
-                    qWarn.style.display = (!isDedupe && idx >= COMPRESS_WARN_BELOW_IDX) ? 'block' : 'none';
-                    // 去重模式固定 q=0.99 (核心在该档只做完全去重, 不进入任何有损引擎)
-                    var q = isDedupe ? COMPRESS_DEDUPE_Q : COMPRESS_LEVELS[idx].q;
-                    var m = cfg.model;
-                    if (window.CompressEst) {
-                        // 后台预计算缓存命中 → 显示数值; 未算出 → 「正在计算…」占位
-                        var est = window.CompressEst.getEstimate(estCfg, q, m);
-                        if (est.status === 'ready') {
-                            var pct = est.total > 0 ? Math.round(est.deleted / est.total * 100) : 0;
-                            qEst.textContent = i18nText('预计删除') + ' ' + est.deleted + ' (' + pct + '%)  ·  '
-                                + i18nText('保留') + ' ' + est.kept;
-                        } else {
-                            qEst.textContent = i18nText('正在计算…');
-                        }
-                    } else {
-                        // 无 CompressEst（旧构建产物）: 同步估算降级, 保持原行为
-                        var src = dialogSrc;
-                        var est2 = window.compressSongEstimate
-                            ? window.compressSongEstimate(src, q, { lightenLayers: estCfg.lighten, excludeLayers: estCfg.exclude, model: m, pseudoSustain: cfg.pseudoSustain[m] === true })
-                            : { total: src.length, deleted: 0, kept: src.length };
-                        var pct2 = est2.total > 0 ? Math.round(est2.deleted / est2.total * 100) : 0;
-                        qEst.textContent = i18nText('预计删除') + ' ' + est2.deleted + ' (' + pct2 + '%)  ·  '
-                            + i18nText('保留') + ' ' + est2.kept;
+                    if (ok) {
+                        var picked = pr.getCompressionLayers();
+                        if (kind === 'lighten') cfg.lighten = picked; else cfg.exclude = picked;
+                        estCfg.lighten = cfg.lighten;
+                        estCfg.exclude = cfg.exclude;
                     }
-                };
-                qSlider.addEventListener('input', syncQuality);
-                qWrap.appendChild(qLabel);
-                qWrap.appendChild(qSlider);
-                qWrap.appendChild(qWarn);
-                lossyWrap.appendChild(qWrap);
-                // 预估行挂在方式选择器下方 (而非有损控件区内): 去重模式下同样可见
-                modeWrap.appendChild(qEst);
-
-                // 算法模型选择器
-                var mWrap = document.createElement('div');
-                mWrap.style.cssText = 'margin-bottom:16px;';
-                var mLabel = document.createElement('label');
-                mLabel.style.cssText = 'display:block;font-size:13px;color:var(--text-primary,#fff);margin-bottom:6px;';
-                mLabel.textContent = i18nText('算法模型') + ': ';
-                var mSel = document.createElement('select');
-                mSel.style.cssText = 'width:100%;padding:6px 8px;font-size:13px;border:1px solid var(--ctrl-stroke-default,#444);border-radius:var(--radius-sm,6px);background:var(--ctrl-fill-default,#1c1c1c);color:var(--text-primary,#fff);';
-                var modelHint = i18nText('三种模型删除策略不同，保留的音符互有差异；存在感引擎按物理可闻性判定，最贴近实际听感。');
-                var hDesc = i18nText('务实启发式（快速）：按规则快速打分（根音/三音/五音、八度重复、节拍、力度、时值），速度快、结果稳定。');
-                var pDesc = i18nText('感知引擎（智能）：按声部角色、节拍、时值、力度、掩蔽与打击乐密度综合打分，更贴近听感，速度稍慢。');
-                var prDesc = i18nText('存在感引擎（物理）：按音符在合成音频中的实际可闻贡献（能量叠加、掩蔽场、可闻余量）判定删除，不依赖调性，结果可预测。');
-                var oH = document.createElement('option');
-                oH.value = 'heuristic'; oH.textContent = i18nText('务实启发式（快速）');
-                var oP = document.createElement('option');
-                oP.value = 'perceptual'; oP.textContent = i18nText('感知引擎（智能）');
-                var oPr = document.createElement('option');
-                oPr.value = 'presence'; oPr.textContent = i18nText('存在感引擎（物理）');
-                oH.title = hDesc; oP.title = pDesc; oPr.title = prDesc;
-                mSel.appendChild(oH); mSel.appendChild(oP); mSel.appendChild(oPr);
-                mSel.value = cfg.model;
-                mSel.title = hDesc + '\n' + pDesc + '\n' + prDesc + '\n' + modelHint;
-                var mHint = document.createElement('div');
-                mHint.className = 'dlg-hint';
-                mHint.title = modelHint + '\n' + hDesc + '\n' + pDesc + '\n' + prDesc;
-                mHint.innerHTML = '<i class="fa-solid fa-circle-info"></i><span>'
-                    + i18nText('按物理可闻性判断；切换模型只影响删除策略。') + '</span>';
-                mWrap.appendChild(mLabel);
-                mWrap.appendChild(mSel);
-                mWrap.appendChild(mHint);
-                lossyWrap.appendChild(mWrap);
-
-                // 伪延音合并/消除开关 (针对当前选中引擎独立保存, 默认关闭)
-                var pWrap = document.createElement('label');
-                pWrap.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-primary,#fff);cursor:pointer;user-select:none;margin-bottom:4px;';
-                var pCb = document.createElement('input');
-                pCb.type = 'checkbox';
-                var pSpan = document.createElement('span');
-                pSpan.textContent = i18nText('合并并消除伪延音');
-                var pTitle = i18nText('将间隔很近的重复音符合并为长音并删除多余音符。关闭后忽略一切跨小节关联，逐个时间点独立处理音符（推荐关闭，开启可能导致质量严重下降）。');
-                pSpan.title = pTitle;
-                pCb.title = pTitle;
-                pWrap.appendChild(pCb); pWrap.appendChild(pSpan);
-                var pHint = document.createElement('div');
-                pHint.className = 'dlg-hint';
-                pHint.title = i18nText('该开关针对每个引擎分别保存，当前仅作用于所选引擎。');
-                pHint.innerHTML = '<i class="fa-solid fa-circle-info"></i><span>'
-                    + i18nText('每个引擎独立保存。') + '</span>';
-                function syncPseudo() {
-                    pCb.checked = cfg.pseudoSustain[cfg.model] === true;
-                }
-                syncPseudo();
-                pCb.addEventListener('change', function () {
-                    cfg.pseudoSustain[cfg.model] = pCb.checked;
-                    savePseudo();
-                    estCfg.pseudoSustain = pCb.checked;
-                    // 伪延音参与估算缓存键, 变化后需重新预计算受影响档位
-                    if (window.CompressEst) window.CompressEst.startPrefetch(estCfg);
-                    syncQuality();
+                    refreshTracks();
+                    reprefetch();
+                    window.WebNBSVue.dialog.setHidden(ctl.view, false);   // 压缩弹窗复出
                 });
-                mSel.addEventListener('change', function () {
-                    cfg.model = mSel.value;
-                    syncPseudo();
-                    estCfg.pseudoSustain = cfg.pseudoSustain[cfg.model] === true;
-                    if (window.CompressEst) window.CompressEst.startPrefetch(estCfg);
-                    syncQuality();
-                });
-                lossyWrap.appendChild(pWrap);
-                lossyWrap.appendChild(pHint);
-
-                // 轨道选择行 (减轻处理 / 不被处理)
-                function trackRow(labelText, kind, arr) {
-                    var row = document.createElement('div');
-                    row.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:8px;';
-                    var lb = document.createElement('span');
-                    lb.style.cssText = 'flex:0 0 auto;font-size:13px;color:var(--text-primary,#fff);';
-                    lb.textContent = labelText;
-                    var summary = document.createElement('span');
-                    summary.style.cssText = 'flex:1 1 auto;font-size:12px;color:var(--text-secondary,#a0a0a0);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-                    summary.textContent = namesOf(arr);
-                    summary.title = namesOf(arr);
-                    var btn = document.createElement('button');
-                    btn.type = 'button';
-                    btn.className = 'popup-btn';
-                    btn.style.cssText = 'flex:0 0 auto;';
-                    btn.textContent = i18nText('选择');
-                    btn.addEventListener('click', function () { openTrackPicker(kind); });
-                    row.appendChild(lb); row.appendChild(summary); row.appendChild(btn);
-                    return row;
-                }
-                lossyWrap.appendChild(trackRow(i18nText('减轻处理的轨道'), 'lighten', cfg.lighten));
-                body.appendChild(trackRow(i18nText('不被处理的轨道'), 'exclude', cfg.exclude));
-
-                // 重排序音符 (填补空洞)
-                var rWrap = document.createElement('label');
-                rWrap.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-primary,#fff);cursor:pointer;user-select:none;';
-                var rCb = document.createElement('input');
-                rCb.type = 'checkbox';
-                rCb.checked = cfg.reorder;
-                var rSpan = document.createElement('span');
-                rSpan.textContent = i18nText('重排序音符');
-                rSpan.title = i18nText('删除重复音符后，将下方相邻轨道中孤立的连续音符向上移动填补空洞');
-                rWrap.appendChild(rCb); rWrap.appendChild(rSpan);
-                body.appendChild(rWrap);
-
-                // ---- 压缩方式切换 (去重模式隐藏全部有损控件, 避免无关选项造成误解) ----
-                var modeHintText = {
-                    dedupe: i18nText('只删除完全重复的音符，几乎不影响质量。'),
-                    compress: i18nText('按等级删除存在感低的音符；等级越高，删除越多。')
-                };
-                function syncMode() {
-                    var isDedupe = cfg.mode === 'dedupe';
-                    segDedupe.classList.toggle('active', isDedupe);
-                    segCompress.classList.toggle('active', !isDedupe);
-                    var mt = modeHintText[cfg.mode] || '';
-                    if (modeHint._textEl) modeHint._textEl.textContent = mt; else modeHint.textContent = mt;
-                    lossyWrap.style.display = isDedupe ? 'none' : 'block';
-                    estCfg.priorityQ = isDedupe ? COMPRESS_DEDUPE_Q : COMPRESS_LEVELS[cfg.qualityIdx].q;
-                    // 去重模式仍可显示预估 (q=0.99 → 即去重数量), 故一律刷新
-                    syncQuality();
-                }
-                segDedupe.addEventListener('click', function () {
-                    if (cfg.mode === 'dedupe') return;
-                    cfg.mode = 'dedupe';
-                    estCfg.priorityQ = COMPRESS_DEDUPE_Q;
-                    if (window.CompressEst) window.CompressEst.startPrefetch(estCfg);
-                    syncMode();
-                });
-                segCompress.addEventListener('click', function () {
-                    if (cfg.mode === 'compress') return;
-                    cfg.mode = 'compress';
-                    estCfg.priorityQ = COMPRESS_LEVELS[cfg.qualityIdx].q;
-                    if (window.CompressEst) window.CompressEst.startPrefetch(estCfg);
-                    syncMode();
-                });
-
-                // 后台预计算: 打开弹窗即启动「全模型 × 全档位」估算 (Web Worker),
-                // 滑块/模型切换只读缓存; 已算好的档位立即显示数值, 否则显示「正在计算…」
-                if (window.CompressEst) {
-                    window.CompressEst.startPrefetch(estCfg);
-                    window.CompressEst.setNotify(function () { syncQuality(); });
-                }
-                rCb.addEventListener('change', function () {
-                    cfg.reorder = rCb.checked;
-                    estCfg.reorder = rCb.checked;
-                    // 重排序参与缓存键, 变化后需重新预计算受影响档位
-                    if (window.CompressEst) window.CompressEst.startPrefetch(estCfg);
-                    syncQuality();
-                });
-                syncMode();   // 首次渲染: 按当前模式设置按钮态/隐藏有损控件/刷新预估
-
-                overlay.appendChild(box);
-                document.body.appendChild(overlay);
-                _appDialogStack.push(overlay);
-
-                box.querySelector('#app-dialog-x').addEventListener('click', function () { finish(null); });
-                var cancelBtn = _appDialogBtn(i18nText('取消'), false);
-                cancelBtn.addEventListener('click', function () { finish(null); });
-                var okBtn = _appDialogBtn(i18nText('压缩'), true);
-                okBtn.addEventListener('click', function () {
-                    var idx = parseInt(qSlider.value, 10);
-                    localStorage.setItem('nbs_compress_mode', cfg.mode);
-                    localStorage.setItem('nbs_compress_quality', COMPRESS_LEVELS[idx].label);
-                    localStorage.setItem('nbs_compress_model', mSel.value);
-                    localStorage.setItem('nbs_compress_reorder', rCb.checked ? '1' : '0');
-                    finish({
-                        // 去重模式: 固定 q=0.99, 核心在该档只做完全去重 (不进入任何有损引擎)
-                        quality: cfg.mode === 'dedupe' ? COMPRESS_DEDUPE_Q : COMPRESS_LEVELS[idx].q,
-                        model: mSel.value,
-                        reorder: rCb.checked,
-                        pseudoSustain: cfg.pseudoSustain[mSel.value] === true,
-                        lighten: cfg.mode === 'dedupe' ? [] : cfg.lighten.slice(),
-                        exclude: cfg.exclude.slice()
-                    });
-                });
-                var actions = box.querySelector('.popup-actions');
-                actions.appendChild(cancelBtn);
-                actions.appendChild(okBtn);
-                overlay.addEventListener('click', function (e) { if (e.target === overlay) finish(null); });
-                setTimeout(function () { okBtn.focus(); }, 50);
             }
 
-            openDialog();
+            var modelHint = i18nText('三种模型删除策略不同，保留的音符互有差异；存在感引擎按物理可闻性判定，最贴近实际听感。');
+            var hDesc = i18nText('务实启发式（快速）：按规则快速打分（根音/三音/五音、八度重复、节拍、力度、时值），速度快、结果稳定。');
+            var pDesc = i18nText('感知引擎（智能）：按声部角色、节拍、时值、力度、掩蔽与打击乐密度综合打分，更贴近听感，速度稍慢。');
+            var prDesc = i18nText('存在感引擎（物理）：按音符在合成音频中的实际可闻贡献（能量叠加、掩蔽场、可闻余量）判定删除，不依赖调性，结果可预测。');
+
+            var levels = [];
+            for (var lk = 0; lk < COMPRESS_LEVELS.length; lk++) {
+                levels.push({ label: i18nText(COMPRESS_LEVELS[lk].label), q: COMPRESS_LEVELS[lk].q });
+            }
+
+            ctl = window.WebNBSVue.dialog.custom({
+                type: 'compressSong',
+                cfg: cfg,
+                levels: levels,
+                warnBelow: COMPRESS_WARN_BELOW_IDX,
+                estText: i18nText('正在计算…'),
+                trackSummary: { lighten: namesOf(cfg.lighten), exclude: namesOf(cfg.exclude) },
+                handlers: handlers,
+                t: {
+                    title: i18nText('歌曲压缩'),
+                    icon: 'fa-solid fa-compress',
+                    maxWidth: 460,
+                    modeTitle: i18nText('压缩方式'),
+                    modeDedupe: i18nText('仅删除重复音符'),
+                    modeCompress: i18nText('使用压缩算法'),
+                    modeDedupeTitle: i18nText('只删除同一时间点、同一音色、同一音高完全重复的音符，几乎不影响质量。'),
+                    modeCompressTitle: i18nText('在去重的基础上按「压缩等级」进一步删除存在感低的音符，压缩率更高。'),
+                    modeHintTitle: i18nText('去重只删除完全重复的音符；压缩按等级删除存在感低的音符。'),
+                    modeHintDedupe: i18nText('只删除完全重复的音符，几乎不影响质量。'),
+                    modeHintCompress: i18nText('按等级删除存在感低的音符；等级越高，删除越多。'),
+                    qualityTitle: i18nText('压缩等级'),
+                    warn: i18nText('最强压缩：可能过度删除音符，歌曲听感可能明显受损'),
+                    modelTitle: i18nText('算法模型'),
+                    modelHint: modelHint + '\n' + hDesc + '\n' + pDesc + '\n' + prDesc,
+                    modelHintShort: i18nText('按物理可闻性判断；切换模型只影响删除策略。'),
+                    options: [
+                        { value: 'heuristic', label: i18nText('务实启发式（快速）'), title: hDesc },
+                        { value: 'perceptual', label: i18nText('感知引擎（智能）'), title: pDesc },
+                        { value: 'presence', label: i18nText('存在感引擎（物理）'), title: prDesc }
+                    ],
+                    pseudoLabel: i18nText('合并并消除伪延音'),
+                    pseudoTitle: i18nText('将间隔很近的重复音符合并为长音并删除多余音符。关闭后忽略一切跨小节关联，逐个时间点独立处理音符（推荐关闭，开启可能导致质量严重下降）。'),
+                    pseudoHint: i18nText('该开关针对每个引擎分别保存，当前仅作用于所选引擎。'),
+                    pseudoHintShort: i18nText('每个引擎独立保存。'),
+                    trackLighten: i18nText('减轻处理的轨道'),
+                    trackExclude: i18nText('不被处理的轨道'),
+                    trackPick: i18nText('选择'),
+                    reorderLabel: i18nText('重排序音符'),
+                    reorderTitle: i18nText('删除重复音符后，将下方相邻轨道中孤立的连续音符向上移动填补空洞'),
+                    cancel: i18nText('取消'),
+                    ok: i18nText('压缩')
+                }
+            });
+
+            // 后台预计算: 打开弹窗即启动「全模型 × 全档位」估算 (Web Worker),
+            // 滑块/模型切换只读缓存; 已算好的档位立即显示数值, 否则显示「正在计算…」
+            if (window.CompressEst) {
+                window.CompressEst.startPrefetch(estCfg);
+                window.CompressEst.setNotify(function () { refreshEstimate(); });
+            }
+            refreshEstimate();
+
+            ctl.promise.then(function (action) {
+                if (action !== 'ok') { resolve(null); return; }
+                var idx = cfg.qualityIdx;
+                var model = cfg.model;
+                localStorage.setItem('nbs_compress_mode', cfg.mode);
+                localStorage.setItem('nbs_compress_quality', COMPRESS_LEVELS[idx].label);
+                localStorage.setItem('nbs_compress_model', model);
+                localStorage.setItem('nbs_compress_reorder', cfg.reorder ? '1' : '0');
+                resolve({
+                    // 去重模式: 固定 q=0.99, 核心在该档只做完全去重 (不进入任何有损引擎)
+                    quality: cfg.mode === 'dedupe' ? COMPRESS_DEDUPE_Q : COMPRESS_LEVELS[idx].q,
+                    model: model,
+                    reorder: cfg.reorder,
+                    pseudoSustain: cfg.pseudoSustain[model] === true,
+                    lighten: cfg.mode === 'dedupe' ? [] : cfg.lighten.slice(),
+                    exclude: cfg.exclude.slice()
+                });
+            });
         });
     }
 
     // ===== 压缩进度弹窗 (Worker 后台执行压缩时显示) =====
     function openCompressProgDlg() {
-        var overlay = _appDialogOverlay();
-        var box = _appDialogBox(i18nText('正在压缩'), '', 'fa-solid fa-compress', { maxWidth: 460 });
-        var body = box.querySelector('.settings-body');
-        body.style.whiteSpace = 'normal';
-        var track = document.createElement('div');
-        track.style.cssText = 'width:100%;height:10px;border-radius:5px;background:var(--ctrl-fill-default,#1c1c1c);overflow:hidden;';
-        var bar = document.createElement('div');
-        bar.style.cssText = 'height:100%;width:0%;background:var(--accent,#4c9aff);border-radius:5px;transition:width .12s linear;';
-        track.appendChild(bar);
-        var text = document.createElement('div');
-        text.style.cssText = 'margin-top:8px;font-size:12px;color:var(--text-secondary,#a0a0a0);text-align:right;';
-        text.textContent = '0%';
-        body.appendChild(track);
-        body.appendChild(text);
-        overlay.appendChild(box);
-        document.body.appendChild(overlay);
-        _appDialogStack.push(overlay);
-        return { overlay: overlay, bar: bar, text: text };
+        return window.WebNBSVue.dialog.progress({
+            title: i18nText('正在压缩'),
+            icon: 'fa-solid fa-compress',
+            maxWidth: 460
+        });
     }
     function setCompressProgDlg(dlg, pct) {
         if (!dlg) return;
-        dlg.bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
-        dlg.text.textContent = Math.round(pct) + '%';
+        dlg.view.progress = Math.max(0, Math.min(100, pct));
     }
     function closeCompressProgDlg(dlg) {
-        if (!dlg || !dlg.overlay) return;
-        var idx = _appDialogStack.indexOf(dlg.overlay);
-        if (idx >= 0) _appDialogStack.splice(idx, 1);
-        if (dlg.overlay.parentNode) dlg.overlay.parentNode.removeChild(dlg.overlay);
+        if (!dlg || !dlg.view) return;
+        window.WebNBSVue.dialog.closeRecord(dlg.view);
     }
 
     function doCompressSong(quality, model, reorder, lightenLayers, excludeLayers, pseudoSustain) {

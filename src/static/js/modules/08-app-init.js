@@ -716,7 +716,7 @@
             pitchSize: 'small', pitchColor: '#ffffff', pitchPos: 'top-left',
             blockSize: 'small', blockColor: '#ffffff', blockPos: 'bottom-left',
             indexSize: 'small', indexColor: '#ffffff', indexPos: 'top-right',
-            markOutOfRange: true
+            markOutOfRange: true, texture: 'default'
         };
         function readNoteDisplayCfg() {
             var cfg = {};
@@ -809,7 +809,12 @@
         }
         var _previewReloadTimer = null;
         function hookPreviewImageLoad(pr) {
-            var imgs = pr && pr._instrumentImages;
+            if (!pr) return;
+            // 音色图标与音符纹理都是异步加载: 未就绪时预览会退化成纯色块, 加载完成后补齐
+            hookImageSet(pr._instrumentImages);
+            hookImageSet(pr._noteBlockImgs);
+        }
+        function hookImageSet(imgs) {
             if (!imgs) return;
             for (var k in imgs) {
                 var img = imgs[k];
@@ -894,6 +899,21 @@
             });
         }
         renderNotePreview();
+
+        // 音符纹理选择器由 Vue 组件渲染, 此处只负责初始值下发与点选后的保存/重绘
+        (function initNoteTexturePicker() {
+            function onPick(name) {
+                ndCfg.texture = name;
+                applyNoteDisplay({ texture: name });
+            }
+            function sync() {
+                var api = window.WebNBSVue;
+                if (!api || !api.setNoteTexture) return;
+                api.setNoteTexture(readNoteDisplayCfg().texture, onPick);
+            }
+            if (window.WebNBSVue) sync();
+            else window.addEventListener('webnbs-vue-ready', sync);
+        })();
 
         // ============ 显示 → 琴键: 使用降调记号 ============
         var flatNotationChk = $('settings-use-flat-notation');

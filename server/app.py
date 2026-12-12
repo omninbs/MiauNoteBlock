@@ -303,6 +303,9 @@ _OBSOLETE_CONFIG_PATHS = {
 # 否则 config_version 会原样搬回旧版本号, 每次启动都判定为待迁移而重复重构
 _MANAGED_CONFIG_PATHS = {'config_version'}
 
+# 配置迁移的跨进程锁文件: 多 worker 同时启动时只让一个进程执行迁移, 其余直接读结果
+_CONFIG_LOCK_FILE = '.config.migrate.lock'
+
 
 def _config_lookup(config, path):
     """按路径在配置树中取值, 返回 (是否存在, 值)"""
@@ -500,6 +503,32 @@ def _migrate_config(config_path, user_config, old_text):
         return user_config
 
 
+def _lock_config_migration():
+    """尝试获取配置迁移的跨进程排他锁
+
+    设计目的: gunicorn 多 worker 部署时每个进程都会 import 本模块并各自执行一次配置迁移,
+    同时重写 config.yaml 与 config.yaml.bak 既浪费也有互相覆盖备份的风险, 因此只让先到者
+    动手, 其余进程直接读取迁移后的文件。
+
+    约定: 返回 (状态, 句柄)。held = 本次拿到锁, 用完必须关闭句柄; busy = 别人正在迁移,
+    调用方跳过迁移; unsupported = 平台不支持文件锁 (如 Windows 开发环境), 允许直接执行。
+    """
+    try:
+        import fcntl
+    except ImportError:
+        return 'unsupported', None
+    try:
+        handle = open(os.path.join(BASE_DIR, _CONFIG_LOCK_FILE), 'w')
+    except OSError:
+        return 'unsupported', None
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return 'busy', None
+    return 'held', handle
+
+
 def load_config():
     """加载 config.yaml 配置文件, 不存在则自动创建默认配置"""
     config_path = os.path.join(BASE_DIR, 'config.yaml')
@@ -517,13 +546,25 @@ def load_config():
         return _deep_merge(_DEFAULT_CONFIG, {})
     try:
         import yaml
-        with open(config_path, 'r', encoding='utf-8') as f:
-            old_text = f.read()
-        user_config = yaml.safe_load(old_text) or {}
-        if not isinstance(user_config, dict):
-            user_config = {}
-        # 旧结构配置整篇重构为新版, 用户设置逐项保留
-        user_config = _migrate_config(config_path, user_config, old_text)
+        state, lock = _lock_config_migration()
+        try:
+            if state == 'busy':
+                # 另一个 worker 正在迁移: 它用原子替换写盘, 直接读一次即可拿到完整结果
+                with open(config_path, 'r', encoding='utf-8') as f:
+                    user_config = yaml.safe_load(f.read()) or {}
+                if not isinstance(user_config, dict):
+                    user_config = {}
+            else:
+                with open(config_path, 'r', encoding='utf-8') as f:
+                    old_text = f.read()
+                user_config = yaml.safe_load(old_text) or {}
+                if not isinstance(user_config, dict):
+                    user_config = {}
+                # 旧结构配置整篇重构为新版, 用户设置逐项保留
+                user_config = _migrate_config(config_path, user_config, old_text)
+        finally:
+            if lock:
+                lock.close()
         # 版本号已改由 APP_VERSION 提供, 丢弃配置文件里残留的旧值
         if isinstance(user_config.get('release'), dict):
             user_config['release'].pop('version', None)

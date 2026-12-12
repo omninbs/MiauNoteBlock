@@ -28,6 +28,8 @@ backup/
 .auto_update_state.json
 .auto_update.lock
 config.yaml.bak
+# 配置迁移的跨进程锁 (多 worker 启动时生成)
+.config.migrate.lock
 
 # Python 虚拟环境 (音色分析脚本依赖: torch/transformers)
 tools/.venv/

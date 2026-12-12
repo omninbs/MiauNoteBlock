@@ -1386,6 +1386,17 @@
     line-height: 1.7;
     color: #6ecb6e;
 }
+/* 服务器提供者声明: 仅服务器部署下发名称时显示, 与版本号同级视觉 */
+.welcome-provider {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.7;
+    color: var(--text-tertiary, #888);
+}
+.welcome-provider strong {
+    color: var(--text-secondary, #aaa);
+    font-weight: 600;
+}
 .welcome-tagline {
     margin: 14px 0 0;
     font-size: 12.5px;

@@ -15,6 +15,10 @@
           <span id="welcome-version">4.1.0.0</span>
         </p>
         <p class="welcome-version-state">已为最新版本！</p>
+        <!-- 服务器部署独有: 提供者名称由 config.yaml 的 provider.name 决定, 留空时整行隐藏 -->
+        <p class="welcome-provider" id="welcome-provider" style="display:none;">
+          <span>服务器提供者: <strong id="welcome-provider-name"></strong></span>
+        </p>
         <p class="welcome-tagline">一个开源的 Minecraft 音乐制作软件</p>
         <a class="welcome-link" href="https://webnbs.com" target="_blank" rel="noopener noreferrer">
           webnbs.com

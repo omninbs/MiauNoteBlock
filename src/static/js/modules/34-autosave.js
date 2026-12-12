@@ -545,6 +545,20 @@
         });
     }
 
+    // 欢迎页的服务器提供者声明
+    //
+    // 设计目的: 只有服务器部署才会在 /api/config 里下发 provider.name, 离线包与未配置的
+    // 部署都不该出现这一行, 因此名称留空即整行隐藏。
+    // 约定: 名称按原文展示, 不做转义以外的处理; 元素缺失时静默跳过。
+    function setWelcomeProvider(name) {
+        var row = $('welcome-provider');
+        var text = $('welcome-provider-name');
+        if (!row || !text) return;
+        var value = String(name || '').trim();
+        text.textContent = value;
+        row.style.display = value ? '' : 'none';
+    }
+
     function initWelcomeScreen() {
         // 嵌入模式直接跳过欢迎引导层
         if (N.shared.embed && N.shared.embed.enabled) return;
@@ -572,12 +586,14 @@
         });
         if (resumeBtn) resumeBtn.addEventListener('click', welcomeResume);
 
-        // 版本号: 在线时取 /api/config, 离线打开时回退到全局常量
+        // 版本号与服务器提供者: 在线时取 /api/config, 离线打开时回退到全局常量
         fetch('/api/config').then(function(r) { return r.json(); }).then(function(cfg) {
             var version = cfg && cfg.release && cfg.release.version ? cfg.release.version : N.VERSION;
             if (version && $('welcome-version')) $('welcome-version').textContent = version;
+            setWelcomeProvider(cfg && cfg.provider ? cfg.provider.name : '');
         }).catch(function() {
             if (N.VERSION && $('welcome-version')) $('welcome-version').textContent = N.VERSION;
+            setWelcomeProvider('');
         });
 
         showWelcomeScreen();

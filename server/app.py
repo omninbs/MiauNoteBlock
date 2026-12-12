@@ -291,7 +291,13 @@ def _yaml_section_text(template, key):
 _TEMPLATE_SECTIONS = tuple(re.findall(r'^([A-Za-z0-9_]+):', _DEFAULT_CONFIG_YAML, re.M))
 
 # 已废弃的配置键: 版本号统一由 APP_VERSION 提供, 配置文件里残留的旧值不再生效
-_OBSOLETE_CONFIG_PATHS = {'release.version'}
+# auto_update.interval / enabled 是旧版层级与开关, 迁移时会搬到新位置 (见 _upgrade_legacy_keys),
+# 这里同时登记, 保证搬迁失败时也不会让整次重构被判定为"用户设置丢失"而放弃
+_OBSOLETE_CONFIG_PATHS = {
+    'release.version',
+    'auto_update.interval',
+    'auto_update.enabled',
+}
 
 # 由程序维护的配置键: 重建时一律写模板值, 不搬用户的旧值, 也不参与「设置是否丢失」比对
 # 否则 config_version 会原样搬回旧版本号, 每次启动都判定为待迁移而重复重构
@@ -306,6 +312,63 @@ def _config_lookup(config, path):
             return False, None
         node = node[part]
     return True, node
+
+
+# 旧版配置键 -> 新版路径的搬迁表
+# 字段改层级后, 只按新模板重建会把旧键判成"用户设置丢失"而整体放弃, 配置就永远停在旧版本
+_LEGACY_KEY_MOVES = (
+    (('auto_update', 'interval'), ('auto_update', 'poll', 'interval')),
+)
+
+
+def _config_set(config, path, value):
+    """按路径写入配置树, 中间层缺失时补建; 结构冲突时返回 False"""
+    node = config
+    for part in path[:-1]:
+        if part in node and not isinstance(node[part], dict):
+            return False
+        if part not in node:
+            node[part] = {}
+        node = node[part]
+    node[path[-1]] = value
+    return True
+
+
+def _config_pop(config, path):
+    """按路径删除配置键, 中间层不是字典时静默返回"""
+    node = config
+    for part in path[:-1]:
+        if not isinstance(node, dict):
+            return
+        node = node.get(part)
+    if isinstance(node, dict):
+        node.pop(path[-1], None)
+
+
+def _upgrade_legacy_keys(config):
+    """把旧版配置键搬到新位置, 并补上由旧开关推导出的新字段
+
+    设计目的: 配置层级变动后, 重建只认新模板, 旧键会因"模板里没有"被判定为用户设置丢失,
+    整次重构被放弃, 配置永远停在旧版本; 先搬迁再重建, 用户设置与运行行为都不变。
+
+    约定: 仅在新位置没有值时搬迁, 两处都写以新位置为准; 搬迁后删除旧键, 让重建可以判定成功;
+    旧开关 auto_update.enabled 在未写 mode 时按原语义推导成 mode, 避免重建后自动更新被关掉。
+    """
+    for old_path, new_path in _LEGACY_KEY_MOVES:
+        found, value = _config_lookup(config, list(old_path))
+        if not found:
+            continue
+        has_new, _ = _config_lookup(config, list(new_path))
+        if not has_new:
+            _config_set(config, list(new_path), value)
+        _config_pop(config, list(old_path))
+
+    auto_update = config.get('auto_update')
+    if isinstance(auto_update, dict) and 'enabled' in auto_update:
+        if not auto_update.get('mode'):
+            auto_update['mode'] = 'poll' if auto_update.get('enabled') else 'off'
+        auto_update.pop('enabled', None)
+    return config
 
 
 def _render_config_text(user_config):
@@ -401,6 +464,8 @@ def _migrate_config(config_path, user_config, old_text):
         return user_config
     try:
         import yaml  # noqa: F401  重建结果必须仍可被 YAML 解析
+        # 先搬迁旧版键, 否则重建会因"旧键在模板里不存在"被判定为设置丢失而整体放弃
+        user_config = _upgrade_legacy_keys(user_config)
         text = _render_config_text(user_config)
         # 用户自定义、模板里没有的顶层段落原样追加, 不因重构而丢失
         for key in [k for k in user_config if k not in _TEMPLATE_SECTIONS]:

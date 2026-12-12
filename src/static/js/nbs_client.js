@@ -2556,7 +2556,8 @@ function _convertMidiToNBS(arrayBuffer, settings) {
         if (shouldSustainPre) {
             var preDurationTicks = e.duration_ticks || 1;
             var preNoteLength = Math.max(2, Math.floor(preDurationTicks / deltaPerTick));
-            for (var preSt = 1; preSt < preNoteLength; preSt++) {
+            // 主音符算序列第 0 项: 重复点从 +step 起, 每 step 个 tick 一次 (与生成循环一致)
+            for (var preSt = sustainStepTicks; preSt < preNoteLength; preSt += sustainStepTicks) {
                 var preTargetTick = nbsTick + preSt;
                 if (preTargetTick > maxNbsTick + 100) break;
                 var preKey = layerGroupKey + ',' + preTargetTick;
@@ -3028,10 +3029,11 @@ function _convertMidiToNBS(arrayBuffer, settings) {
                         _lane: slotLane.id
                     });
                     // 保持音符长度也应用于 slot2/slot3 (按同一包络衰减音量)
+                    // 主音符是序列第 0 项, 重复点从 +step 开始, 中/低质量因此留出空位
                     if (shouldSustain) {
                         var effLen2 = Math.max(2, noteLength);
                         var slotNoteMs = effLen2 * sustainMsPerTick;
-                        for (var st2 = 1; st2 < effLen2; st2 += sustainStepTicks) {
+                        for (var st2 = sustainStepTicks; st2 < effLen2; st2 += sustainStepTicks) {
                             var targetTick2 = nbsTick + st2;
                             if (targetTick2 > maxNbsTick + 100) break;
                             var slotSustainVelocity = slotVelocity;
@@ -3092,10 +3094,11 @@ function _convertMidiToNBS(arrayBuffer, settings) {
 
         // ---- 保持音符长度: 后续 tick 重复放置 ----
         // 开关开启时按 SF2 采样包络衰减每个重复音符的音量; 关闭时保持旧行为(等音量)
+        // 主音符算序列第 0 项, 重复点从 +step 开始, 中/低质量因此留出空位
         if (shouldSustain) {
             var effectiveLength = Math.max(2, noteLength);
             var mainNoteMs = effectiveLength * sustainMsPerTick;
-            for (var sustainTick = 1; sustainTick < effectiveLength; sustainTick += sustainStepTicks) {
+            for (var sustainTick = sustainStepTicks; sustainTick < effectiveLength; sustainTick += sustainStepTicks) {
                 var targetTick = nbsTick + sustainTick;
                 if (targetTick > maxNbsTick + 100) break;
                 var sustainVelocity = velocity;

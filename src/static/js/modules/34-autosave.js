@@ -577,12 +577,13 @@
         });
         if (resumeBtn) resumeBtn.addEventListener('click', welcomeResume);
 
-        // 版本号: 与 config.yaml 的 release.version 保持一致
+        // 版本号: 在线时取 /api/config, 离线打开时回退到全局常量
         fetch('/api/config').then(function(r) { return r.json(); }).then(function(cfg) {
-            if (cfg && cfg.release && cfg.release.version && $('welcome-version')) {
-                $('welcome-version').textContent = cfg.release.version;
-            }
-        }).catch(function() {});
+            var version = cfg && cfg.release && cfg.release.version ? cfg.release.version : N.VERSION;
+            if (version && $('welcome-version')) $('welcome-version').textContent = version;
+        }).catch(function() {
+            if (N.VERSION && $('welcome-version')) $('welcome-version').textContent = N.VERSION;
+        });
 
         showWelcomeScreen();
     }

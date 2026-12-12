@@ -15,7 +15,7 @@
 
 ## Release notes prompt
 
-- Only a formal release (`vX.Y.Z` / `X.Y.Z`) may pop up the "What's new" dialog automatically.
+- Only a formal release (`vX.Y.Z` / `X.Y.Z`, optionally four segments) may pop up the "What's new" dialog automatically.
 - Pre-release versions (`-alpha`, `-beta`, `-rc`, `-dev`, build metadata `+sha`) never prompt and never record the seen marker, so the first formal release after them still shows once.
 - Manual viewing of the release notes stays available regardless of version.
 

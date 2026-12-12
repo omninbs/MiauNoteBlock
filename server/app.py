@@ -9,6 +9,7 @@ import os
 import re
 import json
 import shutil
+import tempfile
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, PlainTextResponse
@@ -17,6 +18,13 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 # 项目根目录: 后端代码位于 server/, 但配置、src、缓存与备份都相对项目根
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# 版本号唯一来源: 页面「关于」「欢迎」、/api/config 与更新日志都从这里取,
+# 配置文件不再保存版本号, 避免多处硬编码互相漂移。
+APP_VERSION = '4.1.0.0'
+
+# 配置文件结构版本: 与 APP_VERSION 相互独立, 旧版 config.yaml 在启动时按最新模板重建
+CONFIG_VERSION = 2
 
 # 第三方前端资源缓存插件: 可选, 缺失或下载失败时页面回退到原始 CDN
 try:
@@ -76,6 +84,9 @@ def _indent_block(text, spaces):
 _DEFAULT_CONFIG_YAML = """# MiauNoteBlock 配置文件
 # 修改后需重启服务生效
 
+# 配置结构版本 (由程序维护: 旧版配置会在启动时按最新模板自动重建, 请勿手动修改)
+config_version: 2
+
 # 服务器监听配置
 server:
   # 监听 IP
@@ -107,6 +118,10 @@ auto_update:
   poll:
     interval: ["1d", "2d"]
   webhook:
+    # Webhook endpoint: either a path (must start with / and use only A-Za-z0-9/_-)
+    # or the full URL from the GitHub Webhook settings; only the path part is registered.
+    # Point the GitHub Webhook Payload URL at https://<your-domain><path>
+    path: "/api/update/webhook"
     # GitHub Webhook secret (required for webhook mode; leave empty to disable)
     # Must match the Secret set in the repository Settings -> Webhooks
     # MIAU_WEBHOOK_SECRET overrides it, keeping the secret out of version control
@@ -114,6 +129,14 @@ auto_update:
     # Cooldown: random wait within [min, max] after each update, default 1-2 days;
     # versions published during cooldown are installed as soon as it ends
     cooldown: ["1d", "2d"]
+  # GitHub download acceleration:
+  #   auto   - probe the mirror list once, cache the fastest one, switch automatically
+  #            when it becomes unavailable or slower than 100 KB/s (default)
+  #   off    - always download from github.com directly
+  #   <url>  - always use this mirror prefix, e.g. "https://gh-proxy.net/"
+  proxy: "auto"
+  # Optional mirror list replacing the built-in one (prefix style, each ends with /)
+  proxy_list: []
 
 # 隐私政策 (首次访问时强制同意)
 privacy:
@@ -124,9 +147,8 @@ privacy:
   message: |-
     __PRIVACY_MESSAGE__
 
-# 版本更新提示：修改版本号或内容后，客户端会在下次访问时显示更新日志
+# 版本更新提示：版本号由程序内置的 APP_VERSION 提供, 这里只需维护更新日志正文
 release:
-  version: "2.8.0-alpha.3"
   notes: |
     本次更新
     - 新增 Español、Русский、Deutsch、Français、日本語和한국어界面语言；Português (Brasil) 已继续保留。
@@ -195,6 +217,7 @@ SEO_DEFAULTS = {
 
 # 完整的默认配置树 (运行时合并用; 用户缺失的键自动回退到这里)
 _DEFAULT_CONFIG = {
+    'config_version': CONFIG_VERSION,
     'server': {'host': '0.0.0.0', 'port': 8000},
     'public': True,
     # No mode/enabled here: legacy configs only have enabled, and migration must not override the user's switch
@@ -203,13 +226,17 @@ _DEFAULT_CONFIG = {
         'branch': 'main',
         'mode': 'off',
         'poll': {'interval': ['1d', '2d']},
-        'webhook': {'secret': '', 'cooldown': ['1d', '2d']},
+        'webhook': {
+            'path': '/api/update/webhook',
+            'secret': '',
+            'cooldown': ['1d', '2d'],
+        },
+        'proxy': 'auto',
+        'proxy_list': [],
     },
     'privacy': {'enabled': True, 'message': _PRIVACY_MESSAGE},
-    'release': {
-        'version': '2.8.0-alpha.3',
-        'notes': 'See config.yaml for the current release notes.'
-    },
+    # 版本号来自 APP_VERSION, 配置只保留更新日志正文
+    'release': {'notes': 'See config.yaml for the current release notes.'},
     'soundfont': {'url': '', 'name': ''},
     'seo': dict(SEO_DEFAULTS),
 }
@@ -252,91 +279,142 @@ def _yaml_section_text(template, key):
     return '\n'.join(lines[start:end]).rstrip() + '\n'
 
 
-def _yaml_value_lines(key, value, indent):
-    """把配置值渲染成 YAML 行; 多行长文本返回 None (运行时用内置默认值兜底)"""
-    pad = ' ' * indent
-    if isinstance(value, dict):
-        lines = [pad + key + ':']
-        for sub_key, sub_value in value.items():
-            sub_lines = _yaml_value_lines(sub_key, sub_value, indent + 2)
-            if sub_lines:
-                lines.extend(sub_lines)
-        return lines
-    if isinstance(value, str) and '\n' in value:
-        return None
-    return [pad + key + ': ' + json.dumps(value, ensure_ascii=False)]
+# 最新配置模板里的顶格段落名 (重构配置时据此判断哪些段落由程序管理)
+_TEMPLATE_SECTIONS = tuple(re.findall(r'^([A-Za-z0-9_]+):', _DEFAULT_CONFIG_YAML, re.M))
+
+# 已废弃的配置键: 版本号统一由 APP_VERSION 提供, 配置文件里残留的旧值不再生效
+_OBSOLETE_CONFIG_PATHS = {'release.version'}
 
 
-def _find_section_end(lines, key):
-    """返回顶格 'key:' 段落的结束行下标 (不含); 找不到返回 None"""
-    start = None
-    for i, line in enumerate(lines):
-        if start is None:
-            if re.match(r'^' + re.escape(key) + r'\s*:', line):
-                start = i
-        elif line and not line[0].isspace() and not line.lstrip().startswith('#'):
-            return i
-    if start is None:
-        return None
-    return len(lines)
+def _config_lookup(config, path):
+    """按路径在配置树中取值, 返回 (是否存在, 值)"""
+    node = config
+    for part in path:
+        if not isinstance(node, dict) or part not in node:
+            return False, None
+        node = node[part]
+    return True, node
 
 
-def _migrate_config(config_path, user_config):
-    """把新版本新增的配置项迁移进已有的 config.yaml:
-    - 只追加缺失的段落/键, 不修改任何已有内容 (不丢失用户数据)
-    - 迁移前备份为 config.yaml.bak
-    - 多行长文本不写入文件, 运行时由内置默认值兜底
+def _render_config_text(user_config):
+    """按最新模板重建配置文本
+
+    模板提供注释、顺序与默认值, 用户已有的设置逐项覆盖对应位置。
+
+    支持标量、流式列表与块标量 (隐私政策、更新日志等多行文本); 用户把容器写成了标量等
+    异常结构时保留模板默认值, 只替换类型兼容的项。
     """
-    missing_sections = [k for k in _DEFAULT_CONFIG if k not in user_config]
-    missing_keys = {}
-    for key, value in _DEFAULT_CONFIG.items():
-        if key not in user_config or not isinstance(value, dict):
+    lines = _DEFAULT_CONFIG_YAML.splitlines()
+    out = []
+    path_stack = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        match = re.match(r'^(\s*)([A-Za-z0-9_\-]+):(.*)$', line)
+        if not match:
+            out.append(line)
+            i += 1
             continue
-        if not isinstance(user_config.get(key), dict):
+        indent = len(match.group(1))
+        key = match.group(2)
+        tail = match.group(3).strip()
+        while path_stack and path_stack[-1][0] >= indent:
+            path_stack.pop()
+        found, value = _config_lookup(user_config, [k for _, k in path_stack] + [key])
+        if tail in ('|', '|-', '|+', '>', '>-', '>+'):
+            body = []
+            i += 1
+            while i < len(lines) and (not lines[i].strip()
+                                      or len(lines[i]) - len(lines[i].lstrip()) > indent):
+                body.append(lines[i])
+                i += 1
+            out.append(line)
+            if found and isinstance(value, str):
+                pad = ' ' * (indent + 2)
+                out.extend((pad + text) if text.strip() else '' for text in value.splitlines())
+            else:
+                out.extend(body)
             continue
-        absent = {k: v for k, v in value.items() if k not in user_config[key]}
-        if absent:
-            missing_keys[key] = absent
-    if not missing_sections and not missing_keys:
-        return
-    try:
-        import yaml  # noqa: F401  确认 YAML 可用 (写回内容需保持可解析)
-        with open(config_path, 'r', encoding='utf-8') as f:
-            lines = f.read().splitlines()
-        shutil.copy2(config_path, config_path + '.bak')
+        if found and not isinstance(value, dict):
+            out.append('%s%s: %s' % (
+                ' ' * indent, key, json.dumps('' if value is None else value, ensure_ascii=False)
+            ))
+            i += 1
+            continue
+        out.append(line)
+        i += 1
+        if not tail:
+            path_stack.append((indent, key))
+    return '\n'.join(out).rstrip() + '\n'
 
-        # 1) 已有段落内缺失的键: 插到该段最后一个非空行之后
-        added = []
-        for key, absent in missing_keys.items():
-            end = _find_section_end(lines, key)
-            if end is None:
+
+def _lost_settings(original, rendered, prefix=''):
+    """对比重构前后的配置, 返回被丢失或被改写的项路径"""
+    if prefix in _OBSOLETE_CONFIG_PATHS:
+        return []
+    if isinstance(original, dict):
+        problems = []
+        for key, value in original.items():
+            path = prefix + '.' + str(key) if prefix else str(key)
+            if path in _OBSOLETE_CONFIG_PATHS:
                 continue
-            insert_at = end
-            while insert_at > 0 and not lines[insert_at - 1].strip():
-                insert_at -= 1
-            new_lines = []
-            for sub_key, sub_value in absent.items():
-                sub_lines = _yaml_value_lines(sub_key, sub_value, 2)
-                if sub_lines:
-                    new_lines.extend(sub_lines)
-                    added.append(key + '.' + sub_key)
-            lines[insert_at:insert_at] = new_lines
+            if not isinstance(rendered, dict) or key not in rendered:
+                problems.append(path)
+            else:
+                problems.extend(_lost_settings(value, rendered[key], path))
+        return problems
+    if original is None:
+        return [] if rendered in (None, '') else [prefix]
+    return [] if rendered == original else [prefix]
 
-        # 2) 缺失的整段: 从默认模板取带注释的原文追加到文件末尾
-        appended = []
-        for key in missing_sections:
-            section = _yaml_section_text(_DEFAULT_CONFIG_YAML, key)
+
+def _migrate_config(config_path, user_config, old_text):
+    """把旧版配置文件重构为当前版本
+
+    设计目的: 新版本会新增配置项, 也会淘汰旧键; 只追加缺失键会让文件长期停留在半旧状态,
+    因此按最新模板整体重建, 再把用户原有设置逐项搬进新结构。
+
+    config_version 已是最新时原样返回; 重建结果会先与旧配置逐项比对, 一旦发现用户设置
+    会丢失或被改写就放弃写回, 保证任何情况下都不会改坏现有配置。
+    """
+    try:
+        current_version = int(user_config.get('config_version') or 0)
+    except (TypeError, ValueError):
+        current_version = 0
+    if current_version >= CONFIG_VERSION:
+        return user_config
+    try:
+        import yaml  # noqa: F401  重建结果必须仍可被 YAML 解析
+        text = _render_config_text(user_config)
+        # 用户自定义、模板里没有的顶层段落原样追加, 不因重构而丢失
+        for key in [k for k in user_config if k not in _TEMPLATE_SECTIONS]:
+            section = _yaml_section_text(old_text, key)
             if section:
-                appended.append(section)
-                added.append(key)
-        with open(config_path, 'w', encoding='utf-8') as f:
-            f.write('\n'.join(lines).rstrip() + '\n')
-            for section in appended:
-                f.write('\n' + section)
-        print('[MiauNoteBlock] 已自动迁移 config.yaml, 新增配置: %s (原文件已备份为 config.yaml.bak)'
-              % ', '.join(added))
+                text += '\n' + section
+        rebuilt = yaml.safe_load(text)
+        if not isinstance(rebuilt, dict):
+            raise ValueError('rebuilt config is not a mapping')
+        lost = _lost_settings(user_config, rebuilt)
+        if lost:
+            raise ValueError('user settings would change: %s' % ', '.join(lost[:5]))
+        shutil.copy2(config_path, config_path + '.bak')
+        fd, tmp_path = tempfile.mkstemp(prefix='.config.', suffix='.tmp', dir=BASE_DIR)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(text)
+            os.replace(tmp_path, config_path)
+        except Exception:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
+        print('[MiauNoteBlock] config.yaml 已重构为 v%d, 原有设置全部保留 (旧文件备份为 '
+              'config.yaml.bak)' % CONFIG_VERSION, flush=True)
+        return rebuilt
     except Exception as e:
-        print(f'[警告] 自动迁移 config.yaml 失败 (现有配置仍可正常使用): {e}')
+        print('[警告] config.yaml 重构失败, 继续使用原配置: %s' % e, flush=True)
+        return user_config
 
 
 def load_config():
@@ -357,11 +435,15 @@ def load_config():
     try:
         import yaml
         with open(config_path, 'r', encoding='utf-8') as f:
-            user_config = yaml.safe_load(f) or {}
+            old_text = f.read()
+        user_config = yaml.safe_load(old_text) or {}
         if not isinstance(user_config, dict):
             user_config = {}
-        # 新版本新增的配置项自动迁移进旧配置文件 (只追加, 不丢失已有数据)
-        _migrate_config(config_path, user_config)
+        # 旧结构配置整篇重构为新版, 用户设置逐项保留
+        user_config = _migrate_config(config_path, user_config, old_text)
+        # 版本号已改由 APP_VERSION 提供, 丢弃配置文件里残留的旧值
+        if isinstance(user_config.get('release'), dict):
+            user_config['release'].pop('version', None)
         return _deep_merge(_DEFAULT_CONFIG, user_config)
     except ImportError:
         print("[警告] 未安装 PyYAML, 使用默认配置. pip install pyyaml")
@@ -515,21 +597,22 @@ def _release_config():
 
     Let the frontend get consistent release info without knowing whether the plugin exists.
 
-    Use the plugin's version, notes and url when available; otherwise fall back to the release section of config.yaml.
+    The version always comes from APP_VERSION, the single source of truth; notes come from
+    config.yaml, and the plugin only contributes an optional release url.
     """
+    info = {}
     if _auto_update is not None:
         try:
-            info = _auto_update.release_info()
+            info = _auto_update.release_info() or {}
         except Exception:
-            info = None
-        if info:
-            return info
+            info = {}
     cfg_release = CONFIG.get('release', {})
     if not isinstance(cfg_release, dict):
         cfg_release = {}
     return {
-        'version': str(cfg_release.get('version', '')),
-        'notes': str(cfg_release.get('notes', '')),
+        'version': APP_VERSION,
+        'notes': str(cfg_release.get('notes') or info.get('notes') or ''),
+        'url': str(info.get('url') or ''),
     }
 
 
@@ -563,6 +646,7 @@ async def get_config():
     """获取服务器配置 (供前端决定是否显示隐私弹窗、更新日志、音色库策略)"""
     privacy_cfg = CONFIG.get('privacy', {})
     return {
+        "version": APP_VERSION,
         "is_public": IS_PUBLIC,
         "server_host": SERVER_HOST,
         "server_port": SERVER_PORT,

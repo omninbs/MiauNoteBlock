@@ -7298,7 +7298,8 @@
     };
 
     // 计算延音组布局: 返回 {startTick, layer, count, mode, step} 或 null (整组放弃)
-    // count = 延音音符个数 (不含首音符), step = 相邻延音音符的 tick 步长
+    // 长度 N 覆盖整段 (含主音符): 触发点在 start + i*step, i = 0..count,
+    // 主音符是第 0 项, 因此 count = floor((N-1)/step), 中/低质量自然形成 X O X O 序列
     PianoRoll.prototype._sustainPlan = function(tick, layer) {
         var bcfg = this._getBrushConfig() || {};
         var st = bcfg.sustain || {};
@@ -7306,7 +7307,7 @@
         var mode = (st.overlap === 'shrink' || st.overlap === 'skip') ? st.overlap : 'overwrite';
         var gap = clampInt(st.gap, 0, 64, 0);
         var step = this._sustainStep(st.quality);
-        var count = Math.floor(N / step);
+        var count = N > 0 ? Math.floor((N - 1) / step) : 0;
         // 禁止覆盖: 首音符格被占用 → 整组不放置
         if (mode === 'skip' && this._noteAtCell(tick, layer)) return null;
         // 缩小长度: 遇到障碍提前收尾 (组内最大 tick <= 障碍tick - 留空K - 1)
@@ -7332,7 +7333,7 @@
         return { startTick: tick, layer: layer, count: count, mode: mode, step: step };
     };
 
-    // 生成延音组音符数组 (首音符 + count 个延音音符)
+    // 生成延音组音符数组 (主音符为第 0 项 + count 个重复音符)
     PianoRoll.prototype._computeSustainGroup = function(tick, layer, key) {
         var plan = this._sustainPlan(tick, layer);
         if (!plan) return null;

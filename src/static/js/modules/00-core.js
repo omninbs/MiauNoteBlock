@@ -5,6 +5,10 @@
 
     N.shared = N.shared || {};
 
+    // 全局版本号唯一来源 (与 server/app.py 的 APP_VERSION 保持一致)
+    // 页面「关于」「欢迎」与离线打开时都从这里取, 在线时再由 /api/config 覆盖
+    N.VERSION = '4.1.0.0';
+
     'use strict';
 
     // ============ 全局状态 ============

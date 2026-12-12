@@ -9,7 +9,7 @@
 
 *编曲、编辑、试听、导出，全程无需安装，功能强大、丰富，让自动化辅助你快速编曲！*
 
-![Version](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fomninbs%2FMiauNoteBlock%2Fmain%2Fconfig.yaml&query=$.release.version&label=Version&color=4a90d9&style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-4.1.0.0-4a90d9?style=for-the-badge)
 [![Stars](https://img.shields.io/github/stars/omninbs/MiauNoteBlock?style=for-the-badge&logo=github&color=f2b705)](https://github.com/omninbs/MiauNoteBlock/stargazers)
 [![License](https://img.shields.io/github/license/omninbs/MiauNoteBlock?style=for-the-badge&color=3da639)](./LICENSE)
 [![Languages](https://img.shields.io/badge/多语言-10%20种-8a63d2?style=for-the-badge&logo=googletranslate&logoColor=white)](#-支持的界面语言)

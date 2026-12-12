@@ -9,7 +9,7 @@
 
 *Compose, edit, preview, and export—all without installation. Powerful and feature-rich, with automation to help you compose quickly!*
 
-![Version](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fomninbs%2FMiauNoteBlock%2Fmain%2Fconfig.yaml&query=$.release.version&label=Version&color=4a90d9&style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-4.1.0.0-4a90d9?style=for-the-badge)
 [![Stars](https://img.shields.io/github/stars/omninbs/MiauNoteBlock?style=for-the-badge&logo=github&color=f2b705)](https://github.com/omninbs/MiauNoteBlock/stargazers)
 [![License](https://img.shields.io/github/license/omninbs/MiauNoteBlock?style=for-the-badge&color=3da639)](./LICENSE)
 [![Languages](https://img.shields.io/badge/Languages-10-8a63d2?style=for-the-badge&logo=googletranslate&logoColor=white)](#-supported-ui-languages)

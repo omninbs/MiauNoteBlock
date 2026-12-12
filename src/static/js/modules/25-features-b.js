@@ -157,9 +157,12 @@
             }
 
             // 最后一个音符向后延长 4 个 tick (同样按音量模式收尾)
+            // 总数按本段实际触发点统计, 不能复用上一段的 count (那是别的音符的淡出比例)
             var last = list[list.length - 1];
             var t = last.tick + step;
             var endTick = last.tick + 4;
+            var extendTotal = 0;
+            for (var tt = t; tt <= endTick; tt += step) extendTotal++;
             var extendIdx = 0;
             var lastBaseVel = last.velocity === undefined ? 100 : last.velocity;
             while (t <= endTick) {
@@ -170,7 +173,7 @@
                         layer: layerNum,
                         instrument: last.instrument,
                         key: last.key,
-                        velocity: sustainFillVelocity(lastBaseVel, extendIdx, Math.max(1, count || 1),
+                        velocity: sustainFillVelocity(lastBaseVel, extendIdx, Math.max(1, extendTotal),
                             volumeMode, minVel, easeType, last.instrument, (t - last.tick) * msPerTick),
                         pan: last.pan,
                         pitch: last.pitch

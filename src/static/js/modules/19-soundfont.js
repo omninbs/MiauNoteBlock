@@ -154,11 +154,12 @@
         // 拉取服务器配置
         fetch('/api/config').then(function(r) { return r.json(); }).then(function(cfg) {
             if (cfg && cfg.release) {
+                var version = String(cfg.release.version || N.VERSION || '').trim();
                 // 仅正式版自动提示更新日志: 预发布版本不打扰用户, 也不写入已读标记
-                if (!embedded && isFormalReleaseVersion(cfg.release.version)) showReleaseNotes(cfg.release);
-                // 同步"关于"弹窗版本号 (与 config.yaml 的 release.version 保持一致)
+                if (!embedded && isFormalReleaseVersion(version)) showReleaseNotes(cfg.release);
+                // 同步"关于"弹窗版本号 (与服务端 APP_VERSION 保持一致)
                 var aboutVer = $('about-version');
-                if (aboutVer && cfg.release.version) aboutVer.textContent = cfg.release.version;
+                if (aboutVer && version) aboutVer.textContent = version;
             }
             // 公开模式且首次访问才显示隐私弹窗
             if (!embedded && !alreadyAgreed && cfg && cfg.privacy && cfg.privacy.enabled && cfg.is_public) {
@@ -182,15 +183,15 @@
         });
     }
 
-    // 判断版本号是否正式版发布 (纯 X.Y.Z, 可带 v 前缀)
+    // 判断版本号是否正式版发布 (纯 X.Y.Z 或 X.Y.Z.W, 可带 v 前缀)
     //
     // 设计目的: alpha/beta/rc/dev 等预发布版本一次迭代会改多次版本号, 自动弹出更新日志
     // 只会变成打扰, 因此自动提示只认正式版; 手动查看更新日志不受此限制.
     //
     // 约定: 带任何预发布后缀 (-alpha.1 / -beta / -rc.2 / -dev) 或构建元数据 (+sha) 一律视为
-    // 非正式版, 返回 false; 空版本号同样返回 false.
+    // 非正式版, 返回 false; 三段与四段版本号都算正式版, 空版本号同样返回 false.
     function isFormalReleaseVersion(version) {
-        return /^v?\d+\.\d+\.\d+$/.test(String(version || '').trim());
+        return /^v?\d+(?:\.\d+){2,3}$/.test(String(version || '').trim());
     }
 
     function showReleaseNotes(release) {

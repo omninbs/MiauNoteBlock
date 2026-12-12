@@ -1,6 +1,6 @@
 {
   "name": "noteblockweb",
-  "version": "1.0.0",
+  "version": "4.1.0.0",
   "description": "<p align=\"center\">\r   <a href=\"./README_CN.md\">简体中文</a>\r </p>",
   "main": "index.js",
   "scripts": {

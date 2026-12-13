@@ -86,6 +86,51 @@
     font-size: 12.5px;
 }
 
+/* 缩放精度: 高级选项 (奇数缩放) 折叠入口 */
+.scale-adv-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    padding: 2px 0;
+    border: none;
+    background: none;
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    text-align: left;
+}
+.scale-adv-toggle:hover { color: var(--text-primary); }
+.scale-adv-toggle > i {
+    font-size: 10px;
+    transition: transform 0.15s;
+}
+.scale-adv-toggle.open > i { transform: rotate(90deg); }
+.scale-adv-panel { margin-top: 6px; }
+.scale-adv-panel[hidden] { display: none; }
+
+/* 奇数缩放警示条与 seg-split-warning 采用同一视觉语言 */
+.dlg-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    background: rgba(255, 169, 77, 0.08);
+    border-left: 2px solid var(--accent-orange);
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--text-tertiary);
+}
+.dlg-warning[hidden] { display: none; }
+.dlg-warning > i {
+    flex: none;
+    margin-top: 2px;
+    color: var(--accent-orange);
+    opacity: 0.85;
+}
+
 /* 音域处理: 音轨勾选网格 */
 .range-track-grid {
     display: grid;

@@ -707,11 +707,27 @@
             + '<button class="scale-btn" data-factor="0.25">1/4x</button>'
             + '<button class="scale-btn" data-factor="0.5">1/2x</button>'
             + '<button class="scale-btn selected" data-factor="2">x2</button>'
-            + '<button class="scale-btn" data-factor="3">x3</button>'
             + '<button class="scale-btn" data-factor="4">x4</button>'
             + '<button class="scale-btn" data-factor="6">x6</button>'
             + '<button class="scale-btn" data-factor="8">x8</button>'
             + '</div>'
+            + '<button type="button" class="scale-adv-toggle" id="scale-adv-toggle" aria-expanded="false">'
+            + '<i class="fa-solid fa-chevron-right"></i><span>高级选项 · 奇数缩放</span>'
+            + '</button>'
+            + '<div class="scale-adv-panel" id="scale-adv-panel" hidden>'
+            + '<div class="scale-btn-grid">'
+            + '<button class="scale-btn" data-factor="3" data-odd="1">x3</button>'
+            + '<button class="scale-btn" data-factor="5" data-odd="1">x5</button>'
+            + '<button class="scale-btn" data-factor="7" data-odd="1">x7</button>'
+            + '<button class="scale-btn" data-factor="0.3333333333333333" data-odd="1">1/3x</button>'
+            + '<button class="scale-btn" data-factor="0.2" data-odd="1">1/5x</button>'
+            + '<button class="scale-btn" data-factor="0.14285714285714285" data-odd="1">1/7x</button>'
+            + '</div>'
+            + '</div>'
+            + '</div>'
+            + '<div class="dlg-warning" id="scale-warning" hidden>'
+            + '<i class="fa-solid fa-triangle-exclamation"></i>'
+            + '<span>奇数缩放会让音符偏离节拍网格，节奏会对不齐。</span>'
             + '</div>'
             + '</div>'
             + '<div class="popup-actions">'
@@ -724,6 +740,18 @@
         document.body.appendChild(wrapper);
 
         var selectedFactor = 2;
+        var selectedOdd = false;
+
+        var warningEl = wrapper.querySelector('#scale-warning');
+        var advToggle = wrapper.querySelector('#scale-adv-toggle');
+        var advPanel = wrapper.querySelector('#scale-adv-panel');
+
+        advToggle.addEventListener('click', function() {
+            var open = advPanel.hidden;
+            advPanel.hidden = !open;
+            advToggle.classList.toggle('open', open);
+            advToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
 
         var style = document.createElement('style');
         style.textContent = ''
@@ -743,6 +771,8 @@
                 }
                 this.classList.add('selected');
                 selectedFactor = parseFloat(this.getAttribute('data-factor'));
+                selectedOdd = this.getAttribute('data-odd') === '1';
+                warningEl.hidden = !selectedOdd;
             });
         }
 
@@ -757,6 +787,21 @@
         var okBtn = wrapper.querySelector('#scale-ok-btn');
         if (okBtn) {
             okBtn.addEventListener('click', function() {
+                if (selectedOdd) {
+                    showAppConfirm(
+                        i18nText('奇数缩放会让音符偏离节拍网格，节奏可能对不齐。是否继续？'),
+                        {
+                            title: i18nText('缩放精度'),
+                            icon: 'fa-solid fa-triangle-exclamation',
+                            okText: i18nText('仍然应用')
+                        }
+                    ).then(function(ok) {
+                        if (!ok) return;
+                        wrapper.remove();
+                        applyScalePrecision(selectedFactor);
+                    });
+                    return;
+                }
                 wrapper.remove();
                 applyScalePrecision(selectedFactor);
             });

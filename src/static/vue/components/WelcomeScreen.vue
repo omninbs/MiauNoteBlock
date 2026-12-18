@@ -12,7 +12,7 @@
         <h2 class="welcome-title">MiauNoteBlock</h2>
         <p class="welcome-version">
           <span class="welcome-version-label">版本</span>
-          <span id="welcome-version">4.1.0.0</span>
+          <span id="welcome-version">4.1.1.0</span>
         </p>
         <p class="welcome-version-state">已为最新版本！</p>
         <!-- 服务器部署独有: 提供者名称由 config.yaml 的 provider.name 决定, 留空时整行隐藏 -->

@@ -21,7 +21,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # 版本号唯一来源: 页面「关于」「欢迎」、/api/config 与更新日志都从这里取,
 # 配置文件不再保存版本号, 避免多处硬编码互相漂移。
-APP_VERSION = '4.1.0.0'
+APP_VERSION = '4.1.1.0'
 
 # 配置文件结构版本: 与 APP_VERSION 相互独立, 旧版 config.yaml 在启动时按最新模板重建
 CONFIG_VERSION = 3

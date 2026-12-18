@@ -533,7 +533,14 @@
 
     // 离线渲染整首歌并编码为 MP3/WAV; 返回 Promise<{blob, filename}>
     // opts: { name, format: 'mp3'|'wav', kbps, styleId, onProgress(label, percent) }
+    // 先让出一帧再开始重活: 点击「渲染」后进度条立刻上屏, 不会整页卡住
     function renderSongToBlob(opts) {
+        return new Promise(function(resolve) { setTimeout(resolve, 0); }).then(function() {
+            return renderSongToBlobNow(opts);
+        });
+    }
+
+    function renderSongToBlobNow(opts) {
         autoSaveBeforeExport();
         var filename = (opts.name || 'song').trim().replace(/\.(nbs|mp3|wav)$/i, '') || 'song';
         var song = buildExportSongData({
@@ -563,12 +570,23 @@
             });
         }).then(function(buffer) {
             if (opts.format === 'wav') {
-                var wavBlob = AudioRender.encodeWav(buffer);
-                return { blob: wavBlob, filename: filename + '.wav' };
+                if (opts.onProgress) opts.onProgress('编码 WAV…', 0);
+                if (!AudioRender.encodeWavAsync) {
+                    return Promise.resolve().then(function() {
+                        return { blob: AudioRender.encodeWav(buffer), filename: filename + '.wav' };
+                    });
+                }
+                return AudioRender.encodeWavAsync(buffer, function(p) {
+                    if (opts.onProgress) opts.onProgress('编码 WAV…', p);
+                }).then(function(wavBlob) {
+                    return { blob: wavBlob, filename: filename + '.wav' };
+                });
             }
             if (!window.lamejs) return Promise.reject(new Error('MP3 编码库未加载'));
             if (opts.onProgress) opts.onProgress('编码 MP3…', 0);
-            return AudioRender.encodeMp3(buffer, opts.kbps || 192).then(function(blob) {
+            return AudioRender.encodeMp3(buffer, opts.kbps || 192, function(p) {
+                if (opts.onProgress) opts.onProgress('编码 MP3…', p);
+            }).then(function(blob) {
                 return { blob: blob, filename: filename + '.mp3' };
             });
         });

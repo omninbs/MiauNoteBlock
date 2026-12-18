@@ -20,32 +20,46 @@
 
     // 与原实现一致: 以 document 作为 this 调用 init
     function boot() {
-        var init = window.WebNBS.init;
-        if (typeof init === 'function') {
+        try {
+            var init = window.WebNBS.init;
+            if (typeof init === 'function') {
+                try {
+                    init.call(document);
+                } catch (err) {
+                    // init 中途异常不应导致整个应用不可用 (例如背景视频选择等独立功能)
+                    console.error('[MiauNoteBlock] 初始化过程中出现异常:', err);
+                }
+            }
+            // 独立功能兜底绑定: 即使 init 抛错也能正常选择背景视频
             try {
-                init.call(document);
-            } catch (err) {
-                // init 中途异常不应导致整个应用不可用 (例如背景视频选择等独立功能)
-                console.error('[MiauNoteBlock] 初始化过程中出现异常:', err);
+                if (typeof window.WebNBS.initBackgroundVideoPicker === 'function') {
+                    window.WebNBS.initBackgroundVideoPicker();
+                }
+            } catch (err2) {
+                console.error('[MiauNoteBlock] 背景视频初始化失败:', err2);
             }
-        }
-        // 独立功能兜底绑定: 即使 init 抛错也能正常选择背景视频
-        try {
-            if (typeof window.WebNBS.initBackgroundVideoPicker === 'function') {
-                window.WebNBS.initBackgroundVideoPicker();
+            // 恢复已保存的背景图片/视频 (只执行一次)
+            try {
+                if (typeof window.WebNBS.initBackgroundMedia === 'function') {
+                    window.WebNBS.initBackgroundMedia();
+                }
+            } catch (err3) {
+                console.error('[MiauNoteBlock] 背景媒体恢复失败:', err3);
             }
-        } catch (err2) {
-            console.error('[MiauNoteBlock] 背景视频初始化失败:', err2);
-        }
-        // 恢复已保存的背景图片/视频 (只执行一次)
-        try {
-            if (typeof window.WebNBS.initBackgroundMedia === 'function') {
-                window.WebNBS.initBackgroundMedia();
-            }
-        } catch (err3) {
-            console.error('[MiauNoteBlock] 背景媒体恢复失败:', err3);
+        } finally {
+            // 无论初始化是否抛错都要收起启动加载层, 避免永远卡在加载页
+            if (window.BootProgress) window.BootProgress.done();
         }
     }
 
-    document.addEventListener('DOMContentLoaded', boot);
+    // 先用一帧把「正在初始化界面」画到加载层上, 再执行同步的 init
+    // (init 是一大段同步逻辑, 直接调用会让加载层停留在上一阶段)
+    function scheduleBoot() {
+        if (window.BootProgress) window.BootProgress.step('正在初始化界面', 96);
+        requestAnimationFrame(function () {
+            requestAnimationFrame(boot);
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', scheduleBoot);
 })();

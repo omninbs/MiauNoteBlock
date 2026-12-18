@@ -97,6 +97,23 @@
         '打开钢琴窗视图，直接编辑整曲': 'Open the piano roll view and edit the whole song'
     });
 
+    // 启动加载层文案 (index.html 的 BootProgress 在 i18n 就绪后调用 t())
+    Object.assign(UI_TEXT['en-US'], {
+        '准备资源': 'Preparing resources',
+        '加载核心数据': 'Loading core data',
+        '加载语言包': 'Loading languages',
+        '加载音频引擎': 'Loading audio engine',
+        '加载渲染引擎': 'Loading render engine',
+        '加载编辑器核心': 'Loading editor core',
+        '加载编辑功能': 'Loading editing features',
+        '加载移动端与文件': 'Loading mobile and file features',
+        '加载导出与桥接': 'Loading export and bridges',
+        '加载界面': 'Loading interface',
+        '加载界面组件': 'Loading interface components',
+        '正在初始化界面': 'Initialising interface',
+        '准备完成': 'Ready'
+    });
+
     // 片段浮动钢琴卷帘窗口 (segment_piano_window.js) 文案
     Object.assign(UI_TEXT['en-US'], {
         '片段轨道': 'Segment track', '同步主窗口': 'Sync main view',

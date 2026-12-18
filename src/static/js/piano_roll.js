@@ -286,6 +286,15 @@
         this._notesByTick = {};        // tick -> [noteIndex...] 空间索引
         this._noteIndexDirty = true;   // 索引是否需要重建
 
+        // 音符贴图缓存: 同外观音符预渲染成小位图, 渲染时每音符只一次 drawImage
+        // 签名描述所有影响外观的输入, 签名变化即整体失效 (缩放/DPI/显示设置)
+        this._noteTileCache = null;
+        this._noteTileSig = null;
+        // 层 → 屏幕 Y 的帧内缓存, 避免逐音符重建行布局签名
+        this._layerYCache = null;
+        this._layerYStamp = null;
+        this._frameSeq = 0;
+
         // 自适应渲染比例: 0 = 尚未初始化, 由 _setupCanvas 按设备像素预算设定
         // _maxRenderScale 为当前屏幕允许的上限, _renderScale 为实际使用的比例
         this._renderScale = 0;
@@ -410,7 +419,7 @@
             (function(name) {
                 var img = new Image();
                 img.src = NOTE_TEXTURES[name];
-                img.onload = function() { selfImg.render(); };
+                img.onload = function() { selfImg._noteTileCache = null; selfImg.render(); };
                 selfImg._noteBlockImgs[name] = img;
             })(texName);
         }
@@ -423,7 +432,7 @@
                 var img = new Image();
                 img.src = 'static/sprites/spr_instrumenticons/inst_' + idx + '.png';
                 selfImg._instrumentImages[idx] = img;
-                img.onload = function() { selfImg.render(); };
+                img.onload = function() { selfImg._noteTileCache = null; selfImg.render(); };
             })(ii);
         }
 
@@ -2707,57 +2716,113 @@
     // 片段内部的音符缩略地图。
     // 逐音符绘制会伴随大量 fillStyle/globalAlpha 状态切换, 每帧重画是滚轮/缩放卡顿的主因,
     // 因此先画到离屏 canvas 缓存, 每帧只做一次 drawImage。
-    // allowStale=true (缩放/拖动中): 尺寸变了也不重建, 直接拉伸上一帧缓存, 避免出现空白。
+    // 双层缓存:
+    //   overview = 整段概览图, 缩放/拖动中直接按比例拉伸, 内容与比例始终正确, 一帧一次 drawImage;
+    //   slice    = 视口切片 1:1 高清图, 停手后分帧重建, 保证静止时清晰。
+    // 概览图宽度量化到 2 的幂 (64~2048 设备像素), 既不会超过画布尺寸上限, 也不会随缩放每帧重建。
     PianoRoll.prototype._segDrawThumb = function(ctx, seg, x0, x1, top, hh, allowStale) {
         var arr = seg.notes || [];
         if (!arr.length) return;
-        var wpx = x1 - x0;
+        var fullW = x1 - x0;
         // 极窄片段 (最小缩放) 也保留预览: 只要宽度 >= 1px 就绘制, 避免整段空白
-        if (wpx < 1 || hh < 4) return;
-        var dw = Math.max(1, Math.round(wpx));
+        if (fullW < 1 || hh < 4) return;
+        var clipL = Math.max(x0, this.getSegmentPanelWidth());
+        var clipR = Math.min(x1, this.displayWidth);
+        if (clipR - clipL < 1) return;
+        var dw = Math.max(1, Math.round(clipR - clipL));
         var dh = Math.max(1, Math.round(hh));
-        // 缓存键必须包含片段跨度: 不同缩放级别可能出现相同像素宽度,
-        // 只用宽高会把上一缩放的缩略图错误复用到新跨度上
-        var key = dw + 'x' + dh + '|' + (this.segmentPreviewMode || 'track')
-            + '|' + seg.start + '-' + seg.end
-            + '|' + this._segKeyMin + '|' + this._segKeyMax + '|' + arr.length
-            + '|dpr' + Math.min(window.devicePixelRatio || 1, 2);
+        var shift = Math.max(0, clipL - x0);   // 切片左侧被裁掉的 CSS 像素
+        var dpr = Math.min(window.devicePixelRatio || 1, 2);
+
         var cache = this._segThumbCache || (this._segThumbCache = {});
         var entry = cache[seg.id];
-        var stale = !entry || entry.key !== key;
-        if (stale) {
-            if (allowStale) {
-                // 还没有任何缓存可用时只能跳过 (首次绘制)
-                if (!entry) return;
-            } else {
-                var cv = entry ? entry.canvas : document.createElement('canvas');
-                var dpr = Math.min(window.devicePixelRatio || 1, 2);
-                cv.width = Math.max(1, Math.round(dw * dpr));
-                cv.height = Math.max(1, Math.round(dh * dpr));
-                var cctx = cv.getContext('2d');
-                // 不缩放坐标系, 所有绘制坐标在 _paintSegThumb 内直接乘 dpr 并取整,
-                // 保证每个音符矩形都落在设备像素网格上 (无抗锯齿晕边)
-                cctx.setTransform(1, 0, 0, 1, 0, 0);
-                cctx.clearRect(0, 0, cv.width, cv.height);
-                cctx.imageSmoothingEnabled = false;
-                this._paintSegThumb(cctx, seg, dw, dh, dpr);
-                entry = cache[seg.id] = { key: key, canvas: cv };
-            }
+        if (!entry || entry.v !== 2) {
+            entry = cache[seg.id] = { v: 2, overview: null, overviewKey: '', slice: null, sliceKey: '' };
         }
-        // 精确 1:1 贴图时关闭插值 (避免半透明晕边); 缩放中拉伸旧缓存时用平滑, 过渡更自然
+        var baseKey = (this.segmentPreviewMode || 'track')
+            + '|' + seg.start + '-' + seg.end
+            + '|' + this._segKeyMin + '|' + this._segKeyMax + '|' + arr.length
+            + '|dpr' + dpr + '|h' + dh;
+
+        // ---- 整段概览图: 缩放过程中的拉伸源 ----
+        var ovW = this._segOverviewWidth(Math.round(fullW * dpr));
+        var ovKey = baseKey + '|ow' + ovW;
+        if (entry.overviewKey !== ovKey && (!allowStale || !entry.overview)) {
+            var oc = entry.overview || document.createElement('canvas');
+            oc.width = ovW;
+            oc.height = Math.max(1, Math.round(dh * dpr));
+            var octx = oc.getContext('2d');
+            octx.setTransform(1, 0, 0, 1, 0, 0);
+            octx.clearRect(0, 0, oc.width, oc.height);
+            octx.imageSmoothingEnabled = false;
+            this._paintSegThumb(octx, seg, ovW, dh, dpr, 0, ovW);
+            entry.overview = oc;
+            entry.overviewKey = ovKey;
+        }
+
         var prevSmooth = ctx.imageSmoothingEnabled;
-        ctx.imageSmoothingEnabled = (allowStale && stale);
-        ctx.drawImage(entry.canvas, Math.round(x0), Math.round(top), dw, dh);
+        var ovSx = (shift / fullW) * entry.overview.width;
+        var ovSw = (dw / fullW) * entry.overview.width;
+
+        // 连续缩放/拖动: 只拉伸整段概览图, 不做任何画布重建, 保证跟手
+        if (allowStale) {
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(entry.overview, ovSx, 0, ovSw, entry.overview.height,
+                Math.round(clipL), Math.round(top), dw, dh);
+            ctx.imageSmoothingEnabled = prevSmooth;
+            return;
+        }
+
+        // ---- 视口切片: 静止时的 1:1 高清图 ----
+        var sliceKey = baseKey + '|w' + dw + '|s' + Math.round(shift);
+        var sliceOk = !!entry.slice && entry.sliceKey === sliceKey;
+        if (!sliceOk && this._segSliceBudget > 0) {
+            this._segSliceBudget--;
+            var sc = entry.slice || document.createElement('canvas');
+            sc.width = Math.max(1, Math.round(dw * dpr));
+            sc.height = Math.max(1, Math.round(dh * dpr));
+            var sctx = sc.getContext('2d');
+            sctx.setTransform(1, 0, 0, 1, 0, 0);
+            sctx.clearRect(0, 0, sc.width, sc.height);
+            sctx.imageSmoothingEnabled = false;
+            this._paintSegThumb(sctx, seg, Math.round(fullW * dpr), dh, dpr,
+                Math.round(shift * dpr), Math.round(dw * dpr));
+            entry.slice = sc;
+            entry.sliceKey = sliceKey;
+            sliceOk = true;
+        }
+        if (sliceOk) {
+            // 精确 1:1 贴图关闭插值, 避免半透明晕边
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(entry.slice, Math.round(clipL), Math.round(top), dw, dh);
+        } else {
+            // 本帧切片预算用完 (滚动中): 用概览图过渡, 画面内容与比例仍然正确
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(entry.overview, ovSx, 0, ovSw, entry.overview.height,
+                Math.round(clipL), Math.round(top), dw, dh);
+        }
         ctx.imageSmoothingEnabled = prevSmooth;
     };
 
-    // 缩略图实际绘制: 坐标以设备像素为单位 (scale = devicePixelRatio), 原点 0,0
-    PianoRoll.prototype._paintSegThumb = function(ctx, seg, wpx, hh, scale) {
+    // 整段概览图宽度: 量化到 2 的幂, 上限 2048 设备像素
+    PianoRoll.prototype._segOverviewWidth = function (devW) {
+        var w = Math.max(1, devW);
+        if (w <= 64) return 64;
+        var p = 64;
+        while (p < w && p < 2048) p *= 2;
+        return p;
+    };
+
+    // 缩略图实际绘制: 坐标以设备像素为单位, 原点 0,0
+    // targetDevW 是整段映射到的设备像素宽度, shiftDev/thumbDevW 描述本次实际绘制的区间
+    PianoRoll.prototype._paintSegThumb = function(ctx, seg, targetDevW, hh, scale, shiftDev, thumbDevW) {
         var arr = seg.notes || [];
         var s = (scale && scale > 0) ? scale : 1;
         var span = Math.max(1, seg.end - seg.start);
-        var devW = wpx * s;
+        var fullDevW = Math.max(1, targetDevW);
         var devH = hh * s;
+        var clipDevW = Math.max(1, thumbDevW);
+        var shift = Math.max(0, shiftDev || 0);
         // 统一使用全曲音域, 使不同片段的音高位置可直接比较
         var minK = (this._segKeyMin !== undefined) ? this._segKeyMin : 0;
         var maxK = (this._segKeyMax !== undefined) ? this._segKeyMax : 87;
@@ -2781,15 +2846,23 @@
         var spanL = Math.max(1, maxL - minL);
         ctx.save();
         ctx.beginPath();
-        ctx.rect(s, s, Math.max(2, devW - 2 * s), Math.max(1, devH - 2 * s));
+        // 只在真正贴到整段左右边缘时内缩 1px, 避免缩略图压到圆角边框
+        var insetL = (shift < 1) ? s : 0;
+        var insetR = (shift + clipDevW > fullDevW - 1) ? s : 0;
+        ctx.rect(insetL, s, Math.max(2, clipDevW - insetL - insetR), Math.max(1, devH - 2 * s));
         ctx.clip();
-        var pxPerTick = devW / span;
+        var pxPerTick = fullDevW / span;
         // 每 tick 的设备像素宽就是音符宽度: 放大时相邻 tick 的音符自然相接。
         // 最小缩放时宽度不足 1px 也要画满 1 设备像素, 且不做抽样 (抽样会让相邻音符断开)
         var noteW = Math.max(1, pxPerTick);
+        // 本次绘制区间对应的相对 tick 范围: 区间外的音符直接跳过
+        var visStartRel = (shift / fullDevW) * span;
+        var visEndRel = ((shift + clipDevW) / fullDevW) * span;
         for (var i = 0; i < arr.length; i++) {
             var n = arr[i];
-            var rx = ((n.rel || 0) / span) * devW;
+            var rel = n.rel || 0;
+            if (rel + 1 < visStartRel - 1 || rel > visEndRel + 1) continue;
+            var rx = (rel / span) * fullDevW - shift;
             var ry;
             if (useTrack) {
                 var nl = isFinite(n.layer) ? n.layer : 0;
@@ -2802,6 +2875,7 @@
             var qx0 = Math.round(rx);
             var qx1 = Math.round(rx + noteW);
             if (qx1 <= qx0) qx1 = qx0 + 1;
+            if (qx1 < 0 || qx0 > clipDevW) continue;
             var qy = Math.round(ry);
             var qh = Math.max(1, Math.round(bh));
             var vel = isFinite(n.velocity) ? n.velocity : 100;
@@ -2822,6 +2896,8 @@
         var h = this.displayHeight;
         var pw = this.getSegmentPanelWidth();
         var self = this;
+        // 每帧最多重建 4 个视口切片: 滚动过程中先用整段概览过渡, 停手后一两帧内补齐高清
+        this._segSliceBudget = 4;
 
         // 音高范围 (全曲固定映射; physical 模式按音色基音偏移后的物理音调计算)
         if (this._segKeyMin === undefined || this._segKeyDirty) {
@@ -8058,6 +8134,7 @@
     // 自定音色 (instrument >= 20) 使用其设置颜色的纯色方块图标/底色
     PianoRoll.prototype.refreshCustomInstrumentCache = function() {
         this._customColorMap = null;
+        this._noteTileCache = null;   // 自定义音色颜色变了, 已烘焙的贴图必须重建
         this._fullRedrawNeeded = true;
         if (this.render) this.render();
     };
@@ -8193,10 +8270,10 @@
         return Math.max(0.05, 12.5 / cellW);
     };
 
-    // 连续缩放窗口期: 期间跳过昂贵的缩略图绘制, 停手约 220ms 后补一帧完整重绘。
-    // 滚轮缩放最容易掉帧, 而缩略图是片段视图里唯一的重活, 降级它就能保持跟手。
+    // 连续缩放窗口期: 期间只拉伸整段概览图, 停手约 120ms 后补一帧高清重绘。
+    // 概览图每帧只需一次 drawImage, 所以缩放全程保持 60FPS; 停手后很快换成 1:1 切片。
     PianoRoll.prototype._markZooming = function() {
-        this._zoomEndAt = performance.now() + 220;
+        this._zoomEndAt = performance.now() + 120;
         if (this._zoomEndTimer) return;
         var self = this;
         this._zoomEndTimer = setTimeout(function() {
@@ -8206,7 +8283,7 @@
             self._zoomEndAt = 0;
             self._fullRedrawNeeded = true;
             self.requestRender();
-        }, 230);
+        }, 130);
     };
     PianoRoll.prototype._isZooming = function() {
         return !!(this._zoomEndAt && performance.now() < this._zoomEndAt);
@@ -10458,16 +10535,146 @@
     };
 
     // ============ 音符渲染 ============
+    // 音符贴图签名: 列出所有会改变音符外观的输入
+    //
+    // 设计目的: 贴图把「底色 + 纹理 + 图标 + 文字 + 边框」固化成一张小位图, 一屏上万
+    // 音符时每音符只剩一次 drawImage, 而不是 save/restore + 两次 drawImage + 文字 + 描边。
+    //
+    // 约定: 任何外观输入变化都必须体现在签名里, 签名不同即整表作废并重建。
+    PianoRoll.prototype._noteTileSignature = function(cellW, cellH) {
+        var flat = !!(window.WebNBS && window.WebNBS.shared && window.WebNBS.shared.flatNotationEnabled);
+        return [
+            this._renderScale, cellW, cellH, Math.max(0, Math.min(16, this.notePadding || 0)),
+            noteDisplayCfg.texture,
+            noteDisplayCfg.iconSize, noteDisplayCfg.iconPos,
+            noteDisplayCfg.pitchSize, noteDisplayCfg.pitchPos, noteDisplayCfg.pitchColor,
+            noteDisplayCfg.blockSize, noteDisplayCfg.blockPos, noteDisplayCfg.blockColor,
+            noteDisplayCfg.indexSize, noteDisplayCfg.indexPos, noteDisplayCfg.indexColor,
+            noteDisplayCfg.markOutOfRange, octaveLabelEnabled, flat,
+            noteClicksEnabled, noteBlockEnabled
+        ].join('|');
+    };
+
+    // 创建一张音符贴图: 局部坐标 (0,0) 即音符块主体左上角
+    //
+    // 设计目的: 贴图按设备像素渲染, 再以 CSS 尺寸贴回主画布, 保证高 DPR 下依旧清晰;
+    // 四周留 1px 余量, 让 1px 描边有一半落在画布内, 与原逐音符描边完全一致。
+    //
+    // 约定: 只画静态外观; 选中框、播放高亮、音量透明度和缩放由调用方叠加。
+    PianoRoll.prototype._createNoteTile = function(instrument, pitchKey, drawW, cellH) {
+        var dpr = this._renderScale > 0 ? this._renderScale : 1;
+        var bw = Math.max(0, drawW - 2);
+        var bh = Math.max(0, cellH - 2);
+        var margin = 1;
+        var cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.ceil((bw + margin * 2) * dpr));
+        cv.height = Math.max(1, Math.ceil((bh + margin * 2) * dpr));
+        var tc = cv.getContext('2d');
+        tc.setTransform(dpr, 0, 0, dpr, margin * dpr, margin * dpr);
+        tc.shadowColor = 'rgba(0,0,0,0)';
+        tc.shadowBlur = 0;
+
+        // 底色 (乐器颜色)
+        tc.fillStyle = this._getInstrumentColor(instrument);
+        tc.fillRect(0, 0, bw, bh);
+
+        // 方块纹理
+        if (this._noteBlockImg && this._noteBlockImg.complete && this._noteBlockImg.naturalWidth > 0) {
+            tc.globalAlpha = 0.4;
+            tc.imageSmoothingEnabled = false;
+            tc.drawImage(this._noteBlockImg, 0, 0,
+                this._noteBlockImg.naturalWidth, this._noteBlockImg.naturalHeight,
+                0, 0, bw, bh);
+            tc.globalAlpha = 1;
+        }
+
+        // 乐器图标 (自定义音色/图标缺失时用纯色方块)
+        var instImg = this._instrumentImages[instrument];
+        if (bw > 14) {
+            var iconSize = noteIconSize(noteDisplayCfg.iconSize, bw);
+            var iconF = noteCornerFlags(noteDisplayCfg.iconPos);
+            var ix = iconF[0] ? (bw - iconSize - 2) : 2;
+            var iy = iconF[1] ? (bh - iconSize - 2) : 2;
+            tc.imageSmoothingEnabled = false;
+            if (typeof tc.imageSmoothingQuality === 'string') tc.imageSmoothingQuality = 'low';
+            if ((typeof instrument === 'number' && instrument >= 20) || !(instImg && instImg.complete && instImg.naturalWidth > 0)) {
+                tc.fillStyle = this._getInstrumentColor(instrument);
+                tc.fillRect(ix, iy, iconSize, iconSize);
+            } else {
+                tc.drawImage(instImg, 0, 0, instImg.naturalWidth, instImg.naturalHeight, ix, iy, iconSize, iconSize);
+            }
+        }
+
+        // 音高标签 (超出 Minecraft 标准音域时标红)
+        if (bw > 12) {
+            var pitchLabel = pitchClassLabel(pitchKey);
+            var labelSize = noteTextSize(noteDisplayCfg.pitchSize, bw);
+            var pitchF = noteCornerFlags(noteDisplayCfg.pitchPos);
+            var pitchX = pitchF[0] ? (bw - 2) : 2;
+            var pitchY = pitchF[1] ? (bh - 2) : 2;
+            var outOfRange = pitchKey < MINECRAFT_PITCH_MIN || pitchKey > MINECRAFT_PITCH_MAX;
+            var markRange = outOfRange && noteDisplayCfg.markOutOfRange !== false;
+            tc.font = 'bold ' + labelSize + 'px "Segoe UI", sans-serif';
+            tc.textAlign = pitchF[0] ? 'right' : 'left';
+            tc.textBaseline = pitchF[1] ? 'bottom' : 'top';
+            if (markRange) {
+                tc.strokeStyle = 'rgba(0,0,0,0.8)';
+                tc.lineWidth = 2;
+                tc.strokeText(pitchLabel, pitchX, pitchY);
+            }
+            tc.fillStyle = markRange ? '#ff5555' : (noteDisplayCfg.pitchColor || '#ffffff');
+            tc.fillText(pitchLabel, pitchX, pitchY);
+        }
+
+        // 方块名 (独立开关)
+        if (noteBlockEnabled && bw > 18) {
+            var blkName = NOTE_BLOCK_NAMES[instrument] || '';
+            if (blkName) {
+                var blkSize = noteTextSize(noteDisplayCfg.blockSize, bw);
+                var blkF = noteCornerFlags(noteDisplayCfg.blockPos);
+                var blkX = blkF[0] ? (bw - 2) : 2;
+                var blkY = blkF[1] ? (bh - 2) : 2;
+                tc.font = blkSize + 'px "Segoe UI", sans-serif';
+                tc.textAlign = blkF[0] ? 'right' : 'left';
+                tc.textBaseline = blkF[1] ? 'bottom' : 'top';
+                tc.fillStyle = noteDisplayCfg.blockColor || 'rgba(255,255,255,0.92)';
+                tc.fillText(blkName, blkX, blkY);
+            }
+        }
+
+        // 音符序号 (独立开关)
+        if (noteClicksEnabled && bw > 16) {
+            var clkSize = noteTextSize(noteDisplayCfg.indexSize, bw);
+            var idF = noteCornerFlags(noteDisplayCfg.indexPos);
+            var idxX = idF[0] ? (bw - 2) : 2;
+            var idxY = idF[1] ? (bh - 2) : 2;
+            tc.font = clkSize + 'px "Segoe UI", sans-serif';
+            tc.textAlign = idF[0] ? 'right' : 'left';
+            tc.textBaseline = idF[1] ? 'bottom' : 'top';
+            tc.fillStyle = noteDisplayCfg.indexColor || 'rgba(255,255,255,0.92)';
+            tc.fillText('' + noteBlockClicks(pitchKey), idxX, idxY);
+        }
+
+        // 黑色边框
+        tc.strokeStyle = 'rgba(0,0,0,0.5)';
+        tc.lineWidth = 1;
+        tc.strokeRect(0, 0, bw, bh);
+
+        return cv;
+    };
+
     PianoRoll.prototype._drawNotes = function() {
         var ctx = this.ctx;
         var w = this.displayWidth;
         var h = this.displayHeight;
         var cfg = this._cfg;
         var pw = this._currentPanelWidth;
+        var originX = this._editOriginX();
         var cellW = cfg.cellW * this._zoomX();
         var cellH = cfg.cellH * this._zoomY();
         // 音符间隔 (左右内边距, 单位 px; 0-16)
         var notePad = Math.max(0, Math.min(16, this.notePadding || 0));
+        var drawW = Math.max(2, cellW - notePad * 2);
         var now = performance.now();
 
         // 拖动预览状态: 选中音符跟随鼠标渲染 (浮点平滑) + 目标格描边 (吸附格)
@@ -10479,46 +10686,75 @@
             dragDeltaLayer = this._dragPreview.previewLayer - this._dragPreview.baseLayer;
         }
 
-        // 检查哪些音符正在动画中
-        var animIds = {};
-        for (var ai = 0; ai < this._noteAnims.length; ai++) {
-            animIds[this._noteAnims[ai].id] = this._noteAnims[ai].type;
-        }
-
-        var animScale = this._getAnimationScale();
-        var animNoteSet = null;
-        if ((this._isAnimating || this._animHoldAtEnd) && this._animNoteIds) {
-            animNoteSet = {};
-            for (var an = 0; an < this._animNoteIds.length; an++) {
-                animNoteSet[this._animNoteIds[an]] = true;
+        // 检查哪些音符正在动画中 (无动画时完全不建表)
+        var animIds = null;
+        if (this._noteAnims.length) {
+            animIds = {};
+            for (var ai = 0; ai < this._noteAnims.length; ai++) {
+                animIds[this._noteAnims[ai].id] = true;
             }
         }
 
-        // 性能优化: 使用空间索引只遍历可见 tick 范围内的音符
-        // 信息栏透明时, 音符渲染范围延伸到屏幕左边缘 (在信息栏区域也继续渲染)
+        var animNoteSet = null;
+        var animScale = 1;
+        if (this._isAnimating || this._animHoldAtEnd) {
+            animScale = this._getAnimationScale();
+            if (this._animNoteIds) {
+                animNoteSet = {};
+                for (var an = 0; an < this._animNoteIds.length; an++) {
+                    animNoteSet[this._animNoteIds[an]] = true;
+                }
+            }
+        }
+
+        // DOM 状态每帧只读一次 (旧实现逐音符读取 classList)
+        var topClip = document.body.classList.contains('bg-active') ? 0 : cfg.timelineHeight;
+        // 信息栏透明时, 音符渲染范围延伸到屏幕左边缘
         var leftClip = this.trackPanelAlpha < 0.999 ? 0 : pw;
+
         if (this._noteIndexDirty) this._rebuildNoteIndex();
         var tickStart = Math.max(0, Math.floor((this.scrollX - pw + leftClip) / cellW));
         var tickEnd = Math.ceil((this.scrollX + w - pw) / cellW);
-        var drawnSet = {};
 
-        // 批量绘制优化: 按颜色分组, 减少 fillStyle 切换
-        var colorBuckets = {};  // color -> [{note, drawX, drawW, ny, ...}]
+        // 音符贴图缓存: 签名失效即整体重建; 单帧新建数量设上限, 缩放过程中不爆帧
+        // 尺寸量化到整像素, 连续缩放 (双指) 时不会每个亚像素变化都重建整表
+        var tileW = Math.max(2, Math.round(drawW));
+        var tileH = Math.max(2, Math.round(cellH));
+        var tileSig = this._noteTileSignature(tileW, tileH);
+        var tiles = this._noteTileCache;
+        if (!tiles || tileSig !== this._noteTileSig) {
+            tiles = this._noteTileCache = new Map();
+            this._noteTileSig = tileSig;
+        }
+        var tileBudget = 160;
+        var hasText = Math.max(0, tileW - 2) > 12;
+
+        // 层 → 屏幕 Y 的帧内缓存 (避免逐音符重建行布局签名)
+        var frameStamp = ++this._frameSeq;
+        var trackCount = this.trackCount | 0;
+        var layerYs = this._layerYCache;
+        var layerStamps = this._layerYStamp;
+        if (!layerYs || !layerStamps || layerYs.length < trackCount) {
+            var cap = trackCount + 8;
+            layerYs = this._layerYCache = new Float64Array(cap);
+            layerStamps = this._layerYStamp = new Int32Array(cap);
+        }
+
+        var selRects = null;
+        // 贴图绘制依赖全局透明度, 进入时归位避免继承上一层的残留状态
+        ctx.globalAlpha = 1;
 
         for (var tick = tickStart; tick <= tickEnd; tick++) {
             var bucket = this._notesByTick[tick];
             if (!bucket) continue;
             for (var bi = 0; bi < bucket.length; bi++) {
-                var i = bucket[bi];
-                if (drawnSet[i]) continue;
-                drawnSet[i] = true;
-                var note = this.notes[i];
+                var note = this.notes[bucket[bi]];
                 if (!note) continue;
-                if (animIds[note.id]) continue;
+                if (animIds && animIds[note.id]) continue;
 
                 var isSelected = !!this.selectedNotes[note.id];
 
-                // 拖动预览: 选中音符按浮点预览位置渲染 (抓取点贴着鼠标平滑跟随), 并轻微放大
+                // 拖动预览: 选中音符按浮点预览位置渲染
                 var drawTick = note.tick, drawLayer = note.layer;
                 if (dragActive && isSelected) {
                     var dragStart = this._dragNoteStart[note.id];
@@ -10528,23 +10764,23 @@
                     }
                 }
 
-                var nx = this._tickToScreen(drawTick);
-                var ny = this._layerToScreen(drawLayer);
+                var nx = drawTick * cellW - this.scrollX + originX;
+                var ny;
+                if (drawLayer >= 0 && drawLayer < trackCount && (drawLayer | 0) === drawLayer) {
+                    if (layerStamps[drawLayer] !== frameStamp) {
+                        layerYs[drawLayer] = this._layerToScreen(drawLayer);
+                        layerStamps[drawLayer] = frameStamp;
+                    }
+                    ny = layerYs[drawLayer];
+                } else {
+                    ny = this._layerToScreen(drawLayer);
+                }
 
-                // 垂直裁剪: 背景模式时音符渲染到画布顶部边缘 (透过半透明时间栏可见),
-                // 非背景模式时裁剪到时间栏底部 (时间栏会覆盖)
-                var topClip = document.body.classList.contains('bg-active') ? 0 : cfg.timelineHeight;
                 if (nx + cellW < leftClip || nx > w || ny + cellH < topClip || ny > h) continue;
 
-                var color = this._getInstrumentColor(note.instrument);
-                var pitchKey = (typeof note.key === 'number' && note.key >= 0) ? note.key : note.layer;
-                var pitchLabel = pitchClassLabel(pitchKey);
-                var isAnimatingLP = animNoteSet && animNoteSet[note.id];
-
-                // 拖拽移动中的音符保持原始尺寸, 不做放大
-                var scale = isAnimatingLP ? animScale : 1;
                 var drawX = nx + notePad;
-                var drawW = Math.max(2, cellW - notePad * 2);
+                var inst = (typeof note.instrument === 'number') ? note.instrument : 0;
+                var pitchKey = (typeof note.key === 'number' && note.key >= 0) ? note.key : note.layer;
 
                 var highlightAlpha = 0;
                 var hl = this._playHighlights[note.id];
@@ -10553,30 +10789,66 @@
                     highlightAlpha = (1 - progress) * 0.72;
                 }
 
-                // 按颜色分组
-                if (!colorBuckets[color]) colorBuckets[color] = [];
-                colorBuckets[color].push({
-                    note: note, drawX: drawX, drawW: drawW, ny: ny,
-                    isSelected: isSelected, pitchLabel: pitchLabel,
-                    scale: scale, highlightAlpha: highlightAlpha
-                });
+                // 压缩动画中的音符会缩放, 数量极少, 走逐音符矢量路径
+                if (animNoteSet && animNoteSet[note.id]) {
+                    this._drawNoteBlock(ctx, drawX, ny, drawW, cellH,
+                        this._getInstrumentColor(inst), isSelected, pitchClassLabel(pitchKey),
+                        note, animScale, highlightAlpha);
+                    continue;
+                }
+
+                // 低倍缩放下文字/图标都不画, 贴图只取决于乐器, 缓存规模与音符数无关
+                var tileKey = hasText ? (inst * 1000 + pitchKey + 1) : -(inst + 1);
+                var tile = tiles.get(tileKey);
+                if (!tile && tileBudget > 0) {
+                    tile = this._createNoteTile(inst, pitchKey, tileW, tileH);
+                    tileBudget--;
+                    tiles.set(tileKey, tile);
+                    if (tiles.size > 768) {
+                        tiles.clear();
+                        tiles.set(tileKey, tile);
+                    }
+                }
+
+                if (!tile) {
+                    // 贴图预算用完 (缩放/DPI 刚变化): 本帧退回矢量绘制, 保证画面正确
+                    this._drawNoteBlock(ctx, drawX, ny, drawW, cellH,
+                        this._getInstrumentColor(inst), isSelected, pitchClassLabel(pitchKey),
+                        note, 1, highlightAlpha);
+                    continue;
+                }
+
+                var velAlpha = this.volumeOpacityEnabled ? this._velocityToOpacity(note.velocity) : 1;
+                if (velAlpha < 1) ctx.globalAlpha = velAlpha;
+                ctx.drawImage(tile, drawX, ny, drawW, cellH);
+                if (velAlpha < 1) ctx.globalAlpha = 1;
+
+                if (highlightAlpha > 0) {
+                    ctx.globalAlpha = highlightAlpha;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(drawX + 1, ny + 1, Math.max(0, drawW - 2), Math.max(0, cellH - 2));
+                    ctx.globalAlpha = 1;
+                }
+
+                if (isSelected) {
+                    if (!selRects) selRects = [];
+                    selRects.push(drawX, ny, drawW, cellH);
+                }
             }
         }
 
-        // 按颜色分组绘制, 减少 fillStyle/strokeStyle 状态切换
-        var colors = Object.keys(colorBuckets);
-        for (var ci = 0; ci < colors.length; ci++) {
-            var color = colors[ci];
-            var items = colorBuckets[color];
-            for (var ii = 0; ii < items.length; ii++) {
-                var item = items[ii];
-                this._drawNoteBlock(ctx, item.drawX, item.ny, item.drawW, cellH, color,
-                    item.isSelected, item.pitchLabel, item.note, item.scale, item.highlightAlpha);
+        // 选中框统一描边 (一次样式设置代替逐音符 save/restore)
+        if (selRects) {
+            ctx.save();
+            ctx.strokeStyle = cfg.selectionBorder;
+            ctx.lineWidth = 2;
+            for (var si = 0; si < selRects.length; si += 4) {
+                ctx.strokeRect(selRects[si], selRects[si + 1], selRects[si + 2], selRects[si + 3]);
             }
+            ctx.restore();
         }
 
         // 拖动预览: 描边显示所有选中音符的吸附目标格 (松手后会落在的格子)
-        // 注意: 目标格使用整数 targetTick/targetLayer (鼠标所在格), 与音符的浮点预览位置分离
         if (dragActive) {
             ctx.save();
             ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
@@ -10591,7 +10863,7 @@
                 if (!ds) continue;
                 var dt = Math.max(0, ds.tick + tDeltaTick);
                 var dl = Math.max(0, Math.min(this.trackCount - 1, ds.layer + tDeltaLayer));
-                var tx = this._tickToScreen(dt);
+                var tx = dt * cellW - this.scrollX + originX;
                 var ty = this._layerToScreen(dl);
                 if (tx + cellW < leftClip || tx > w || ty + cellH < topClip || ty > h) continue;
                 ctx.strokeRect(tx + 1, ty + 1, cellW - 2, cellH - 2);
@@ -11011,6 +11283,7 @@
             if (partial[k] !== undefined && partial[k] !== null) noteDisplayCfg[k] = partial[k];
         }
         if (textureChanged) this._applyNoteTexture(noteDisplayCfg.texture);
+        this._noteTileCache = null;   // 外观设置变化, 贴图整体失效
         try {
             localStorage.setItem('noteblock.note_display', JSON.stringify(noteDisplayCfg));
         } catch (e) {}

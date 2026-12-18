@@ -1570,12 +1570,46 @@
         }
         var list = this._buildGroups(seg);
         this._gcache = { ver: this._ver, seg: seg, list: list };
+        this._gsorted = null;
         return list;
+    };
+
+    // 绘制顺序的分组视图: 可编辑音色压在上层, 同层按 z 序
+    //
+    // 设计目的: 排序只取决于文档版本, 与滚动/缩放无关; 缓存后每个场景重绘帧都不再
+    // 重新排序, 也不再在比较函数里反复调用 groupTop (那是 O(n log n · 组内音符数))。
+    //
+    // 约定: 选中、滤镜、z 序变化都会 invalidate 版本号, 缓存随之失效。
+    SegmentWindow.prototype.sortedGroups = function (seg) {
+        var groups = this.groups(seg);
+        if (!groups.length) return groups;
+        if (this._gsorted && this._gsorted.ver === this._ver
+                && this._gsorted.seg === seg && this._gsorted.src === groups) {
+            return this._gsorted.sorted;
+        }
+        var meta = new Array(groups.length);
+        for (var i = 0; i < groups.length; i++) {
+            var top = this.groupTop(groups[i]);
+            meta[i] = {
+                g: groups[i],
+                e: this.noteEditable(top.note) ? 1 : 0,
+                z: this.noteZ(top.note)
+            };
+        }
+        meta.sort(function (a, b) {
+            if (a.e !== b.e) return a.e - b.e;
+            return a.z - b.z;
+        });
+        var sorted = new Array(meta.length);
+        for (var j = 0; j < meta.length; j++) sorted[j] = meta[j].g;
+        this._gsorted = { ver: this._ver, seg: seg, src: groups, sorted: sorted };
+        return sorted;
     };
 
     SegmentWindow.prototype.invalidate = function (full) {
         this._ver++;
         this._gcache = null;
+        this._gsorted = null;
         this._overlapCache = null;
         this._sceneDirty = true;
     };
@@ -1924,17 +1958,9 @@
 
     SegmentWindow.prototype.drawSegmentNotes = function (ctx, seg) {
         if (this.absolute) { this.drawAbsoluteNotes(ctx, seg); return; }
-        var groups = this.groups(seg);
+        var groups = this.sortedGroups(seg);
         var base = seg.start || 0;
         var H = this.ch, top = this.stageTop();
-        var self = this;
-        // 当前音色的音符永远压在其他音色之上, 重叠时也能看到/点中
-        groups.sort(function (a, b) {
-            var ea = self.noteEditable(self.groupTop(a).note) ? 1 : 0;
-            var eb = self.noteEditable(self.groupTop(b).note) ? 1 : 0;
-            if (ea !== eb) return ea - eb;
-            return self.noteZ(self.groupTop(a).note) - self.noteZ(self.groupTop(b).note);
-        });
         var rowH = this.rowH;
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
@@ -1983,17 +2009,9 @@
 
     // 绝对音高视图: 每个音一个圆角小方块, 不拉伸; 只看当前乐器时只画它的音符
     SegmentWindow.prototype.drawAbsoluteNotes = function (ctx, seg) {
-        var groups = this.groups(seg).slice();
+        var groups = this.sortedGroups(seg);
         var base = seg.start || 0;
         var H = this.ch, top = this.stageTop();
-        var self = this;
-        // 当前音色的音符永远压在其他音色之上, 重叠时也能看到/点中
-        groups.sort(function (a, b) {
-            var ea = self.noteEditable(self.groupTop(a).note) ? 1 : 0;
-            var eb = self.noteEditable(self.groupTop(b).note) ? 1 : 0;
-            if (ea !== eb) return ea - eb;
-            return self.noteZ(self.groupTop(a).note) - self.noteZ(self.groupTop(b).note);
-        });
         var overlaps = this.overlapCounts();
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];

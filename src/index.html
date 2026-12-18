@@ -7,7 +7,30 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>MiauNoteBlock - Minecraft Note Block Studio</title>
-    <script defer src="https://analytics.xozet.com/script.js" data-website-id="b89726f0-3b37-4bfe-8b8d-69f6cb487cfa"></script>
+    <!-- 启动加载层样式内联: 外部样式表与脚本尚未到达时也要能立刻绘制 -->
+    <style>
+        #boot-loader {
+            position: fixed; inset: 0; z-index: 2147483647;
+            display: flex; align-items: center; justify-content: center;
+            background: #141420; color: #e8e8f2;
+            font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+            opacity: 1; transition: opacity .28s ease;
+        }
+        #boot-loader.boot-done { opacity: 0; pointer-events: none; }
+        .boot-card { width: min(360px, 78vw); display: flex; flex-direction: column; gap: 12px; }
+        .boot-title { font-size: 17px; font-weight: 600; letter-spacing: .02em; }
+        .boot-track { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+        .boot-fill { height: 100%; width: 0; border-radius: 2px; background: #4a90d9; transition: width .18s ease; }
+        .boot-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: #a7a7bb; }
+        .boot-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .boot-percent { font-variant-numeric: tabular-nums; color: #d6d6e4; }
+        @media (prefers-reduced-motion: reduce) {
+            #boot-loader, .boot-fill { transition: none; }
+        }
+    </style>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+    <script async src="https://analytics.xozet.com/script.js" data-website-id="b89726f0-3b37-4bfe-8b8d-69f6cb487cfa"></script>
     <script>
         // 路径基址: 用 file:// 直接打开 index.html 时, 以 "/" 开头的绝对路径会被
         // 解析到磁盘根目录 (file:///static/...), 因此 HTML 内资源改用相对路径,
@@ -18,11 +41,99 @@
             : '/static';
     </script>
     <link rel="icon" href="static/logo.png" type="image/png">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- 图标字体不阻塞首屏绘制: 以低优先级加载, 就绪后再套用 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+          media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"></noscript>
     <link rel="stylesheet" href="static/css/style.css?v=20261212t">
-    <link rel="stylesheet" href="static/vue/dist/app.css?v=20261212t">
+    <link rel="stylesheet" href="static/vue/dist/app.css?v=20261218c">
 </head>
 <body>
+
+<!-- 启动加载层: 应用初始化完成后由 BootProgress.done() 淡出 -->
+<div id="boot-loader" role="status" aria-live="polite" data-i18n-skip>
+    <div class="boot-card">
+        <div class="boot-title">MiauNoteBlock</div>
+        <div class="boot-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="boot-fill" id="boot-fill"></div>
+        </div>
+        <div class="boot-row">
+            <span class="boot-text" id="boot-text">正在加载…</span>
+            <span class="boot-percent" id="boot-percent">0%</span>
+        </div>
+    </div>
+</div>
+<script>
+// 启动进度: 只依赖原生 DOM, 不等待任何外部样式或脚本
+//   step(labelKey, percent) 在每组脚本之前调用, 表明接下来正在加载什么内容
+//   done() 由 main.js 在 init 结束后调用
+(function () {
+    'use strict';
+    var root = document.getElementById('boot-loader');
+    var fill = document.getElementById('boot-fill');
+    var textEl = document.getElementById('boot-text');
+    var pctEl = document.getElementById('boot-percent');
+    if (!root || !fill || !textEl || !pctEl) return;
+
+    // i18n 尚未加载时只有中英两套文案, 之后交给 WebNBSI18n.t
+    var zhLike = /^zh/i.test(navigator.language || '');
+    var EN = {
+        '准备资源': 'Preparing resources',
+        '加载核心数据': 'Loading core data',
+        '加载语言包': 'Loading languages',
+        '加载音频引擎': 'Loading audio engine',
+        '加载渲染引擎': 'Loading render engine',
+        '加载编辑器核心': 'Loading editor core',
+        '加载编辑功能': 'Loading editing features',
+        '加载移动端与文件': 'Loading mobile and file features',
+        '加载导出与桥接': 'Loading export and bridges',
+        '加载界面': 'Loading interface',
+        '加载界面组件': 'Loading interface components',
+        '正在初始化界面': 'Initialising interface',
+        '准备完成': 'Ready'
+    };
+    var value = 0;
+
+    function labelOf(key) {
+        var i18n = window.WebNBSI18n;
+        var out = key;
+        // 语言尚未初始化 (getLocale 为空) 时 translate 会误回退英文, 因此先用内置表
+        if (i18n && typeof i18n.getLocale === 'function' && i18n.getLocale()
+                && typeof i18n.translate === 'function') {
+            var translated = i18n.translate(key);
+            if (translated) out = translated;
+        }
+        if (!zhLike && out === key) out = EN[key] || key;
+        return out;
+    }
+
+    function paint() {
+        var v = Math.max(0, Math.min(100, value));
+        fill.style.width = v + '%';
+        pctEl.textContent = Math.round(v) + '%';
+        var track = root.querySelector('.boot-track');
+        if (track) track.setAttribute('aria-valuenow', String(Math.round(v)));
+    }
+
+    window.BootProgress = {
+        step: function (key, percent) {
+            if (typeof percent === 'number') value = percent;
+            textEl.textContent = labelOf(key);
+            paint();
+        },
+        done: function () {
+            value = 100;
+            textEl.textContent = labelOf('准备完成');
+            paint();
+            root.classList.add('boot-done');
+            setTimeout(function () {
+                if (root.parentNode) root.parentNode.removeChild(root);
+            }, 320);
+        }
+    };
+    window.BootProgress.step('准备资源', 4);
+})();
+</script>
 
 <!-- 全网页背景层 (位于最底层, 由个性化设置控制): 静态图片 + 动态视频 -->
 <div id="page-bg" aria-hidden="true"></div>
@@ -176,14 +287,15 @@
 <!-- ========== Scripts ========== -->
 <script src="https://cdn.jsdelivr.net/npm/webaudio-tinysynth"></script>
 <script type="module">
-    try {
-        const { Midi } = await import("https://esm.run/@tonejs/midi@2.0.28");
-        window.__ToneMidi = Midi;
-    } catch (e) {
+    // 非关键路径: 只在导入 MIDI 时用到, 先把下载挂起, 不用顶层 await 阻塞 DOMContentLoaded
+    import("https://esm.run/@tonejs/midi@2.0.28").then(function (mod) {
+        window.__ToneMidi = mod.Midi;
+    }).catch(function (e) {
         console.warn("[MiauNoteBlock] @tonejs/midi 加载失败, 将使用回退 MIDI 解析器:", e);
         window.__ToneMidiLoadError = true;
-    }
+    });
 </script>
+<script>window.BootProgress&&BootProgress.step('加载核心数据', 8);</script>
 <!-- GM 音色包络数据 (由 tools/analyze_sf2.py 生成): 同步内嵌, 离线 file:// 也可用 -->
 <script src="static/data/gm_sf2_profile.js?v=20261205h"></script>
 <!-- GM 音色拟合组合数据 (由 tools/analyze_nbs_embed.py 生成): 单/双/三音色与音量权重 -->
@@ -193,25 +305,29 @@
 <script src="static/js/compress_est.js?v=20260926b"></script>
 <script src="static/js/api_client.js?v=20260905a"></script>
 <script src="static/js/custom_dropdown.js?v=20261115b"></script>
-<script src="static/js/i18n.js?v=20261212r"></script>
+<script>window.BootProgress&&BootProgress.step('加载语言包', 26);</script>
+<script src="static/js/i18n.js?v=20261218a"></script>
+<script>window.BootProgress&&BootProgress.step('加载音频引擎', 32);</script>
 <script src="static/js/audio_engine.js?v=20261214b"></script>
 <script src="static/js/custom_instruments.js?v=20260905a"></script>
 <script src="static/js/audio_fix_utils.js?v=20260905a"></script>
 <script src="static/js/sf3_player.js?v=20260808a"></script>
 <script src="static/js/spessa_player.js?v=20260918a"></script>
 <script src="static/js/soundfont_loader.js?v=20260808b"></script>
-<script src="static/js/piano_roll.js?v=20261212a"></script>
+<script>window.BootProgress&&BootProgress.step('加载渲染引擎', 44);</script>
+<script src="static/js/piano_roll.js?v=20261218b"></script>
 <!-- 本地化第三方库: ZIP 打包 (jszip) / MP3 编码 (lamejs) / 取色器 (iro.js) -->
 <script src="static/vendor/jszip.min.js?v=20260905a"></script>
 <script src="static/vendor/lame.min.js?v=20260905a"></script>
 <script src="static/lib/iro.min.js?v=20261113a"></script>
 <!-- 离线渲染引擎: audio_render.js 必须在 main.js 之前加载 -->
-<script src="static/js/render_jsmix.js?v=20260906e"></script>
-<script src="static/js/audio_render.js?v=20260919c"></script>
+<script src="static/js/render_jsmix.js?v=20261218a"></script>
+<script src="static/js/audio_render.js?v=20261218a"></script>
 <!-- MIDI 重复片段分割 (MIDI 事件层分析), 必须在 main.js 之前加载 -->
 <script src="static/js/repeat_split.js?v=20261113a"></script>
 <!-- 钢琴窗渲染组件 (浮窗/嵌入式舞台): 依赖 main.js 暴露的 window.WebNBS.host -->
 <script src="static/js/segment_piano_window.js?v=20261211a"></script>
+<script>window.BootProgress&&BootProgress.step('加载编辑器核心', 58);</script>
 <!-- 功能模块 (由原 main.js 按功能拆分), 必须按序加载 -->
 <script src="static/js/modules/00-core.js?v=20261211a"></script>
 <script src="static/js/modules/01-dialogs.js?v=20261212r"></script>
@@ -222,6 +338,7 @@
 <script src="static/js/modules/06-notes-index.js?v=20261113a"></script>
 <script src="static/js/modules/07-tabs.js?v=20261211c"></script>
 <script src="static/js/modules/08-app-init.js?v=20261212a"></script>
+<script>window.BootProgress&&BootProgress.step('加载编辑功能', 68);</script>
 <script src="static/js/modules/09-piano-roll.js?v=20261205b"></script>
 <script src="static/js/modules/10-assist.js?v=20261211a"></script>
 <script src="static/js/modules/11-find.js?v=20261205b"></script>
@@ -233,6 +350,7 @@
 <script src="static/js/modules/17-instrument-ui.js?v=20261213d"></script>
 <script src="static/js/modules/18-toast.js?v=20261212r"></script>
 <script src="static/js/modules/19-soundfont.js?v=20261212r"></script>
+<script>window.BootProgress&&BootProgress.step('加载移动端与文件', 78);</script>
 <script src="static/js/modules/20-mobile.js?v=20261205b"></script>
 <script src="static/js/modules/21-lyrics.js?v=20261113a"></script>
 <script src="static/js/modules/22-audio.js?v=20261114a"></script>
@@ -244,10 +362,11 @@
 <script src="static/js/modules/27-file-io.js?v=20261213d"></script>
 <script src="static/js/modules/28-midi-dialog.js?v=20261113a"></script>
 <script src="static/js/modules/29-midi-tracks.js?v=20261113a"></script>
+<script>window.BootProgress&&BootProgress.step('加载导出与桥接', 86);</script>
 <script src="static/js/modules/30-timbre.js?v=20261211a"></script>
 <script src="static/js/modules/31-midi-config.js?v=20261211a"></script>
 <script src="static/js/modules/32-storage.js?v=20261206a"></script>
-<script src="static/js/modules/33-export.js?v=20261212r"></script>
+<script src="static/js/modules/33-export.js?v=20261218a"></script>
 <script src="static/js/modules/34-autosave.js?v=20261212r"></script>
 <script src="static/js/modules/35-lyrics-quick.js?v=20261212r"></script>
 <script src="static/js/modules/36-color-picker.js?v=20261212r"></script>
@@ -256,14 +375,16 @@
 <script src="static/js/modules/40-desktop-bridge.js?v=20261113a"></script>
 <!-- 嵌入桥接: 仅在 ?embed=1 时生效, 普通访问空转 -->
 <script src="static/js/modules/41-embed.js?v=20261206a"></script>
+<script>window.BootProgress&&BootProgress.step('加载界面', 92);</script>
 <!-- 三视图: NBS 视图 / 分段视图 / 钢琴窗视图 (依赖模块与 SegmentPianoWindow) -->
 <script src="static/js/views/view_manager.js?v=20261214c"></script>
 <script src="static/js/views/nbs_view.js?v=20261214a"></script>
 <script src="static/js/views/segment_view.js?v=20261214a"></script>
 <script src="static/js/views/piano_roll_view.js?v=20261214c"></script>
+<script>window.BootProgress&&BootProgress.step('加载界面组件', 94);</script>
 <!-- Vue 浮层组件 (音色菜单等), 构建产物见 src/static/vue/ -->
-<script src="static/vue/dist/app.js?v=20261212t"></script>
-<script src="static/js/main.js?v=20261212b"></script>
+<script src="static/vue/dist/app.js?v=20261218c"></script>
+<script src="static/js/main.js?v=20261218a"></script>
 
 <script>
 // 桌面应用（含 MSIX 安装版）内：外部链接交给系统默认浏览器打开。

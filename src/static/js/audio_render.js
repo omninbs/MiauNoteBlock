@@ -484,47 +484,61 @@
             });
         }
 
-        var mix;
-        try {
-            mix = window.RenderJsMix.mix(book, events, length, sr, function() {
-                return !!(opts.cancelled && opts.cancelled());
+        var cancelCheck = function() {
+            return !!(opts.cancelled && opts.cancelled());
+        };
+        // 优先使用异步混合: 每约 8ms 让出主线程, 避免点击渲染时整页卡住
+        var mixPromise;
+        if (window.RenderJsMix.mixAsync) {
+            mixPromise = window.RenderJsMix.mixAsync(book, events, length, sr, cancelCheck, function(p) {
+                if (opts.onProgress) opts.onProgress(5 + Math.round(p * 0.5), '混合音频…');
             });
-        } catch (e) {
+        } else {
+            mixPromise = Promise.resolve().then(function() {
+                return window.RenderJsMix.mix(book, events, length, sr, cancelCheck);
+            });
+        }
+        return mixPromise.catch(function(e) {
             var cerr = new Error(e && e.message || '渲染已取消');
             cerr.cancelled = true;
             throw cerr;
-        }
-        if (opts.onProgress) opts.onProgress(55, '混合完成, 效果处理中…');
+        }).then(function(mix) {
+            if (opts.onProgress) opts.onProgress(55, '混合完成, 效果处理中…');
 
-        var ctx = new OfflineAudioContext(2, length, sr);
-        var mixBuf = ctx.createBuffer(2, length, sr);
-        mixBuf.getChannelData(0).set(mix.l);
-        mixBuf.getChannelData(1).set(mix.r);
+            var ctx = new OfflineAudioContext(2, length, sr);
+            var mixBuf = ctx.createBuffer(2, length, sr);
+            mixBuf.getChannelData(0).set(mix.l);
+            mixBuf.getChannelData(1).set(mix.r);
 
-        var chain = buildChain(ctx, styleId, ctx.destination);
-        var src = ctx.createBufferSource();
-        src.buffer = mixBuf;
-        src.connect(chain.input);
-        src.start(0);
-        return ctx.startRendering().then(function(rendered) {
-            if (opts.onProgress) opts.onProgress(100, '渲染完成');
-            return rendered;
+            var chain = buildChain(ctx, styleId, ctx.destination);
+            var src = ctx.createBufferSource();
+            src.buffer = mixBuf;
+            src.connect(chain.input);
+            src.start(0);
+            return ctx.startRendering().then(function(rendered) {
+                if (opts.onProgress) opts.onProgress(100, '渲染完成');
+                return rendered;
+            });
         });
     }
 
     // ---------- WAV 编码 (16-bit PCM 交织, 立体声) ----------
-    function encodeWav(buffer) {
+    function clamp16(v) {
+        v = v < -1 ? -1 : (v > 1 ? 1 : v);
+        return v < 0 ? (v * 0x8000) | 0 : (v * 0x7FFF) | 0;
+    }
+
+    // 准备 WAV 容器与声道视图 (头已写好, 数据区待填充)
+    function prepareWav(buffer) {
         var numChannels = Math.max(1, Math.min(2, buffer.numberOfChannels));
         var sampleRate = buffer.sampleRate;
         var length = buffer.length;
         var bytesPerSample = 2;
         var blockAlign = numChannels * bytesPerSample;
         var dataSize = length * blockAlign;
-        var bufferSize = 44 + dataSize;
-        var arrayBuffer = new ArrayBuffer(bufferSize);
+        var arrayBuffer = new ArrayBuffer(44 + dataSize);
         var view = new DataView(arrayBuffer);
 
-        // RIFF 头
         function writeStr(offset, str) {
             for (var i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
         }
@@ -542,73 +556,141 @@
         writeStr(36, 'data');
         view.setUint32(40, dataSize, true);
 
-        var offset = 44;
-        var ch0 = buffer.getChannelData(0);
-        var ch1 = numChannels > 1 ? buffer.getChannelData(1) : ch0;
-        var clamp16 = function(v) {
-            v = v < -1 ? -1 : (v > 1 ? 1 : v);
-            return v < 0 ? (v * 0x8000) | 0 : (v * 0x7FFF) | 0;
+        return {
+            arrayBuffer: arrayBuffer,
+            view: view,
+            ch0: buffer.getChannelData(0),
+            ch1: numChannels > 1 ? buffer.getChannelData(1) : null,
+            numChannels: numChannels,
+            length: length
         };
-        for (var i = 0; i < length; i++) {
+    }
+
+    function encodeWav(buffer) {
+        var p = prepareWav(buffer);
+        var view = p.view;
+        var offset = 44;
+        var ch0 = p.ch0;
+        var ch1 = p.ch1;
+        for (var i = 0; i < p.length; i++) {
             view.setInt16(offset, clamp16(ch0[i]), true); offset += 2;
-            if (numChannels > 1) {
-                view.setInt16(offset, clamp16(ch1[i]), true); offset += 2;
-            }
+            if (ch1) { view.setInt16(offset, clamp16(ch1[i]), true); offset += 2; }
         }
-        return new Blob([arrayBuffer], { type: 'audio/wav' });
+        return new Blob([p.arrayBuffer], { type: 'audio/wav' });
+    }
+
+    // 分块编码 WAV: 每约 8ms 让出主线程, 长曲目编码时进度条仍可刷新
+    function encodeWavAsync(buffer, onProgress) {
+        return new Promise(function(resolve, reject) {
+            try {
+                var p = prepareWav(buffer);
+            } catch (e) {
+                reject(e);
+                return;
+            }
+            var view = p.view;
+            var ch0 = p.ch0;
+            var ch1 = p.ch1;
+            var total = p.length;
+            var offset = 44;
+            var pos = 0;
+            var BLOCK = 65536;
+
+            function step() {
+                var started = performance.now();
+                try {
+                    while (pos < total) {
+                        var end = Math.min(total, pos + BLOCK);
+                        for (; pos < end; pos++) {
+                            view.setInt16(offset, clamp16(ch0[pos]), true); offset += 2;
+                            if (ch1) { view.setInt16(offset, clamp16(ch1[pos]), true); offset += 2; }
+                        }
+                        if (performance.now() - started > 8) break;
+                    }
+                } catch (e) {
+                    reject(e);
+                    return;
+                }
+                if (onProgress) onProgress(total ? pos / total * 100 : 100);
+                if (pos < total) {
+                    setTimeout(step, 0);
+                    return;
+                }
+                resolve(new Blob([p.arrayBuffer], { type: 'audio/wav' }));
+            }
+            step();
+        });
     }
 
     // ---------- MP3 编码 (lamejs, CBR) ----------
-    // 返回 Promise<Blob>; lamejs 未加载时 reject
-    function encodeMp3(buffer, kbps) {
+    // 返回 Promise<Blob>; lamejs 未加载时 reject。分块编码并定期让出主线程。
+    function encodeMp3(buffer, kbps, onProgress) {
         return new Promise(function(resolve, reject) {
             if (!window.lamejs) {
                 reject(new Error('MP3 编码库未加载'));
                 return;
             }
+            var numCh, sr, left, right, encoder, chunkSize, mp3Data, samples;
             try {
                 // 混音为单声道或保持立体声: lamejs 支持 1/2 声道
-                var numCh = Math.max(1, Math.min(2, buffer.numberOfChannels));
-                var sr = buffer.sampleRate;
-                var left = buffer.getChannelData(0);
-                var right = numCh > 1 ? buffer.getChannelData(1) : left;
-
-                var encoder = new lamejs.Mp3Encoder(numCh, sr, kbps || 128);
-                // 分块编码, chunkSize = 1152*4 采样
-                var chunkSize = 1152 * 4;
-                var mp3Data = [];
-                var samples = buffer.length;
-                var left16 = new Int16Array(chunkSize);
-                var right16 = new Int16Array(chunkSize);
-                var clamp16 = function(v) {
-                    v = v < -1 ? -1 : (v > 1 ? 1 : v);
-                    return v < 0 ? (v * 0x8000) | 0 : (v * 0x7FFF) | 0;
-                };
-                for (var i = 0; i < samples; i += chunkSize) {
-                    var n = Math.min(chunkSize, samples - i);
-                    for (var j = 0; j < n; j++) {
-                        left16[j] = clamp16(left[i + j]);
-                        if (numCh > 1) right16[j] = clamp16(right[i + j]);
-                    }
-                    var enc = (numCh > 1)
-                        ? encoder.encodeBuffer(left16.subarray(0, n), right16.subarray(0, n))
-                        : encoder.encodeBuffer(left16.subarray(0, n));
-                    if (enc.length > 0) mp3Data.push(new Int8Array(enc));
-                }
-                var end = encoder.flush();
-                if (end.length > 0) mp3Data.push(new Int8Array(end));
-
-                var parts = [];
-                var totalLen = 0;
-                for (var k = 0; k < mp3Data.length; k++) {
-                    totalLen += mp3Data[k].length;
-                    parts.push(mp3Data[k]);
-                }
-                var blob = new Blob(parts, { type: 'audio/mpeg' });
-                resolve(blob);
+                numCh = Math.max(1, Math.min(2, buffer.numberOfChannels));
+                sr = buffer.sampleRate;
+                left = buffer.getChannelData(0);
+                right = numCh > 1 ? buffer.getChannelData(1) : left;
+                encoder = new lamejs.Mp3Encoder(numCh, sr, kbps || 128);
+                chunkSize = 1152 * 4;
+                mp3Data = [];
+                samples = buffer.length;
             } catch (e) {
                 reject(e);
+                return;
             }
+
+            var left16 = new Int16Array(chunkSize);
+            var right16 = new Int16Array(chunkSize);
+            var pos = 0;
+            var steps = 0;
+
+            function step() {
+                var started = performance.now();
+                try {
+                    while (pos < samples) {
+                        var n = Math.min(chunkSize, samples - pos);
+                        for (var j = 0; j < n; j++) {
+                            left16[j] = clamp16(left[pos + j]);
+                            if (numCh > 1) right16[j] = clamp16(right[pos + j]);
+                        }
+                        var enc = (numCh > 1)
+                            ? encoder.encodeBuffer(left16.subarray(0, n), right16.subarray(0, n))
+                            : encoder.encodeBuffer(left16.subarray(0, n));
+                        if (enc.length > 0) mp3Data.push(new Int8Array(enc));
+                        pos += n;
+                        steps++;
+                        // 编码比混合更重, 每 8 个块检查一次时间
+                        if ((steps & 7) === 0 && performance.now() - started > 8) break;
+                    }
+                } catch (e) {
+                    reject(e);
+                    return;
+                }
+                if (onProgress) onProgress(samples ? Math.min(99, pos / samples * 100) : 99);
+                if (pos < samples) {
+                    setTimeout(step, 0);
+                    return;
+                }
+                try {
+                    var end = encoder.flush();
+                    if (end.length > 0) mp3Data.push(new Int8Array(end));
+
+                    var parts = [];
+                    for (var k = 0; k < mp3Data.length; k++) parts.push(mp3Data[k]);
+                    if (onProgress) onProgress(100);
+                    resolve(new Blob(parts, { type: 'audio/mpeg' }));
+                } catch (e) {
+                    reject(e);
+                }
+            }
+            step();
         });
     }
 
@@ -633,6 +715,7 @@
         buildChain: buildChain,
         renderSong: renderSong,
         encodeWav: encodeWav,
+        encodeWavAsync: encodeWavAsync,
         encodeMp3: encodeMp3,
         downloadBlob: downloadBlob,
         pitchRate: pitchRate

@@ -148,10 +148,17 @@
                                 </select>
                             </div>
                             <div class="settings-row settings-inline-row">
-                                <label class="settings-label" for="settings-timeline-pos-nbs">时间栏位置</label>
+                                <label class="settings-label" for="settings-timeline-pos-nbs">时间栏位置（NBS）</label>
                                 <select id="settings-timeline-pos-nbs" class="settings-control">
                                     <option value="top" selected>顶部</option>
                                     <option value="bottom">底部</option>
+                                </select>
+                            </div>
+                            <div class="settings-row settings-inline-row">
+                                <label class="settings-label" for="settings-timeline-pos-seg">时间栏位置（片段）</label>
+                                <select id="settings-timeline-pos-seg" class="settings-control">
+                                    <option value="top">顶部</option>
+                                    <option value="bottom" selected>底部</option>
                                 </select>
                             </div>
                             <div class="settings-row settings-inline-row">
@@ -336,18 +343,11 @@
                             </details>
                         </div>
                         <div class="settings-subpanel" id="settings-subpanel-segment">
-                            <!-- ===== 布局 ===== -->
+                            <!-- ===== 片段音符预览 ===== -->
                             <div class="settings-group">
-                                <div class="settings-group-title">布局</div>
+                                <div class="settings-group-title">片段音符预览</div>
                                 <div class="settings-row settings-inline-row">
-                                    <label class="settings-label" for="settings-timeline-pos-seg">时间栏位置</label>
-                                    <select id="settings-timeline-pos-seg" class="settings-control">
-                                        <option value="top">顶部</option>
-                                        <option value="bottom" selected>底部</option>
-                                    </select>
-                                </div>
-                                <div class="settings-row settings-inline-row">
-                                    <label class="settings-label" for="settings-segment-preview-mode">片段音符预览</label>
+                                    <label class="settings-label" for="settings-segment-preview-mode">纵轴排列方式</label>
                                     <select id="settings-segment-preview-mode" class="settings-control">
                                         <option value="track">根据轨道位置</option>
                                         <option value="pitch">根据音调大小</option>

@@ -2,7 +2,7 @@
 # 修改后需重启服务生效
 
 # 配置结构版本 (由程序维护: 旧版配置会在启动时按最新模板自动重建, 请勿手动修改)
-config_version: 3
+config_version: 4
 
 # 服务器监听配置
 server:
@@ -41,7 +41,8 @@ auto_update:
   poll:
     interval: ["1d", "2d"]
   webhook:
-    # Webhook endpoint path (must start with / and use only A-Za-z0-9/_-)
+    # Webhook endpoint: either a path (must start with / and use only A-Za-z0-9/_-)
+    # or the full URL from the GitHub Webhook settings; only the path part is registered.
     # Point the GitHub Webhook Payload URL at https://<your-domain><path>
     path: "/api/update/webhook"
     # GitHub Webhook secret (required for webhook mode; leave empty to disable)
@@ -83,6 +84,16 @@ soundfont:
   url: "https://lz.qaiu.top/parser?url=https://gameclicker.lanzouu.com/iKnGN40wbo9g"
   # 音色库名称 (仅用于下载提示显示, 如 "GeneralUser GS")
   name: "midi音色资源包"
+
+# MCP 实时桥接 (供本地 AI 客户端通过 MCP 控制当前打开的编辑器)
+# 接口位于 /api/mcp/*, 默认只允许本机回环地址访问
+mcp:
+  # 是否启用桥接接口
+  enabled: true
+  # 是否允许非本机地址访问 (默认 false, 仅 127.0.0.1 / ::1)
+  allow_remote: false
+  # 可选访问令牌: 非本机访问时需在请求头 X-MCP-Token 或查询参数 token 中携带
+  token: ""
 
 # SEO 搜索引擎优化配置
 # 这些值会作为 <meta> 标签写入首页 <head>, 供百度/Google/Bing 等搜索引擎

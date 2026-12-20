@@ -24,7 +24,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_VERSION = '4.1.1.0'
 
 # 配置文件结构版本: 与 APP_VERSION 相互独立, 旧版 config.yaml 在启动时按最新模板重建
-CONFIG_VERSION = 3
+CONFIG_VERSION = 4
 
 # 第三方前端资源缓存插件: 可选, 缺失或下载失败时页面回退到原始 CDN
 try:
@@ -85,7 +85,7 @@ _DEFAULT_CONFIG_YAML = """# MiauNoteBlock 配置文件
 # 修改后需重启服务生效
 
 # 配置结构版本 (由程序维护: 旧版配置会在启动时按最新模板自动重建, 请勿手动修改)
-config_version: 3
+config_version: 4
 
 # 服务器监听配置
 server:
@@ -178,6 +178,16 @@ soundfont:
   url: ""
   # 音色库名称 (仅用于下载提示显示, 如 "GeneralUser GS")
   name: ""
+
+# MCP 实时桥接 (供本地 AI 客户端通过 MCP 控制当前打开的编辑器)
+# 接口位于 /api/mcp/*, 默认只允许本机回环地址访问
+mcp:
+  # 是否启用桥接接口
+  enabled: true
+  # 是否允许非本机地址访问 (默认 false, 仅 127.0.0.1 / ::1)
+  allow_remote: false
+  # 可选访问令牌: 非本机访问时需在请求头 X-MCP-Token 或查询参数 token 中携带
+  token: ""
 """
 
 # 独立定义的 SEO 配置段 (带注释和默认值)。
@@ -246,6 +256,7 @@ _DEFAULT_CONFIG = {
     # 版本号来自 APP_VERSION, 配置只保留更新日志正文
     'release': {'notes': 'See config.yaml for the current release notes.'},
     'soundfont': {'url': '', 'name': ''},
+    'mcp': {'enabled': True, 'allow_remote': False, 'token': ''},
     'seo': dict(SEO_DEFAULTS),
 }
 
@@ -714,6 +725,20 @@ if _auto_update is not None:
         _auto_update.install(app)
     except Exception as _e:
         print('[warning] auto-update plugin failed to install, service continues: %s' % _e, flush=True)
+
+# ============ MCP bridge plugin ============
+# Standalone plugin file, server/mcp_bridge.py: deleting it removes the /api/mcp/* routes
+# without affecting the rest of the service. The plugin reads the mcp section of config.yaml.
+try:
+    from . import mcp_bridge as _mcp_bridge
+except Exception:
+    _mcp_bridge = None
+
+if _mcp_bridge is not None:
+    try:
+        _mcp_bridge.install(app, CONFIG, APP_VERSION)
+    except Exception as _e:
+        print('[warning] mcp bridge plugin failed to install, service continues: %s' % _e, flush=True)
 
 
 def _release_config():

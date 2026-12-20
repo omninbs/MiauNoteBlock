@@ -38,6 +38,14 @@
             } catch (err2) {
                 console.error('[MiauNoteBlock] 背景视频初始化失败:', err2);
             }
+            // MCP 实时桥接: 服务器未启用 /api/mcp/* 时模块会自行停止
+            try {
+                if (window.WebNBS.mcpBridge && typeof window.WebNBS.mcpBridge.start === 'function') {
+                    window.WebNBS.mcpBridge.start();
+                }
+            } catch (err4) {
+                console.error('[MiauNoteBlock] MCP 桥接启动失败:', err4);
+            }
             // 恢复已保存的背景图片/视频 (只执行一次)
             try {
                 if (typeof window.WebNBS.initBackgroundMedia === 'function') {

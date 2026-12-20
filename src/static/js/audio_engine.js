@@ -33,6 +33,11 @@ var audioBuffers = {};
 var audioContext = null;
 var masterGain = null;
 var masterCompressor = null;
+// 输出保护: 所有路径(直连/风格链/效果链)最后都经过限幅 + 软削波, 防止大量音符叠加溢出削波炸音
+var outputLimiter = null;
+var softClipNode = null;
+var _MASTER_BASE_GAIN = 0.9;
+var _headroomLastAt = 0;
 var dryGain = null;          // 干声 (无混响)
 var wetGain = null;          // 湿声 (含混响)
 var convolverNode = null;    // Convolver 混响节点
@@ -51,6 +56,8 @@ var _LANE_LAYER_FIELDS = ['layerKeys', 'layerKey', 'layerChannels'];
 
 // 活动音源节点列表 (用于 stopAll 立即停止所有声音)
 var _activeSources = [];
+// 可裁剪的一次性音符声部计数 (O(1) 维护, 避免每次发声都全量扫描)
+var _cappedVoices = 0;
 // 自定义音色注册表: instrument 编号(>=20) -> { buffer, baseKey, gain }
 // 供 自定义音色系统 注册用户音频采样; 播放时按 baseKey 变速到目标 key
 var _customInstruments = {};
@@ -164,7 +171,22 @@ function initAudioEngine() {
         masterCompressor.release.value = 0.18;     // 180ms 释放
 
         masterGain = audioContext.createGain();
-        masterGain.gain.value = 0.9;
+        masterGain.gain.value = _MASTER_BASE_GAIN;
+
+        // 输出限幅器: 峰值快速压缩, 平时完全透明, 只在大量声部叠加可能溢出时拉低峰值
+        outputLimiter = audioContext.createDynamicsCompressor();
+        outputLimiter.threshold.value = -3;
+        outputLimiter.knee.value = 0;
+        outputLimiter.ratio.value = 20;
+        outputLimiter.attack.value = 0.002;
+        outputLimiter.release.value = 0.12;
+
+        // 软削波兜底: 0.75 以下线性, 之上平滑饱和到 ~0.96, 避免硬削波的刺耳炸音
+        softClipNode = audioContext.createWaveShaper();
+        softClipNode.curve = makeSoftClipCurve(2048);
+        softClipNode.oversample = 'none';
+        outputLimiter.connect(softClipNode);
+        softClipNode.connect(audioContext.destination);
 
         // 干湿分离节点: 干声 = 原始音色, 湿声 = 通过混响
         dryGain = audioContext.createGain();
@@ -176,7 +198,7 @@ function initAudioEngine() {
         convolverNode = audioContext.createConvolver();
         convolverNode.buffer = createReverbIR(2.4, 2.5);
 
-        // 路由: masterGain -> [dryGain -> compressor, wetGain -> convolver -> compressor] -> destination
+        // 路由: masterGain -> [dryGain -> compressor, wetGain -> convolver -> compressor] -> limiter -> 输出
         masterGain.connect(dryGain);
         dryGain.connect(masterCompressor);
 
@@ -184,7 +206,7 @@ function initAudioEngine() {
         convolverNode.connect(wetGain);
         wetGain.connect(masterCompressor);
 
-        masterCompressor.connect(audioContext.destination);
+        masterCompressor.connect(outputLimiter);
 
         // 归一化实时路由: 与默认增强模式(纯干声)一致
         rebuildLiveRouting();
@@ -198,6 +220,29 @@ function initAudioEngine() {
     preloadAllSounds();
     // 预加载长音频流式播放模块 (异步, 不阻塞初始化)
     try { ensureClipStreamWorklet(); } catch (e) {}
+}
+
+// 软削波曲线: |x|<=0.75 完全线性, 0.75~1 平滑饱和到 ~0.96
+function makeSoftClipCurve(n) {
+    var curve = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+        var x = (i / (n - 1)) * 2 - 1;
+        var a = Math.abs(x);
+        var y;
+        if (a <= 0.75) {
+            y = x;
+        } else {
+            y = 0.75 + 0.22 * Math.tanh(((a - 0.75) / 0.25) * 2);
+            if (x < 0) y = -y;
+        }
+        curve[i] = y;
+    }
+    return curve;
+}
+
+// 最终输出节点: 未初始化限幅器时兜底回 destination
+function getOutputDestination() {
+    return outputLimiter || (audioContext ? audioContext.destination : null);
 }
 
 /**
@@ -272,10 +317,11 @@ function ensureAnalyserTap() {
 // 优先级: 整体风格链 > 原声(按增强开关: NBS 直连 / 混响压缩链)
 function rebuildLiveRouting() {
     if (!masterGain || !audioContext) return;
+    var dest = getOutputDestination();
     try { masterGain.disconnect(); } catch(e) {}
     disconnectStyleChain();
     if (liveStyle !== 'dry' && window.AudioRender && AudioRender.buildChain) {
-        var chain = AudioRender.buildChain(audioContext, liveStyle, audioContext.destination);
+        var chain = AudioRender.buildChain(audioContext, liveStyle, dest);
         _styleChainInput = chain.input;
         _styleChainOutput = chain._output || null;
         masterGain.connect(_styleChainInput);
@@ -283,8 +329,8 @@ function rebuildLiveRouting() {
         return;
     }
     if (audioEnhanceEnabled) {
-        // NBS 风格：纯干声，无混响无压缩，直连输出
-        masterGain.connect(audioContext.destination);
+        // NBS 风格：纯干声，无混响无压缩，经输出保护(限幅)直出
+        masterGain.connect(dest);
     } else {
         // 原始模式：混响 + 压缩器效果链
         if (dryGain && masterCompressor && convolverNode && wetGain) {
@@ -293,9 +339,9 @@ function rebuildLiveRouting() {
             masterGain.connect(convolverNode);
             convolverNode.connect(wetGain);
             wetGain.connect(masterCompressor);
-            masterCompressor.connect(audioContext.destination);
+            masterCompressor.connect(dest);
         } else {
-            masterGain.connect(audioContext.destination);
+            masterGain.connect(dest);
         }
     }
     // rebuild 时 masterGain.disconnect 会连旁路 tap 一起断开, 这里重新接上
@@ -596,11 +642,8 @@ function playAudioClip(buffer, whenSec, offsetSec, gain, pan, layerKey) {
 
     source.start(startAt, offset);
     var entry = { source: source, layer: layerKey, gainNode: gainNode, isClip: true };
-    _activeSources.push(entry);
-    source.onended = function() {
-        var idx = _activeSources.indexOf(entry);
-        if (idx >= 0) _activeSources.splice(idx, 1);
-    };
+    _activePush(entry);
+    source.onended = function() { _activeRemove(entry); };
     return true;
 }
 
@@ -609,8 +652,8 @@ function playAudioClip(buffer, whenSec, offsetSec, gain, pan, layerKey) {
 // 导入的成品音频也不应再叠混响, 直出更忠实。
 function getClipOutputNode() {
     if (!audioContext || !masterGain) return null;
-    // 空间风格链激活: 直接到输出, 避免经过空间处理
-    if (liveStyle && liveStyle !== 'dry') return audioContext.destination;
+    // 空间风格链激活: 直接到输出保护节点, 避免经过空间处理
+    if (liveStyle && liveStyle !== 'dry') return getOutputDestination();
     // NBS 增强模式: masterGain 直连输出
     if (audioEnhanceEnabled) return masterGain;
     // 原声(混响)模式: 走 masterGain 之后的干声支路, 跳过 convolver 湿声
@@ -784,12 +827,11 @@ function playStreamedAudioClip(buffer, startAt, offsetSec, gain, pan, layerKey) 
             var d = e.data || {};
             if (d.type === 'ended') {
                 entry.stop();
-                var idx = _activeSources.indexOf(entry);
-                if (idx >= 0) _activeSources.splice(idx, 1);
+                _activeRemove(entry);
             }
         };
 
-        _activeSources.push(entry);
+        _activePush(entry);
         // 首块立即推送 (其内部会继续按时间推送后续分块, 形成约 1 秒预缓冲)
         if (readPos >= total) sendEnd();
         else {
@@ -836,39 +878,73 @@ function prewarmClipStreaming(buffer) {
 
 // 同时发声的音源上限: 高密度段落里 _activeSources 会无限增长, 每个节点都占用音频线程资源
 var MAX_ACTIVE_VOICES = 96;
+// 超过上限的宽限: 攒够一批再一次性裁剪, 避免每个音符都扫描整个活动列表
+var VOICE_CAP_SLACK = 24;
 
-// 可被声部上限裁剪的条目: 一次性音符源; 流式音频块、导入音频块与仅持 .node 的条目不在其列
+// 可被声部上限裁剪的条目: 一次性音符源带 capped 标记;
+// 流式音频块、导入音频块与仅持 .node 的条目不在其列
 function _isCappedVoice(entry) {
-    return !!entry && !!entry.source && !entry.stream && !entry.isClip
-        && typeof entry.source.stop === 'function';
+    return !!entry && !!entry.capped;
+}
+
+// 统一的入表/出表: 同步维护 _cappedVoices 计数
+function _activePush(entry) {
+    if (!entry) return;
+    _activeSources.push(entry);
+    if (entry.capped) _cappedVoices++;
+}
+
+function _activeRemove(entry) {
+    var idx = _activeSources.indexOf(entry);
+    if (idx >= 0) {
+        _activeSources.splice(idx, 1);
+        if (entry && entry.capped && _cappedVoices > 0) _cappedVoices--;
+    }
+}
+
+// 按活跃声部数平滑压低主增益, 让密集段整体留出动态余量, 稀疏段自动恢复
+function _updateHeadroom() {
+    if (!masterGain || !audioContext || !masterGain.gain || !masterGain.gain.setTargetAtTime) return;
+    var now = audioContext.currentTime;
+    if (now - _headroomLastAt < 0.1) return;
+    _headroomLastAt = now;
+    var target = _MASTER_BASE_GAIN;
+    if (_cappedVoices > 6) {
+        target = _MASTER_BASE_GAIN * Math.sqrt(6 / _cappedVoices);
+        if (target < 0.22) target = 0.22;
+    }
+    try { masterGain.gain.setTargetAtTime(target, now, 0.08); } catch (e) {}
 }
 
 /**
- * 把带 .source 句柄的音源裁剪到 MAX_ACTIVE_VOICES 以内 (最旧的先停)。
+ * 把带 capped 标记的音源裁剪到 MAX_ACTIVE_VOICES 以内 (最旧的先停)。
  *
- * 只统计与裁剪 .source 条目: 流式音频块(.stream)与仅持 .node 的条目不是一次性音符,
+ * 只统计与裁剪一次性音符源: 流式音频块(.stream)与导入音频块不是一次性音符,
  * 停掉会切断长音频播放, 因此一律跳过。停止前先清空 onended, 条目摘除后其回调查
  * indexOf 得 -1, 既不会重复删除也不会误删其他条目。
  */
 function _enforceVoiceCap() {
-    var voices = 0;
-    var i;
-    for (i = 0; i < _activeSources.length; i++) {
-        if (_isCappedVoice(_activeSources[i])) voices++;
+    if (_cappedVoices <= MAX_ACTIVE_VOICES + VOICE_CAP_SLACK) {
+        if (_cappedVoices > 6) _updateHeadroom();
+        return;
     }
-    if (voices <= MAX_ACTIVE_VOICES) return;
     // 数组顺序 = 推入顺序, 从头部开始停 = 最旧的先让位
-    var over = voices - MAX_ACTIVE_VOICES;
-    for (i = 0; i < _activeSources.length && over > 0; i++) {
+    var over = _cappedVoices - MAX_ACTIVE_VOICES;
+    var kept = [];
+    for (var i = 0; i < _activeSources.length; i++) {
         var entry = _activeSources[i];
-        if (!_isCappedVoice(entry)) continue;
-        try { entry.source.onended = null; } catch (e) {}
-        try { entry.source.stop(); } catch (e) {}
-        try { entry.source.disconnect(); } catch (e) {}
-        _activeSources.splice(i, 1);
-        i--;
-        over--;
+        if (over > 0 && entry && entry.capped) {
+            try { entry.source.onended = null; } catch (e) {}
+            try { entry.source.stop(); } catch (e) {}
+            try { entry.source.disconnect(); } catch (e) {}
+            over--;
+            if (_cappedVoices > 0) _cappedVoices--;
+            continue;
+        }
+        kept.push(entry);
     }
+    _activeSources = kept;
+    _updateHeadroom();
 }
 
 /**
@@ -973,6 +1049,8 @@ function playBuffer(buffer, key, velocity, pan, soundName, customOpt, pitch, lay
     var source = audioContext.createBufferSource();
     source.buffer = buffer;
     if ('playbackRate' in source) source.playbackRate.value = rate;
+    // 居中声像不需要 panner 节点: 每个音符省一个节点, 密集段节点创建量降三分之一
+    var needPanner = !!audioContext.createStereoPanner && Math.abs(stereoValue) > 0.001;
 
     if (audioEnhanceEnabled) {
         // NBS 模式: 无包络, 直接恒定增益播放原始样本
@@ -981,7 +1059,7 @@ function playBuffer(buffer, key, velocity, pan, soundName, customOpt, pitch, lay
         nbsGain.gain.value = gain;
         source.connect(nbsGain);
 
-        if (audioContext.createStereoPanner) {
+        if (needPanner) {
             var nbsPanner = audioContext.createStereoPanner();
             nbsPanner.pan.value = stereoValue;
             nbsGain.connect(nbsPanner);
@@ -996,12 +1074,12 @@ function playBuffer(buffer, key, velocity, pan, soundName, customOpt, pitch, lay
         source.stop(t + fullDuration + 0.05);
         _recordLayerActivity(layer, gain, t, fullDuration);
 
-        var sourceEntry = { source: source, layer: layer };
-        _activeSources.push(sourceEntry);
+        var sourceEntry = { source: source, layer: layer, capped: true };
+        _activePush(sourceEntry);
         _enforceVoiceCap();
         source.onended = function() {
-            var idx = _activeSources.indexOf(sourceEntry);
-            if (idx >= 0) _activeSources.splice(idx, 1);
+            _activeRemove(sourceEntry);
+            _updateHeadroom();
         };
     } else {
         // 原始模式: 使用 ADSR 包络
@@ -1013,7 +1091,7 @@ function playBuffer(buffer, key, velocity, pan, soundName, customOpt, pitch, lay
 
         source.connect(env);
 
-        if (audioContext.createStereoPanner) {
+        if (needPanner) {
             var panner = audioContext.createStereoPanner();
             panner.pan.value = stereoValue;
             env.connect(panner);
@@ -1026,12 +1104,12 @@ function playBuffer(buffer, key, velocity, pan, soundName, customOpt, pitch, lay
         source.stop(t + Math.max(0.4, buffer.duration / Math.max(0.5, rate)) + 0.05);
         _recordLayerActivity(layer, gain, t, Math.max(0.4, buffer.duration / Math.max(0.5, rate)));
 
-        var sourceEntry = { source: source, layer: layer };
-        _activeSources.push(sourceEntry);
+        var sourceEntry = { source: source, layer: layer, capped: true };
+        _activePush(sourceEntry);
         _enforceVoiceCap();
         source.onended = function() {
-            var idx = _activeSources.indexOf(sourceEntry);
-            if (idx >= 0) _activeSources.splice(idx, 1);
+            _activeRemove(sourceEntry);
+            _updateHeadroom();
         };
     }
 }
@@ -1093,12 +1171,12 @@ function playSynthesizedNote(key, velocity, when) {
     osc.stop(t + 0.55);
 
     // 跟踪活动音源, 用于 stopAll 立即停止
-    var sourceEntry = { source: osc, layer: undefined };
-    _activeSources.push(sourceEntry);
+    var sourceEntry = { source: osc, layer: undefined, capped: true };
+    _activePush(sourceEntry);
     _enforceVoiceCap();
     osc.onended = function() {
-        var idx = _activeSources.indexOf(sourceEntry);
-        if (idx >= 0) _activeSources.splice(idx, 1);
+        _activeRemove(sourceEntry);
+        _updateHeadroom();
     };
 }
 
@@ -1141,11 +1219,14 @@ function stopLayerAudio(layer) {
         if (entry.stream && typeof entry.stop === 'function') {
             try { entry.stop(); } catch(e) {}
         } else {
+            try { entry.source.onended = null; } catch(e) {}
             try { entry.source.stop(); } catch(e) {}
             try { entry.source.disconnect(); } catch(e) {}
         }
         _activeSources.splice(i, 1);
+        if (entry.capped && _cappedVoices > 0) _cappedVoices--;
     }
+    _updateHeadroom();
 }
 
 /**
@@ -1180,6 +1261,18 @@ function stopAllAudio() {
         }
     }
     _activeSources = [];
+    _cappedVoices = 0;
+    // 恢复主增益基准 (清掉密集段压低后的余量衰减)
+    _headroomLastAt = 0;
+    if (masterGain && masterGain.gain) {
+        try {
+            if (masterGain.gain.setTargetAtTime) {
+                masterGain.gain.setTargetAtTime(_MASTER_BASE_GAIN, audioContext.currentTime, 0.02);
+            } else {
+                masterGain.gain.value = _MASTER_BASE_GAIN;
+            }
+        } catch (e) {}
+    }
     // 清空分层电平记录, 电平表随后自然归零
     _layerLevels = {};
     _smoothedMasterLevel = 0;

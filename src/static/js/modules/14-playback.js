@@ -75,6 +75,12 @@
     // 已处理过视觉/歌词逻辑的 tick, rAF 每帧只补处理新跨过的 tick
     var _visualTick = -1;
     var _schedTimer = null;
+    // 待创建节点的音符队列与分片定时器: 高密度 tick 的音符分多批交给引擎,
+    // 避免单个 20ms 定时回调里连续创建数百节点把主线程卡住
+    var _noteQueue = [];
+    var _noteDrainTimer = null;
+    // 单个 tick 最多创建的声部数: 与音频引擎的同时发声上限匹配, 避免为注定被裁掉的音符建节点
+    var MAX_NOTES_PER_TICK = 128;
     // 当前 _clock 是否由处于 running 的 AudioContext 建立 (suspended 时走旧累加器)
     var _clockRunning = false;
 
@@ -332,6 +338,8 @@
     function seekToTick(tick, immediate) {
         // seek 可能跳过正在播放的音频块, 清掉所有音频轨道层避免长音频残留
         stopAllAudioClipLayers();
+        // 尚未排出的旧位置音符作废, 避免 seek 后旧音符在别处响起
+        _noteQueue.length = 0;
         // 前瞻窗口内旧位置的音符已交给音频线程, seek 时一并停掉, 避免旧位置串音
         if (state.isPlaying && window.AudioEngine && AudioEngine.stopAll) AudioEngine.stopAll();
         var totalTicks = getSongLengthTicks();
@@ -551,6 +559,104 @@
             return notesAtTick;
         }
 
+        // 前瞻路径的音符入队: 同一 tick 内相同(乐器,音高,微调,声像)的音符合并成一个声部
+        //
+        // 设计目的: 黑乐谱一个 tick 可能有成百上千音符, 逐个建节点会卡住主线程, 且同音叠加会溢出削波.
+        // 约定: 合并后力度按能量叠加 (sqrt(sum g^2), 上限 150%), 实际发声由 drainNoteQueue 分片完成.
+        function enqueueNotesAt(tick, trackByLayer, when) {
+            var notesAtTick = getNotesAtTick(tick);
+            var count = notesAtTick.length;
+            if (!count) return notesAtTick;
+            var merge = null;
+            for (var i = 0; i < count; i++) {
+                var n = notesAtTick[i];
+                var audible = true;
+                var track = trackByLayer[n.layer];
+                if (track) {
+                    audible = isTrackAudible(track);
+                }
+                if (audible && state.layerChannelMap) {
+                    var midiCh = state.layerChannelMap[n.layer];
+                    if (midiCh !== undefined && !isChannelAudible(midiCh)) {
+                        audible = false;
+                    }
+                }
+                if (!audible) continue;
+                var trackVolume = track && track.volume !== undefined ? Number(track.volume) : 100;
+                trackVolume = isFinite(trackVolume) ? Math.max(0, Math.min(100, trackVolume)) : 100;
+                var noteVelocity = n.velocity === undefined ? 100 : n.velocity;
+                var vel = noteVelocity * trackVolume / 100;
+                if (!(vel > 0)) continue;
+                if (!merge) merge = {};
+                var key = (n.instrument | 0) + '|' + (n.key | 0) + '|'
+                    + (n.pitch || 0) + '|' + (n.pan === undefined ? 50 : n.pan);
+                var job = merge[key];
+                if (job) {
+                    job.energy += vel * vel;
+                } else {
+                    merge[key] = {
+                        instrument: n.instrument,
+                        key: n.key,
+                        velocity: vel,
+                        pan: n.pan === undefined ? 50 : n.pan,
+                        pitch: n.pitch,
+                        layer: n.layer,
+                        when: when,
+                        energy: vel * vel
+                    };
+                }
+            }
+            if (!merge) return notesAtTick;
+            var jobs = [];
+            for (var k in merge) {
+                if (!Object.prototype.hasOwnProperty.call(merge, k)) continue;
+                jobs.push(merge[k]);
+            }
+            // 万音符级黑乐谱单 tick 可能有上千个不同音高: 引擎同时发声上限约 96,
+            // 多建的节点会被立刻裁掉, 白白占用主线程; 这里只保留能量最高的 128 个声部
+            if (jobs.length > MAX_NOTES_PER_TICK) {
+                jobs.sort(function(a, b) { return b.energy - a.energy; });
+                jobs.length = MAX_NOTES_PER_TICK;
+            }
+            for (var ji = 0; ji < jobs.length; ji++) {
+                var j = jobs[ji];
+                var g = Math.sqrt(j.energy);
+                if (g > 150) g = 150;
+                j.velocity = g;
+                _noteQueue.push(j);
+            }
+            if (_noteQueue.length && !_noteDrainTimer) {
+                _noteDrainTimer = setTimeout(drainNoteQueue, 0);
+            }
+            return notesAtTick;
+        }
+
+        // 分片消费音符队列: 每片最多约 5ms, 片间让出主线程, 保持界面与渲染 60FPS
+        function drainNoteQueue() {
+            _noteDrainTimer = null;
+            if (!state.isPlaying) {
+                _noteQueue.length = 0;
+                return;
+            }
+            var started = performance.now();
+            var AE = window.AudioEngine;
+            var q = _noteQueue;
+            var i = 0;
+            while (i < q.length) {
+                var j = q[i++];
+                if (AE && AE.playNote) {
+                    AE.playNote(j.instrument, j.key, j.velocity, j.pan, j.pitch, j.layer, j.when);
+                }
+                if ((i & 15) === 0 && performance.now() - started > 5) break;
+            }
+            if (i < q.length) {
+                _noteQueue = q.slice(i);
+                _noteDrainTimer = setTimeout(drainNoteQueue, 0);
+            } else {
+                q.length = 0;
+            }
+        }
+
         // 起播落在该 tick 的音频块; when 为绝对 AudioContext 秒, 省略则立即起播
         //
         // 设计目的: 音频块与音符共用同一张时刻表, 在提前窗口内一次起播, 不逐帧重复.
@@ -697,7 +803,7 @@
             while (_schedTick <= limit && tickTime(_schedTick) < horizon) {
                 var tick = _schedTick;
                 var when = tickTime(tick);
-                playNotesAt(tick, trackByLayer, when);
+                enqueueNotesAt(tick, trackByLayer, when);
                 startClipsAt(tick, when);
                 _schedLastTime = when;
                 _schedTick = tick + 1;
@@ -892,6 +998,12 @@
         if (_schedTimer) {
             clearInterval(_schedTimer);
             _schedTimer = null;
+        }
+        // 丢弃尚未创建的音符, 避免停止后仍在发声
+        _noteQueue.length = 0;
+        if (_noteDrainTimer) {
+            clearTimeout(_noteDrainTimer);
+            _noteDrainTimer = null;
         }
         if (state._playbackRAF) {
             cancelAnimationFrame(state._playbackRAF);

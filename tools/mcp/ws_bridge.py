@@ -27,9 +27,20 @@ _LOOPBACK_HOSTS = ('localhost', '127.0.0.1', '::1')
 # 官方 webnbs 部署默认允许: 页面内置的“连接本地 MCP”按钮从这些来源发起连接
 _OFFICIAL_ORIGINS = ('https://www.webnbs.com', 'https://webnbs.com')
 # 页面注入用的执行器源码: 由本地 HTTP 端点 /bridge.js 提供, 免去安装用户脚本
-_BRIDGE_JS_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-    'src', 'static', 'js', 'modules', '42-mcp-bridge.js')
+# 独立打包版放在服务目录旁; 仓库内开发时回退到主工程源码
+_BRIDGE_JS_CANDIDATES = (
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), '42-mcp-bridge.js'),
+    os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                 'src', 'static', 'js', 'modules', '42-mcp-bridge.js'),
+)
+
+
+def bridge_executor_path():
+    """Return the executor script path: packaged copy first, then the repository source."""
+    for candidate in _BRIDGE_JS_CANDIDATES:
+        if os.path.isfile(candidate):
+            return candidate
+    return _BRIDGE_JS_CANDIDATES[-1]
 
 
 def _origin_allowed(origin, allow_origins, allow_any):
@@ -286,7 +297,7 @@ class WsHub:
             writer.close()
             return
         try:
-            with open(_BRIDGE_JS_PATH, 'r', encoding='utf-8') as handle:
+            with open(bridge_executor_path(), 'r', encoding='utf-8') as handle:
                 body = handle.read().encode('utf-8')
         except Exception:
             writer.write(b'HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n')

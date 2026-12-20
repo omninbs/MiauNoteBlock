@@ -20,7 +20,7 @@ import urllib.request
 
 from mcp.server.mcpserver import MCPServer
 
-from ws_bridge import WsHub
+from ws_bridge import WsHub, bridge_executor_path
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BASE_URL = os.environ.get('NOTEBLOCKWEB_URL', 'http://127.0.0.1:8000')
@@ -102,7 +102,7 @@ async def get_bridge_snippet(origin: str | None = None):
     """
     if HUB is None:
         return 'local WebSocket bridge is disabled (--no-ws)'
-    executor_path = os.path.join(REPO_ROOT, 'src', 'static', 'js', 'modules', '42-mcp-bridge.js')
+    executor_path = bridge_executor_path()
     try:
         with open(executor_path, 'r', encoding='utf-8') as handle:
             executor = handle.read()

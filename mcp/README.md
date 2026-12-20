@@ -1,0 +1,110 @@
+# MiauNoteBlock MCP 工具（本地直连版）
+
+让 AI 客户端（Trae、Claude Desktop、Cursor 等）通过 MCP 工具实时控制
+`https://www.webnbs.com` 里打开的 MiauNoteBlock 编辑器，辅助编曲。
+不需要自己部署服务器，歌曲数据不经过第三方服务器。
+
+本目录就是完整的独立工具包，既可直接使用仓库里的 `mcp/`，也可单独打包分发。
+
+## 环境要求
+
+- Python 3.10 及以上（开发与测试环境为 Python 3.14）
+- 浏览器：Edge / Chrome（推荐 Chromium 内核）
+- 支持 stdio 的 MCP 客户端
+
+## 快速开始
+
+1. 让 Python 自动安装依赖（首次需要联网；在仓库根目录运行用 `python mcp/start_mcp.py`，
+   解压独立包后在包目录内运行 `python start_mcp.py`）：
+
+   ```bat
+   python mcp/start_mcp.py --install-only
+   ```
+
+   也可以跳过这一步：直接启动时若缺少 `mcp` 包，启动器会自动执行
+   `pip install -r requirements.txt`（安装日志输出到 stderr，不会破坏 MCP 协议）。
+
+2. 在 AI 客户端的 MCP 配置中添加（以 Trae 的 `mcp.json` 为例；请把路径换成
+   `start_mcp.py` 所在的实际位置）：
+
+   ```json
+   {
+     "mcpServers": {
+       "noteblockweb": {
+         "command": "python",
+         "args": ["D:\\path\\to\\mcp\\start_mcp.py"]
+       }
+     }
+   }
+   ```
+
+   Windows 建议把 `command` 写成 Python 的绝对路径（例如
+   `C:\\Users\\你的用户名\\AppData\\Local\\Programs\\Python\\Python312\\python.exe`），
+   避免客户端环境找不到 `python`。
+   也可以把 `command` 写成 `mcp/run_mcp.cmd`（自动寻找 `python`，找不到时用 `py -3`）。
+
+3. 打开 `https://www.webnbs.com/`，进入 **设置 → 通用 → 本地 MCP**，
+   点击「连接本地 MCP」，连接状态变为「已连接本地 MCP」即可。
+4. 在 AI 对话里调用 `bridge_status`，`localWebSocket.connected` 为 `1` 表示已连通；
+   之后即可使用 `get_state`、`get_notes`、`add_note`、`add_chord_progression`、`export_nbs`
+   等全部工具。
+
+## 连接不上时
+
+- 新版 Edge / Chrome 的 **Local Network Access** 检查可能直接拦截公网页面访问 `127.0.0.1`
+  而不弹出授权框。最稳妥的做法：给浏览器快捷方式的目标后面加
+  `--disable-features=LocalNetworkAccessChecks` 后用它打开网页；
+  若你的浏览器版本提供站点权限，也可以在站点设置里允许 `https://www.webnbs.com` 的
+  「本地网络访问」。
+- 确认本地 MCP 进程已启动（AI 客户端已拉起 `start_mcp.py`），且网页设置里点击了「连接本地 MCP」。
+- 自定义端口：MCP 启动参数加 `--ws-port 17891`，网页地址对应加
+  `?mcp=ws://127.0.0.1:17891`（默认 17890 时无需添加）。
+- 其他域名的部署：启动参数加 `--allow-origin https://你的域名`
+  （默认已允许 `https://www.webnbs.com`、`https://webnbs.com` 与回环地址）。
+
+## 命令行参数
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--ws-port` | `17890` | 本地 WebSocket 端口，与网页 `?mcp=` 参数一致 |
+| `--ws-host` | `127.0.0.1` | 本地 WebSocket 监听地址 |
+| `--ws-token` | 空 | 可选共享令牌，要求页面 hello 时携带 |
+| `--allow-origin` | 官方域名 + 回环 | 额外允许的页面来源，可重复 |
+| `--allow-any-origin` | 关闭 | 接受任意页面来源（不推荐） |
+| `--url` / `--token` | `http://127.0.0.1:8000` / 空 | 自托管服务器的 HTTP 桥接回退地址与令牌 |
+| `--no-ws` | 关闭 | 关闭本地 WebSocket，只用 HTTP 桥接 |
+
+## 工具一览
+
+- **查询**：`bridge_status` `get_bridge_snippet` `get_state` `get_notes` `get_layers`
+  `get_instruments` `get_selection` `get_playback` `get_view` `analyze_song`
+- **歌曲**：`new_song` `set_song_meta` `set_tempo` `load_nbs` `export_nbs` `export_json`
+  `undo` `redo` `clear_notes` `save_local`
+- **音符编辑**：`add_note` `add_notes` `remove_notes` `update_notes` `move_notes`
+  `transpose_notes` `copy_paste_notes` `duplicate_range` `quantize_notes` `humanize_notes`
+  `swing_notes` `scale_velocity` `set_pan` `remove_duplicate_notes` `select_notes`
+  `select_all` `clear_selection` `delete_selected`
+- **轨道**：`add_layer` `remove_layer` `set_layer` `clear_layer` `move_layer`
+- **播放 / 视图**：`play` `pause` `stop` `seek` `switch_view` `set_instrument` `set_tool` `show_toast`
+- **内置功能**：`sustain_fill` `clear_sustain` `arpeggio_tracks` `transpose_to_octave_range`
+  `range_process` `remove_empty_tracks` `compress_song` `scale_timing`
+- **编曲生成**：`add_chord` `add_arpeggio` `add_scale_run` `add_drum_pattern`
+  `add_bassline` `add_chord_progression` `add_melody`
+
+音高支持 `key`（NBS 键位 0–87）、`midi`（实际 MIDI 音高）与 `note`（如 `C4`、`F#3`）；
+乐器支持编号（0–19）或名称（`harp`、`bass`、`flute`、`pling` 等）。
+
+## 文件说明
+
+| 文件 | 说明 |
+| --- | --- |
+| `server.py` | MCP stdio 服务端，注册全部工具 |
+| `ws_bridge.py` | 本地 WebSocket 服务（纯标准库实现） |
+| `start_mcp.py` | 启动器：缺少依赖时自动安装，然后启动服务 |
+| `requirements.txt` | Python 依赖（`mcp>=2.0.0`） |
+| `run_mcp.cmd` / `run_mcp.sh` | Windows / macOS·Linux 启动脚本 |
+| `loader.js` | 备用控制台注入片段（页面尚未更新时使用） |
+
+> 页面执行器源码位于主仓库 `src/static/js/modules/42-mcp-bridge.js`；
+> 单独打包时会把该文件复制到包内 `42-mcp-bridge.js`，供 `/bridge.js` 与
+> `get_bridge_snippet` 使用。

@@ -284,6 +284,15 @@ window.addEventListener('message', async (e) => {
 
 > File System Access API is currently available only in desktop Chromium-based browsers. Other browsers fall back to read-only or download according to `fallback`. Use HTTPS for cross-origin embedding and always validate `event.origin`. The server does not send `X-Frame-Options` by default, so embedding works out of the box; if you use a reverse proxy or custom CSP, allow `frame-ancestors`.
 
+## 🔌 MCP: Let AI Arrange With You
+
+The project ships a standalone **MCP (Model Context Protocol) tool** in [`mcp/`](./mcp/README.md). It lets AI clients (Trae, Claude Desktop, Cursor, …) drive the editor opened in your browser: inspect the song, add/edit/remove notes, generate chords, arpeggios, drums and basslines, run sustain fill and song compression, import/export `.nbs`, and more — 66 tools in total.
+
+- **Local direct connection, no self-hosted server**: open **Settings → General → Local MCP** in the editor and click "Connect local MCP". The page connects to the local MCP process over `ws://127.0.0.1:17890`; song data never passes through a third-party server.
+- **One-command start**: `python mcp/start_mcp.py` auto-installs the `mcp` dependency on first run; `mcp/run_mcp.cmd` (Windows) and `mcp/run_mcp.sh` (macOS / Linux) are also available.
+- **Connect your AI client**: add `"command": "python"` and `"args": ["<repo path>/mcp/start_mcp.py"]` to your MCP configuration.
+- See [`mcp/README.md`](./mcp/README.md) for full configuration, port options and browser local-network permission notes.
+
 ## 👥 Contributing
 
 Contributions of any size are welcome—reporting bugs, fixing translations, adding features, or suggesting designs.

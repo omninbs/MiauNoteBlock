@@ -284,6 +284,15 @@ window.addEventListener('message', async (e) => {
 
 > File System Access API 目前仅桌面 Chromium 系支持；其他浏览器会按 `fallback` 切换为只读或下载。跨域嵌入请使用 HTTPS，并始终校验 `event.origin`。服务端默认不发送 `X-Frame-Options`，可直接嵌入；若使用反向代理或自定义 CSP，请允许 `frame-ancestors`。
 
+## 🔌 MCP：让 AI 帮你编曲
+
+项目自带独立的 **MCP（Model Context Protocol）工具**，位于 [`mcp/`](./mcp/README.md)，可以让 AI 客户端（Trae、Claude Desktop、Cursor 等）直接操作网页里打开的编辑器：查询歌曲、增删改音符、生成和弦 / 琶音 / 鼓点 / 贝斯、执行延音填充与歌曲压缩、导入导出 `.nbs` 等，共 66 个工具。
+
+- **本地直连，无需自建服务器**：在编辑器里打开 **设置 → 通用 → 本地 MCP**，点击「连接本地 MCP」，页面通过 `ws://127.0.0.1:17890` 连到你本机的 MCP 进程，歌曲数据不经过任何第三方服务器。
+- **一键启动**：`python mcp/start_mcp.py`，首次运行会自动安装 `mcp` 依赖；也可以用 `mcp/run_mcp.cmd`（Windows）或 `mcp/run_mcp.sh`（macOS / Linux）。
+- **接入 AI 客户端**：在 MCP 配置中添加 `"command": "python"`、`"args": ["<项目路径>/mcp/start_mcp.py"]`。
+- 详细配置、端口参数、浏览器本地网络授权说明见 [`mcp/README.md`](./mcp/README.md)。
+
 ## 👥 参与贡献
 
 欢迎任何规模的贡献——报 Bug、修翻译、加功能、提设计建议都行。

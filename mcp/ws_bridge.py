@@ -27,11 +27,11 @@ _LOOPBACK_HOSTS = ('localhost', '127.0.0.1', '::1')
 # 官方 webnbs 部署默认允许: 页面内置的“连接本地 MCP”按钮从这些来源发起连接
 _OFFICIAL_ORIGINS = ('https://www.webnbs.com', 'https://webnbs.com')
 # 页面注入用的执行器源码: 由本地 HTTP 端点 /bridge.js 提供, 免去安装用户脚本
-# 独立打包版放在服务目录旁; 仓库内开发时回退到主工程源码
+# 独立打包版放在服务目录旁; 仓库内 mcp/ 目录开发时回退到主工程源码
+_HERE = os.path.dirname(os.path.abspath(__file__))
 _BRIDGE_JS_CANDIDATES = (
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), '42-mcp-bridge.js'),
-    os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                 'src', 'static', 'js', 'modules', '42-mcp-bridge.js'),
+    os.path.join(_HERE, '42-mcp-bridge.js'),
+    os.path.join(os.path.dirname(_HERE), 'src', 'static', 'js', 'modules', '42-mcp-bridge.js'),
 )
 
 

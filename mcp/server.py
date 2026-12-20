@@ -2,13 +2,13 @@
 MiauNoteBlock MCP server.
 
 Design purpose: expose the live editor's composition capabilities as MCP tools so an AI
-client can assist the user in real time. This process is a thin stdio MCP layer; every
-editor tool is forwarded over HTTP to the FastAPI bridge (server/mcp_bridge.py), which
-relays it to the browser page that is currently open.
+client can assist the user in real time. This process is a thin stdio MCP layer; editor
+commands reach the page over the local WebSocket bridge, with the FastAPI HTTP bridge
+(server/mcp_bridge.py) as a fallback for self-hosted deployments.
 
-Contract: run with `python tools/mcp/server.py`; the editor server URL comes from --url or
-NOTEBLOCKWEB_URL (default http://127.0.0.1:8000), and the optional access token from
---token or NOTEBLOCKWEB_MCP_TOKEN. Requires the `mcp` package (see requirements.txt).
+Contract: run with `python mcp/start_mcp.py` (auto-installs dependencies) or
+`python mcp/server.py`; the HTTP fallback URL comes from --url or NOTEBLOCKWEB_URL
+(default http://127.0.0.1:8000), and its token from --token or NOTEBLOCKWEB_MCP_TOKEN.
 """
 import argparse
 import asyncio
@@ -22,7 +22,6 @@ from mcp.server.mcpserver import MCPServer
 
 from ws_bridge import WsHub, bridge_executor_path
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BASE_URL = os.environ.get('NOTEBLOCKWEB_URL', 'http://127.0.0.1:8000')
 TOKEN = os.environ.get('NOTEBLOCKWEB_MCP_TOKEN', '')
 HUB = None

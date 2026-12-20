@@ -33,3 +33,14 @@ config.yaml.bak
 
 # Python 虚拟环境 (音色分析脚本依赖: torch/transformers)
 tools/.venv/
+
+# MCP 运行日志、打包压缩包与生成的用户脚本不入库
+*.log
+*.zip
+*.user.js
+mcp/startup.log
+
+# 常见系统垃圾文件
+.DS_Store
+Thumbs.db
+desktop.ini

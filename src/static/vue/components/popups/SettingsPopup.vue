@@ -80,6 +80,23 @@
                                 <span class="settings-hint">音色库状态: <span id="settings-midi-sf-status">未下载</span></span>
                             </div>
                         </div>
+                        <!-- ===== 本地 MCP 连接 ===== -->
+                        <div class="settings-group" id="settings-mcp-group">
+                            <div class="settings-group-title">本地 MCP</div>
+                            <div class="settings-row">
+                                <span class="settings-hint">连接本机的 AI 工具（MCP），连接后 AI 可通过工具读取并编辑当前歌曲。</span>
+                            </div>
+                            <div class="settings-row settings-btn-row">
+                                <button id="settings-mcp-connect-btn" class="popup-btn settings-action-btn">连接本地 MCP</button>
+                                <button id="settings-mcp-disconnect-btn" class="popup-btn settings-action-btn" style="display:none;">断开连接</button>
+                            </div>
+                            <div class="settings-row">
+                                <span class="settings-hint">连接状态: <span id="settings-mcp-status">未连接</span></span>
+                            </div>
+                            <div class="settings-row" id="settings-mcp-message-row" style="display:none;">
+                                <span class="settings-hint" id="settings-mcp-message"></span>
+                            </div>
+                        </div>
                     </div>
                     <!-- ===== 编辑器: NBS 钢琴卷帘相关 ===== -->
                     <div class="settings-tab-panel" id="settings-tab-editor">

@@ -2,7 +2,7 @@
    用途: 让本地 MCP 服务驱动当前打开的编辑器, 供 AI 辅助编曲。支持两种传输:
          同源 HTTP 长轮询 (自托管服务器插件) 与本地 WebSocket 直连 (任意部署页面主动连接)。
    约定: 暴露 N.mcpBridge.start()/stop()/startSocket(url, token)/mountLocalButton(); 由 main.js
-         在初始化完成后调用, 不自动启动。页面内置的“连接本地 MCP”按钮在点击时发起
+         在初始化完成后调用, 不自动启动。设置面板里的“连接本地 MCP”按钮在点击时发起
          WebSocket, 属于用户手势, 浏览器才会弹出本地网络访问授权。 */
 (function (N) {
     'use strict';
@@ -25,14 +25,16 @@
     var wsUrl = '';
     var wsToken = '';
 
-    // 页面内置本地连接入口: 默认地址、授权记忆标记与悬浮按钮句柄
+    // 设置面板内置本地连接入口: 默认地址、授权记忆标记与控件句柄
     var LOCAL_WS_URL = 'ws://127.0.0.1:17890';
     var LOCAL_FLAG_KEY = 'webnbs_mcp_local';
-    var localButton = null;
-    var localButtonText = null;
-    var localDot = null;
-    var localTimer = null;
-    var localLastConnected = null;
+    var localControls = null;
+    var localBindTimer = null;
+    var localStatusTimer = null;
+    var localConnectTimer = null;
+    var localLastText = '';
+    var localClickHandler = null;
+    var localDisconnectHandler = null;
 
     // ============ 乐器与音高常量 ============
 
@@ -1875,6 +1877,9 @@
             retryDelay = 1000;
             lastError = '';
             setLocalFlag();
+            if (localConnectTimer) { clearTimeout(localConnectTimer); localConnectTimer = null; }
+            setLocalMessage('');
+            refreshLocalControls();
             sendSocket({
                 type: 'hello', token: wsToken,
                 info: { url: location.href, title: document.title, userAgent: navigator.userAgent }
@@ -1895,6 +1900,7 @@
         };
         ws.onclose = function () {
             ws = null;
+            refreshLocalControls();
             if (active && socketMode) scheduleSocketRetry();
         };
         ws.onerror = function () {
@@ -1939,7 +1945,7 @@
         }
     }
 
-    // ============ 页面内置本地连接入口 ============
+    // ============ 设置面板内置本地连接入口 ============
 
     function localText(text) {
         return N.i18nText ? N.i18nText(text) : text;
@@ -1962,85 +1968,128 @@
         return LOCAL_WS_URL;
     }
 
+    function setLocalStatusText(text) {
+        if (!localControls || !localControls.status) return;
+        var translated = localText(text);
+        if (localLastText !== translated) {
+            localLastText = translated;
+            localControls.status.textContent = translated;
+        }
+    }
+
+    function setLocalMessage(text) {
+        if (!localControls || !localControls.message || !localControls.messageRow) return;
+        var translated = text ? localText(text) : '';
+        if (localControls.message.textContent !== translated) localControls.message.textContent = translated;
+        var display = translated ? '' : 'none';
+        if (localControls.messageRow.style.display !== display) localControls.messageRow.style.display = display;
+    }
+
+    function refreshLocalControls() {
+        if (!localControls) return;
+        var connected = socketOpen();
+        var connecting = !!(socketMode && ws && ws.readyState === 0);
+        if (connected) setLocalStatusText('已连接本地 MCP');
+        else if (connecting) setLocalStatusText('正在连接本地 MCP…');
+        else setLocalStatusText('未连接');
+        var showDisconnect = !!(active && socketMode);
+        if (localControls.connect) {
+            var connectDisplay = connected ? 'none' : '';
+            if (localControls.connect.style.display !== connectDisplay) localControls.connect.style.display = connectDisplay;
+        }
+        if (localControls.disconnect) {
+            var disconnectDisplay = showDisconnect ? '' : 'none';
+            if (localControls.disconnect.style.display !== disconnectDisplay) localControls.disconnect.style.display = disconnectDisplay;
+        }
+    }
+
     function connectLocal() {
         if (socketOpen()) return;
+        setLocalMessage('');
         try {
             startSocket(resolveLocalWsUrl(), wsToken);
         } catch (e) {
             lastError = (e && e.message) ? e.message : String(e);
         }
-        refreshLocalButton();
+        refreshLocalControls();
+        if (localConnectTimer) clearTimeout(localConnectTimer);
+        localConnectTimer = setTimeout(function () {
+            localConnectTimer = null;
+            if (socketOpen()) return;
+            setLocalMessage('连接失败：请确认本机 MCP 已启动，并允许此站点访问本地网络；若浏览器没有弹出授权提示，可在站点设置中允许“本地网络访问”，或用 --disable-features=LocalNetworkAccessChecks 参数启动浏览器。');
+            refreshLocalControls();
+        }, 3500);
     }
 
-    function refreshLocalButton() {
-        if (!localButton) return;
-        var connected = socketOpen();
-        var connecting = !!(socketMode && ws && ws.readyState === 0);
-        var text;
-        if (connected) text = localText('已连接本地 MCP');
-        else if (connecting) text = localText('正在连接本地 MCP…');
-        else text = localText('连接本地 MCP');
-        if (localButtonText && localButtonText.textContent !== text) localButtonText.textContent = text;
-        if (localLastConnected !== connected) {
-            localLastConnected = connected;
-            localButton.style.borderColor = connected
-                ? 'var(--accent-green, #51cf66)'
-                : 'var(--ctrl-stroke-secondary, rgba(255,255,255,0.12))';
-            localButton.style.color = connected
-                ? 'var(--accent-green, #51cf66)'
-                : 'var(--text-primary, rgba(255,255,255,0.96))';
-        }
-        if (localDot) {
-            localDot.style.background = connected
-                ? 'var(--accent-green, #51cf66)'
-                : (connecting ? 'var(--accent, #4cc2ff)' : 'var(--text-tertiary, rgba(255,255,255,0.52))');
-        }
+    function disconnectLocal() {
+        stop();
+        if (localConnectTimer) { clearTimeout(localConnectTimer); localConnectTimer = null; }
+        setLocalMessage('');
+        refreshLocalControls();
     }
 
-    // 挂载“连接本地 MCP”悬浮按钮: 点击在用户手势内发生, 浏览器才会弹出本地网络访问授权
-    function mountLocalButton() {
-        if (localButton || typeof document === 'undefined' || !document.documentElement) return;
-        var btn = document.createElement('button');
-        btn.id = 'mcp-local-button';
-        btn.type = 'button';
-        btn.title = localText('点击连接本地 AI 工具，首次需要允许访问本地网络');
-        btn.style.cssText = [
-            'position:fixed', 'right:16px', 'bottom:16px', 'z-index:2147483640',
-            'display:inline-flex', 'align-items:center', 'gap:6px',
-            'padding:6px 12px', 'border-radius:8px',
-            'border:1px solid var(--ctrl-stroke-secondary, rgba(255,255,255,0.12))',
-            'background:var(--mica-acrylic, rgba(44,44,46,0.9))',
-            'color:var(--text-primary, rgba(255,255,255,0.96))',
-            'font:12px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif',
-            'cursor:pointer', 'user-select:none', 'backdrop-filter:blur(12px)'
-        ].join(';') + ';';
-        var dot = document.createElement('span');
-        dot.style.cssText = 'display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--text-tertiary, rgba(255,255,255,0.52));';
-        var text = document.createElement('span');
-        text.textContent = localText('连接本地 MCP');
-        btn.appendChild(dot);
-        btn.appendChild(text);
-        btn.addEventListener('click', connectLocal);
-        document.documentElement.appendChild(btn);
-        localButton = btn;
-        localButtonText = text;
-        localDot = dot;
-        localLastConnected = null;
-        refreshLocalButton();
-        localTimer = setInterval(refreshLocalButton, 500);
+    function bindLocalControls() {
+        if (localControls || typeof document === 'undefined') return false;
+        var connectBtn = document.getElementById('settings-mcp-connect-btn');
+        var disconnectBtn = document.getElementById('settings-mcp-disconnect-btn');
+        var status = document.getElementById('settings-mcp-status');
+        if (!connectBtn || !status) return false;
+        localControls = {
+            connect: connectBtn,
+            disconnect: disconnectBtn,
+            status: status,
+            message: document.getElementById('settings-mcp-message'),
+            messageRow: document.getElementById('settings-mcp-message-row')
+        };
+        localClickHandler = connectLocal;
+        localDisconnectHandler = disconnectLocal;
+        connectBtn.addEventListener('click', localClickHandler);
+        if (disconnectBtn) disconnectBtn.addEventListener('click', localDisconnectHandler);
+        // 按钮文字经 i18nText 设置, 其它语言下正确显示
+        var connectLabel = localText('连接本地 MCP');
+        if (connectBtn.textContent !== connectLabel) connectBtn.textContent = connectLabel;
+        if (disconnectBtn) {
+            var disconnectLabel = localText('断开连接');
+            if (disconnectBtn.textContent !== disconnectLabel) disconnectBtn.textContent = disconnectLabel;
+        }
+        localLastText = '';
+        refreshLocalControls();
+        if (localStatusTimer) clearInterval(localStatusTimer);
+        localStatusTimer = setInterval(refreshLocalControls, 500);
         if (hasLocalFlag()) {
             setTimeout(function () {
-                if (localButton && !socketOpen() && !(socketMode && ws && ws.readyState === 0)) connectLocal();
+                if (localControls && !socketOpen() && !(socketMode && ws && ws.readyState === 0)) connectLocal();
             }, 600);
         }
+        return true;
+    }
+
+    // 设置弹窗由 Vue 渲染, 可能晚于 main.js 初始化: 轮询等待控件出现后绑定
+    function mountLocalButton() {
+        if (bindLocalControls()) return;
+        if (localBindTimer) return;
+        var tries = 0;
+        localBindTimer = setInterval(function () {
+            tries++;
+            if (bindLocalControls()) {
+                clearInterval(localBindTimer);
+                localBindTimer = null;
+            } else if (tries > 200) {
+                clearInterval(localBindTimer);
+                localBindTimer = null;
+            }
+        }, 300);
     }
 
     function unmountLocalButton() {
-        if (localTimer) { clearInterval(localTimer); localTimer = null; }
-        if (localButton && localButton.parentNode) localButton.parentNode.removeChild(localButton);
-        localButton = null;
-        localButtonText = null;
-        localDot = null;
+        if (localBindTimer) { clearInterval(localBindTimer); localBindTimer = null; }
+        if (localStatusTimer) { clearInterval(localStatusTimer); localStatusTimer = null; }
+        if (localConnectTimer) { clearTimeout(localConnectTimer); localConnectTimer = null; }
+        if (localControls) {
+            if (localControls.connect) localControls.connect.removeEventListener('click', localClickHandler);
+            if (localControls.disconnect) localControls.disconnect.removeEventListener('click', localDisconnectHandler);
+        }
+        localControls = null;
     }
 
     N.mcpBridge = {

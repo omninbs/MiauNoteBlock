@@ -5041,60 +5041,97 @@
     }
 
     // MCP 本地连接按钮文案
+    // MCP 本地连接按钮与设置面板文案
     var _mcpBridgeI18n = {
         'en-US': {
             '连接本地 MCP': 'Connect local MCP',
             '正在连接本地 MCP…': 'Connecting to local MCP…',
             '已连接本地 MCP': 'Local MCP connected',
-            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Connect to the local AI tool. Local network access permission is required the first time.'
+            '本地 MCP': 'Local MCP',
+            '连接本机的 AI 工具（MCP），连接后 AI 可通过工具读取并编辑当前歌曲。': 'Connect to the local AI tool (MCP). Once connected, the AI can read and edit the current song with tools.',
+            '断开连接': 'Disconnect',
+            '连接状态:': 'Connection status:',
+            '连接失败：请确认本机 MCP 已启动，并允许此站点访问本地网络；若浏览器没有弹出授权提示，可在站点设置中允许“本地网络访问”，或用 --disable-features=LocalNetworkAccessChecks 参数启动浏览器。': 'Connection failed: make sure the local MCP process is running and allow this site to access the local network. If the browser shows no permission prompt, allow "Local network access" in the site settings, or start the browser with --disable-features=LocalNetworkAccessChecks.'
         },
         'pt-BR': {
             '连接本地 MCP': 'Conectar ao MCP local',
             '正在连接本地 MCP…': 'Conectando ao MCP local…',
             '已连接本地 MCP': 'MCP local conectado',
-            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Conecte à ferramenta de IA local. Na primeira vez é preciso permitir o acesso à rede local.'
+            '本地 MCP': 'MCP local',
+            '连接本机的 AI 工具（MCP），连接后 AI 可通过工具读取并编辑当前歌曲。': 'Conecte à ferramenta de IA local (MCP). Depois de conectada, a IA pode ler e editar a música atual com ferramentas.',
+            '断开连接': 'Desconectar',
+            '连接状态:': 'Status da conexão:',
+            '连接失败：请确认本机 MCP 已启动，并允许此站点访问本地网络；若浏览器没有弹出授权提示，可在站点设置中允许“本地网络访问”，或用 --disable-features=LocalNetworkAccessChecks 参数启动浏览器。': 'Falha na conexão: confirme se o MCP local está em execução e permita que este site acesse a rede local. Se o navegador não exibir um pedido de permissão, permita "Acesso à rede local" nas configurações do site ou inicie o navegador com --disable-features=LocalNetworkAccessChecks.'
         },
         'id-ID': {
             '连接本地 MCP': 'Hubungkan MCP lokal',
             '正在连接本地 MCP…': 'Menghubungkan ke MCP lokal…',
             '已连接本地 MCP': 'MCP lokal terhubung',
-            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Hubungkan ke alat AI lokal. Izin akses jaringan lokal diperlukan saat pertama kali.'
+            '本地 MCP': 'MCP lokal',
+            '连接本机的 AI 工具（MCP），连接后 AI 可通过工具读取并编辑当前歌曲。': 'Hubungkan ke alat AI lokal (MCP). Setelah terhubung, AI dapat membaca dan mengedit lagu saat ini dengan alat.',
+            '断开连接': 'Putuskan koneksi',
+            '连接状态:': 'Status koneksi:',
+            '连接失败：请确认本机 MCP 已启动，并允许此站点访问本地网络；若浏览器没有弹出授权提示，可在站点设置中允许“本地网络访问”，或用 --disable-features=LocalNetworkAccessChecks 参数启动浏览器。': 'Koneksi gagal: pastikan MCP lokal sudah berjalan dan izinkan situs ini mengakses jaringan lokal. Jika browser tidak menampilkan permintaan izin, izinkan "Akses jaringan lokal" di pengaturan situs, atau jalankan browser dengan --disable-features=LocalNetworkAccessChecks.'
         },
         'ja-JP': {
             '连接本地 MCP': 'ローカル MCP に接続',
             '正在连接本地 MCP…': 'ローカル MCP に接続中…',
             '已连接本地 MCP': 'ローカル MCP に接続済み',
-            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'ローカル AI ツールに接続します。初回はローカルネットワークへのアクセス許可が必要です。'
+            '本地 MCP': 'ローカル MCP',
+            '连接本机的 AI 工具（MCP），连接后 AI 可通过工具读取并编辑当前歌曲。': 'ローカル AI ツール（MCP）に接続します。接続後、AI はツールで現在の曲を読み取り・編集できます。',
+            '断开连接': '切断',
+            '连接状态:': '接続状態:',
+            '连接失败：请确认本机 MCP 已启动，并允许此站点访问本地网络；若浏览器没有弹出授权提示，可在站点设置中允许“本地网络访问”，或用 --disable-features=LocalNetworkAccessChecks 参数启动浏览器。': '接続に失敗しました：ローカル MCP が起動しているか確認し、このサイトにローカルネットワークへのアクセスを許可してください。ブラウザに許可のダイアログが表示されない場合は、サイト設定で「ローカルネットワークへのアクセス」を許可するか、--disable-features=LocalNetworkAccessChecks を付けてブラウザを起動してください。'
         },
         'ko-KR': {
             '连接本地 MCP': '로컬 MCP 연결',
             '正在连接本地 MCP…': '로컬 MCP 연결 중…',
             '已连接本地 MCP': '로컬 MCP 연결됨',
-            '点击连接本地 AI 工具，首次需要允许访问本地网络': '로컬 AI 도구에 연결합니다. 처음에는 로컬 네트워크 접근 권한이 필요합니다.'
+            '本地 MCP': '로컬 MCP',
+            '连接本机的 AI 工具（MCP），连接后 AI 可通过工具读取并编辑当前歌曲。': '로컬 AI 도구(MCP)에 연결합니다. 연결되면 AI가 도구로 현재 곡을 읽고 편집할 수 있습니다.',
+            '断开连接': '연결 끊기',
+            '连接状态:': '연결 상태:',
+            '连接失败：请确认本机 MCP 已启动，并允许此站点访问本地网络；若浏览器没有弹出授权提示，可在站点设置中允许“本地网络访问”，或用 --disable-features=LocalNetworkAccessChecks 参数启动浏览器。': '연결에 실패했습니다: 로컬 MCP가 실행 중인지 확인하고 이 사이트의 로컬 네트워크 접근을 허용하세요. 브라우저에 권한 창이 뜨지 않으면 사이트 설정에서 "로컬 네트워크 접근"을 허용하거나 --disable-features=LocalNetworkAccessChecks 옵션으로 브라우저를 실행하세요.'
         },
         'es-ES': {
             '连接本地 MCP': 'Conectar MCP local',
             '正在连接本地 MCP…': 'Conectando a MCP local…',
             '已连接本地 MCP': 'MCP local conectado',
-            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Conecta con la herramienta de IA local. La primera vez hay que permitir el acceso a la red local.'
+            '本地 MCP': 'MCP local',
+            '连接本机的 AI 工具（MCP），连接后 AI 可通过工具读取并编辑当前歌曲。': 'Conecta con la herramienta de IA local (MCP). Tras conectar, la IA puede leer y editar la canción actual mediante herramientas.',
+            '断开连接': 'Desconectar',
+            '连接状态:': 'Estado de conexión:',
+            '连接失败：请确认本机 MCP 已启动，并允许此站点访问本地网络；若浏览器没有弹出授权提示，可在站点设置中允许“本地网络访问”，或用 --disable-features=LocalNetworkAccessChecks 参数启动浏览器。': 'Error de conexión: comprueba que el MCP local esté iniciado y permite que este sitio acceda a la red local. Si el navegador no muestra ningún aviso, permite "Acceso a la red local" en los ajustes del sitio o inicia el navegador con --disable-features=LocalNetworkAccessChecks.'
         },
         'ru-RU': {
             '连接本地 MCP': 'Подключить локальный MCP',
             '正在连接本地 MCP…': 'Подключение к локальному MCP…',
             '已连接本地 MCP': 'Локальный MCP подключён',
-            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Подключение к локальному ИИ-инструменту. При первом запуске нужно разрешить доступ к локальной сети.'
+            '本地 MCP': 'Локальный MCP',
+            '连接本机的 AI 工具（MCP），连接后 AI 可通过工具读取并编辑当前歌曲。': 'Подключение к локальному ИИ-инструменту (MCP). После подключения ИИ может читать и редактировать текущую песню с помощью инструментов.',
+            '断开连接': 'Отключить',
+            '连接状态:': 'Состояние подключения:',
+            '连接失败：请确认本机 MCP 已启动，并允许此站点访问本地网络；若浏览器没有弹出授权提示，可在站点设置中允许“本地网络访问”，或用 --disable-features=LocalNetworkAccessChecks 参数启动浏览器。': 'Ошибка подключения: убедитесь, что локальный MCP запущен, и разрешите этому сайту доступ к локальной сети. Если браузер не показывает запрос разрешения, разрешите «Доступ к локальной сети» в настройках сайта или запустите браузер с --disable-features=LocalNetworkAccessChecks.'
         },
         'de-DE': {
             '连接本地 MCP': 'Lokalen MCP verbinden',
             '正在连接本地 MCP…': 'Verbinde mit lokalem MCP…',
             '已连接本地 MCP': 'Lokaler MCP verbunden',
-            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Mit dem lokalen KI-Tool verbinden. Beim ersten Mal ist die Erlaubnis für lokalen Netzwerkzugriff nötig.'
+            '本地 MCP': 'Lokaler MCP',
+            '连接本机的 AI 工具（MCP），连接后 AI 可通过工具读取并编辑当前歌曲。': 'Mit dem lokalen KI-Tool (MCP) verbinden. Nach dem Verbinden kann die KI den aktuellen Song mit Werkzeugen lesen und bearbeiten.',
+            '断开连接': 'Trennen',
+            '连接状态:': 'Verbindungsstatus:',
+            '连接失败：请确认本机 MCP 已启动，并允许此站点访问本地网络；若浏览器没有弹出授权提示，可在站点设置中允许“本地网络访问”，或用 --disable-features=LocalNetworkAccessChecks 参数启动浏览器。': 'Verbindung fehlgeschlagen: Stelle sicher, dass der lokale MCP läuft, und erlaube dieser Website den Zugriff auf das lokale Netzwerk. Wenn der Browser keine Abfrage anzeigt, erlaube „Lokaler Netzwerkzugriff“ in den Website-Einstellungen oder starte den Browser mit --disable-features=LocalNetworkAccessChecks.'
         },
         'fr-FR': {
             '连接本地 MCP': 'Connecter le MCP local',
             '正在连接本地 MCP…': 'Connexion au MCP local…',
             '已连接本地 MCP': 'MCP local connecté',
-            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Connecte à l’outil IA local. Une autorisation d’accès au réseau local est requise la première fois.'
+            '本地 MCP': 'MCP local',
+            '连接本机的 AI 工具（MCP），连接后 AI 可通过工具读取并编辑当前歌曲。': 'Connecte à l’outil IA local (MCP). Une fois connecté, l’IA peut lire et modifier le morceau actuel avec des outils.',
+            '断开连接': 'Déconnecter',
+            '连接状态:': 'État de la connexion :',
+            '连接失败：请确认本机 MCP 已启动，并允许此站点访问本地网络；若浏览器没有弹出授权提示，可在站点设置中允许“本地网络访问”，或用 --disable-features=LocalNetworkAccessChecks 参数启动浏览器。': 'Échec de la connexion : vérifie que le MCP local est lancé et autorise ce site à accéder au réseau local. Si le navigateur n’affiche aucune demande, autorise « Accès au réseau local » dans les paramètres du site ou lance le navigateur avec --disable-features=LocalNetworkAccessChecks.'
         }
     };
     for (_nl in _mcpBridgeI18n) {

@@ -1,8 +1,9 @@
 /* 42-mcp-bridge.js — MCP 实时桥接
    用途: 让本地 MCP 服务驱动当前打开的编辑器, 供 AI 辅助编曲。支持两种传输:
          同源 HTTP 长轮询 (自托管服务器插件) 与本地 WebSocket 直连 (任意部署页面主动连接)。
-   约定: 暴露 N.mcpBridge.start()/stop()/startSocket(url, token); 由 main.js 在初始化完成后调用,
-         不自动启动。 */
+   约定: 暴露 N.mcpBridge.start()/stop()/startSocket(url, token)/mountLocalButton(); 由 main.js
+         在初始化完成后调用, 不自动启动。页面内置的“连接本地 MCP”按钮在点击时发起
+         WebSocket, 属于用户手势, 浏览器才会弹出本地网络访问授权。 */
 (function (N) {
     'use strict';
 
@@ -23,6 +24,15 @@
     var ws = null;
     var wsUrl = '';
     var wsToken = '';
+
+    // 页面内置本地连接入口: 默认地址、授权记忆标记与悬浮按钮句柄
+    var LOCAL_WS_URL = 'ws://127.0.0.1:17890';
+    var LOCAL_FLAG_KEY = 'webnbs_mcp_local';
+    var localButton = null;
+    var localButtonText = null;
+    var localDot = null;
+    var localTimer = null;
+    var localLastConnected = null;
 
     // ============ 乐器与音高常量 ============
 
@@ -1841,6 +1851,8 @@
 
     function scheduleSocketRetry() {
         if (!active || !socketMode) return;
+        // 从未连接成功(未获得本地网络权限)时不自动重试, 等用户点击按钮重新授权
+        if (!hasLocalFlag()) return;
         if (retryTimer) clearTimeout(retryTimer);
         retryTimer = setTimeout(function () {
             retryTimer = null;
@@ -1862,6 +1874,7 @@
         ws.onopen = function () {
             retryDelay = 1000;
             lastError = '';
+            setLocalFlag();
             sendSocket({
                 type: 'hello', token: wsToken,
                 info: { url: location.href, title: document.title, userAgent: navigator.userAgent }
@@ -1903,6 +1916,10 @@
         connectSocket();
     }
 
+    function socketOpen() {
+        return !!(ws && ws.readyState === 1);
+    }
+
     function stop() {
         if (!active) return;
         active = false;
@@ -1922,13 +1939,119 @@
         }
     }
 
+    // ============ 页面内置本地连接入口 ============
+
+    function localText(text) {
+        return N.i18nText ? N.i18nText(text) : text;
+    }
+
+    function hasLocalFlag() {
+        try { return localStorage.getItem(LOCAL_FLAG_KEY) === '1'; } catch (e) { return false; }
+    }
+
+    function setLocalFlag() {
+        try { localStorage.setItem(LOCAL_FLAG_KEY, '1'); } catch (e) { /* 隐私模式写入失败可忽略 */ }
+    }
+
+    // ?mcp=ws://127.0.0.1:端口 可覆盖默认地址, 方便自定义 MCP 端口
+    function resolveLocalWsUrl() {
+        try {
+            var q = new URLSearchParams(location.search).get('mcp');
+            if (q && /^wss?:\/\//.test(q)) return q;
+        } catch (e) { /* 忽略 */ }
+        return LOCAL_WS_URL;
+    }
+
+    function connectLocal() {
+        if (socketOpen()) return;
+        try {
+            startSocket(resolveLocalWsUrl(), wsToken);
+        } catch (e) {
+            lastError = (e && e.message) ? e.message : String(e);
+        }
+        refreshLocalButton();
+    }
+
+    function refreshLocalButton() {
+        if (!localButton) return;
+        var connected = socketOpen();
+        var connecting = !!(socketMode && ws && ws.readyState === 0);
+        var text;
+        if (connected) text = localText('已连接本地 MCP');
+        else if (connecting) text = localText('正在连接本地 MCP…');
+        else text = localText('连接本地 MCP');
+        if (localButtonText && localButtonText.textContent !== text) localButtonText.textContent = text;
+        if (localLastConnected !== connected) {
+            localLastConnected = connected;
+            localButton.style.borderColor = connected
+                ? 'var(--accent-green, #51cf66)'
+                : 'var(--ctrl-stroke-secondary, rgba(255,255,255,0.12))';
+            localButton.style.color = connected
+                ? 'var(--accent-green, #51cf66)'
+                : 'var(--text-primary, rgba(255,255,255,0.96))';
+        }
+        if (localDot) {
+            localDot.style.background = connected
+                ? 'var(--accent-green, #51cf66)'
+                : (connecting ? 'var(--accent, #4cc2ff)' : 'var(--text-tertiary, rgba(255,255,255,0.52))');
+        }
+    }
+
+    // 挂载“连接本地 MCP”悬浮按钮: 点击在用户手势内发生, 浏览器才会弹出本地网络访问授权
+    function mountLocalButton() {
+        if (localButton || typeof document === 'undefined' || !document.documentElement) return;
+        var btn = document.createElement('button');
+        btn.id = 'mcp-local-button';
+        btn.type = 'button';
+        btn.title = localText('点击连接本地 AI 工具，首次需要允许访问本地网络');
+        btn.style.cssText = [
+            'position:fixed', 'right:16px', 'bottom:16px', 'z-index:2147483640',
+            'display:inline-flex', 'align-items:center', 'gap:6px',
+            'padding:6px 12px', 'border-radius:8px',
+            'border:1px solid var(--ctrl-stroke-secondary, rgba(255,255,255,0.12))',
+            'background:var(--mica-acrylic, rgba(44,44,46,0.9))',
+            'color:var(--text-primary, rgba(255,255,255,0.96))',
+            'font:12px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif',
+            'cursor:pointer', 'user-select:none', 'backdrop-filter:blur(12px)'
+        ].join(';') + ';';
+        var dot = document.createElement('span');
+        dot.style.cssText = 'display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--text-tertiary, rgba(255,255,255,0.52));';
+        var text = document.createElement('span');
+        text.textContent = localText('连接本地 MCP');
+        btn.appendChild(dot);
+        btn.appendChild(text);
+        btn.addEventListener('click', connectLocal);
+        document.documentElement.appendChild(btn);
+        localButton = btn;
+        localButtonText = text;
+        localDot = dot;
+        localLastConnected = null;
+        refreshLocalButton();
+        localTimer = setInterval(refreshLocalButton, 500);
+        if (hasLocalFlag()) {
+            setTimeout(function () {
+                if (localButton && !socketOpen() && !(socketMode && ws && ws.readyState === 0)) connectLocal();
+            }, 600);
+        }
+    }
+
+    function unmountLocalButton() {
+        if (localTimer) { clearInterval(localTimer); localTimer = null; }
+        if (localButton && localButton.parentNode) localButton.parentNode.removeChild(localButton);
+        localButton = null;
+        localButtonText = null;
+        localDot = null;
+    }
+
     N.mcpBridge = {
         start: start,
         stop: stop,
         startSocket: startSocket,
+        mountLocalButton: mountLocalButton,
+        unmountLocalButton: unmountLocalButton,
         isActive: function () { return active; },
         isSocket: function () { return active && socketMode; },
-        socketOpen: function () { return !!(ws && ws.readyState === 1); },
+        socketOpen: socketOpen,
         lastError: function () { return lastError; },
         execute: execute,
         commands: COMMANDS

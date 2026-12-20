@@ -5040,6 +5040,69 @@
         if (Object.prototype.hasOwnProperty.call(_bgFeatureI18n, _nl)) Object.assign(UI_TEXT[_nl], _bgFeatureI18n[_nl]);
     }
 
+    // MCP 本地连接按钮文案
+    var _mcpBridgeI18n = {
+        'en-US': {
+            '连接本地 MCP': 'Connect local MCP',
+            '正在连接本地 MCP…': 'Connecting to local MCP…',
+            '已连接本地 MCP': 'Local MCP connected',
+            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Connect to the local AI tool. Local network access permission is required the first time.'
+        },
+        'pt-BR': {
+            '连接本地 MCP': 'Conectar ao MCP local',
+            '正在连接本地 MCP…': 'Conectando ao MCP local…',
+            '已连接本地 MCP': 'MCP local conectado',
+            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Conecte à ferramenta de IA local. Na primeira vez é preciso permitir o acesso à rede local.'
+        },
+        'id-ID': {
+            '连接本地 MCP': 'Hubungkan MCP lokal',
+            '正在连接本地 MCP…': 'Menghubungkan ke MCP lokal…',
+            '已连接本地 MCP': 'MCP lokal terhubung',
+            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Hubungkan ke alat AI lokal. Izin akses jaringan lokal diperlukan saat pertama kali.'
+        },
+        'ja-JP': {
+            '连接本地 MCP': 'ローカル MCP に接続',
+            '正在连接本地 MCP…': 'ローカル MCP に接続中…',
+            '已连接本地 MCP': 'ローカル MCP に接続済み',
+            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'ローカル AI ツールに接続します。初回はローカルネットワークへのアクセス許可が必要です。'
+        },
+        'ko-KR': {
+            '连接本地 MCP': '로컬 MCP 연결',
+            '正在连接本地 MCP…': '로컬 MCP 연결 중…',
+            '已连接本地 MCP': '로컬 MCP 연결됨',
+            '点击连接本地 AI 工具，首次需要允许访问本地网络': '로컬 AI 도구에 연결합니다. 처음에는 로컬 네트워크 접근 권한이 필요합니다.'
+        },
+        'es-ES': {
+            '连接本地 MCP': 'Conectar MCP local',
+            '正在连接本地 MCP…': 'Conectando a MCP local…',
+            '已连接本地 MCP': 'MCP local conectado',
+            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Conecta con la herramienta de IA local. La primera vez hay que permitir el acceso a la red local.'
+        },
+        'ru-RU': {
+            '连接本地 MCP': 'Подключить локальный MCP',
+            '正在连接本地 MCP…': 'Подключение к локальному MCP…',
+            '已连接本地 MCP': 'Локальный MCP подключён',
+            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Подключение к локальному ИИ-инструменту. При первом запуске нужно разрешить доступ к локальной сети.'
+        },
+        'de-DE': {
+            '连接本地 MCP': 'Lokalen MCP verbinden',
+            '正在连接本地 MCP…': 'Verbinde mit lokalem MCP…',
+            '已连接本地 MCP': 'Lokaler MCP verbunden',
+            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Mit dem lokalen KI-Tool verbinden. Beim ersten Mal ist die Erlaubnis für lokalen Netzwerkzugriff nötig.'
+        },
+        'fr-FR': {
+            '连接本地 MCP': 'Connecter le MCP local',
+            '正在连接本地 MCP…': 'Connexion au MCP local…',
+            '已连接本地 MCP': 'MCP local connecté',
+            '点击连接本地 AI 工具，首次需要允许访问本地网络': 'Connecte à l’outil IA local. Une autorisation d’accès au réseau local est requise la première fois.'
+        }
+    };
+    for (_nl in _mcpBridgeI18n) {
+        if (Object.prototype.hasOwnProperty.call(_mcpBridgeI18n, _nl) && UI_TEXT[_nl]) {
+            Object.assign(UI_TEXT[_nl], _mcpBridgeI18n[_nl]);
+        }
+    }
+
     // has(key): 当前语言是否已有该词条 (不含回退)。供覆盖率自检用。
     function has(key) {
         var dictionary = UI_TEXT[current] || {};

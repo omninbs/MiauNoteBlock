@@ -15,6 +15,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 import struct
 import time
 import uuid
@@ -23,6 +24,12 @@ from urllib.parse import urlsplit
 _WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 _MAX_FRAME = 16 * 1024 * 1024
 _LOOPBACK_HOSTS = ('localhost', '127.0.0.1', '::1')
+# 官方 webnbs 部署默认允许: 页面内置的“连接本地 MCP”按钮从这些来源发起连接
+_OFFICIAL_ORIGINS = ('https://www.webnbs.com', 'https://webnbs.com')
+# 页面注入用的执行器源码: 由本地 HTTP 端点 /bridge.js 提供, 免去安装用户脚本
+_BRIDGE_JS_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    'src', 'static', 'js', 'modules', '42-mcp-bridge.js')
 
 
 def _origin_allowed(origin, allow_origins, allow_any):
@@ -198,7 +205,10 @@ class WsHub:
     def __init__(self, host='127.0.0.1', port=17890, allow_origins=None, token='', version=''):
         self.host = host
         self.port = port
-        self.allow_origins = list(allow_origins or [])
+        self.allow_origins = list(_OFFICIAL_ORIGINS)
+        for entry in (allow_origins or []):
+            if entry not in self.allow_origins:
+                self.allow_origins.append(entry)
         self.allow_any_origin = False
         self.token = token or ''
         self.version = version
@@ -244,8 +254,13 @@ class WsHub:
                 headers[key.strip().lower()] = value.strip()
         key = headers.get('sec-websocket-key')
         if headers.get('upgrade', '').lower() != 'websocket' or not key:
-            writer.write(b'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
-            await writer.drain()
+            # 普通 HTTP 请求: 仅提供执行器脚本, 方便控制台一行 loader 注入页面
+            if lines[0].split(' ')[0] == 'GET':
+                await self._serve_http(lines[0].split(' ')[1], writer)
+            else:
+                writer.write(b'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
+                await writer.drain()
+                writer.close()
             return None
         origin = headers.get('origin', '')
         if not _origin_allowed(origin, self.allow_origins, self.allow_any_origin):
@@ -261,6 +276,34 @@ class WsHub:
         ).encode('latin-1'))
         await writer.drain()
         return origin
+
+    async def _serve_http(self, path, writer):
+        """Answer GET /bridge.js with the executor source and CORS headers; 404 otherwise."""
+        route = path.split('?', 1)[0]
+        if route != '/bridge.js':
+            writer.write(b'HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+            await writer.drain()
+            writer.close()
+            return
+        try:
+            with open(_BRIDGE_JS_PATH, 'r', encoding='utf-8') as handle:
+                body = handle.read().encode('utf-8')
+        except Exception:
+            writer.write(b'HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n')
+            await writer.drain()
+            writer.close()
+            return
+        head = (
+            'HTTP/1.1 200 OK\r\n'
+            'Content-Type: application/javascript; charset=utf-8\r\n'
+            'Access-Control-Allow-Origin: *\r\n'
+            'Cache-Control: no-store\r\n'
+            'Content-Length: %d\r\n'
+            'Connection: close\r\n\r\n' % len(body)
+        ).encode('latin-1')
+        writer.write(head + body)
+        await writer.drain()
+        writer.close()
 
     async def _handle(self, reader, writer):
         try:

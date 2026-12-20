@@ -2047,7 +2047,7 @@ dependencies = [
 
 [[package]]
 name = "miaunoteblock"
-version = "4.1.1"
+version = "4.1.2"
 dependencies = [
  "base64 0.22.1",
  "rfd",

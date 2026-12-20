@@ -22,7 +22,7 @@
                     </div>
                     <div class="about-details">
                         <p class="about-capabilities">支持 NBS 格式导入/导出、MIDI 导入和钢琴卷帘编辑</p>
-                        <p>版本: <strong id="about-version">4.1.1.0</strong></p>
+                        <p>版本: <strong id="about-version">4.1.2.0</strong></p>
                         <!-- 服务器部署独有: 提供者名称由 config.yaml 的 provider.name 决定, 留空时整行隐藏 -->
                         <p id="about-provider" style="display:none;">服务器提供者: <strong id="about-provider-name"></strong></p>
                         <p>开发者: <strong>COM1919</strong></p>

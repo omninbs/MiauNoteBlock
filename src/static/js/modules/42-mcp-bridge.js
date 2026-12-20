@@ -1,6 +1,8 @@
 /* 42-mcp-bridge.js — MCP 实时桥接
-   用途: 让本地 MCP 服务通过服务器长轮询驱动当前打开的编辑器, 供 AI 辅助编曲。
-   约定: 暴露 N.mcpBridge.start()/stop(); 由 main.js 在初始化完成后调用, 不自动启动。 */
+   用途: 让本地 MCP 服务驱动当前打开的编辑器, 供 AI 辅助编曲。支持两种传输:
+         同源 HTTP 长轮询 (自托管服务器插件) 与本地 WebSocket 直连 (任意部署页面主动连接)。
+   约定: 暴露 N.mcpBridge.start()/stop()/startSocket(url, token); 由 main.js 在初始化完成后调用,
+         不自动启动。 */
 (function (N) {
     'use strict';
 
@@ -17,6 +19,10 @@
     var retryDelay = 1000;
     var pageHideHandler = null;
     var lastError = '';
+    var socketMode = false;
+    var ws = null;
+    var wsUrl = '';
+    var wsToken = '';
 
     // ============ 乐器与音高常量 ============
 
@@ -1812,6 +1818,7 @@
     function start() {
         if (active) return;
         if (typeof location === 'undefined' || !/^https?:$/.test(location.protocol)) return;
+        socketMode = false;
         active = true;
         sessionId = randomId();
         token = randomId();
@@ -1823,9 +1830,87 @@
         pollLoop();
     }
 
+    // ---- 本地 WebSocket 直连: 页面主动连接本地 MCP 进程 ----
+
+    function sendSocket(obj) {
+        if (ws && ws.readyState === 1) {
+            try { ws.send(JSON.stringify(obj)); return true; } catch (e) { /* 忽略 */ }
+        }
+        return false;
+    }
+
+    function scheduleSocketRetry() {
+        if (!active || !socketMode) return;
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = setTimeout(function () {
+            retryTimer = null;
+            if (active && socketMode) connectSocket();
+        }, retryDelay);
+        retryDelay = Math.min(10000, retryDelay * 2);
+    }
+
+    function connectSocket() {
+        if (!active || !socketMode) return;
+        if (typeof WebSocket === 'undefined') { lastError = 'WebSocket unavailable'; return; }
+        try {
+            ws = new WebSocket(wsUrl);
+        } catch (e) {
+            lastError = (e && e.message) ? e.message : String(e);
+            scheduleSocketRetry();
+            return;
+        }
+        ws.onopen = function () {
+            retryDelay = 1000;
+            lastError = '';
+            sendSocket({
+                type: 'hello', token: wsToken,
+                info: { url: location.href, title: document.title, userAgent: navigator.userAgent }
+            });
+        };
+        ws.onmessage = function (ev) {
+            var data;
+            try { data = JSON.parse(ev.data); } catch (e) { return; }
+            if (!data || data.type !== 'cmd' || !data.id) return;
+            execute(data.command, data.args || {}).then(function (result) {
+                sendSocket({ type: 'result', id: data.id, ok: true, result: result === undefined ? null : result });
+            }, function (err) {
+                sendSocket({
+                    type: 'result', id: data.id, ok: false,
+                    error: (err && err.message) ? err.message : String(err)
+                });
+            });
+        };
+        ws.onclose = function () {
+            ws = null;
+            if (active && socketMode) scheduleSocketRetry();
+        };
+        ws.onerror = function () {
+            // 浏览器不暴露握手错误细节, 由 onclose 触发重连
+        };
+    }
+
+    function startSocket(url, wsTokenValue) {
+        if (!url) throw new Error('ws url required');
+        if (active) stop();
+        active = true;
+        socketMode = true;
+        wsUrl = String(url);
+        wsToken = wsTokenValue ? String(wsTokenValue) : '';
+        retryDelay = 1000;
+        lastError = '';
+        pageHideHandler = function () { stop(); };
+        window.addEventListener('pagehide', pageHideHandler);
+        connectSocket();
+    }
+
     function stop() {
         if (!active) return;
         active = false;
+        socketMode = false;
+        if (ws) {
+            try { ws.onclose = null; ws.onerror = null; ws.onmessage = null; ws.close(); } catch (e) { /* 忽略 */ }
+            ws = null;
+        }
         if (abortCtrl) {
             try { abortCtrl.abort(); } catch (e) { /* 忽略 */ }
             abortCtrl = null;
@@ -1840,7 +1925,10 @@
     N.mcpBridge = {
         start: start,
         stop: stop,
+        startSocket: startSocket,
         isActive: function () { return active; },
+        isSocket: function () { return active && socketMode; },
+        socketOpen: function () { return !!(ws && ws.readyState === 1); },
         lastError: function () { return lastError; },
         execute: execute,
         commands: COMMANDS

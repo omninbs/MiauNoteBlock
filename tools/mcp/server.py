@@ -20,8 +20,12 @@ import urllib.request
 
 from mcp.server.mcpserver import MCPServer
 
+from ws_bridge import WsHub
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BASE_URL = os.environ.get('NOTEBLOCKWEB_URL', 'http://127.0.0.1:8000')
 TOKEN = os.environ.get('NOTEBLOCKWEB_MCP_TOKEN', '')
+HUB = None
 
 
 def _request(method, path, payload=None, timeout=30):
@@ -51,8 +55,15 @@ def _request(method, path, payload=None, timeout=30):
 
 
 async def _forward(command, args, timeout=30):
-    """Forward one editor command to the bridge and return its result as JSON text."""
+    """Forward one editor command to the bridge and return its result as JSON text.
+
+    The local WebSocket page connection is preferred when present; otherwise the request
+    falls back to the same-origin HTTP bridge of the server that hosts the editor.
+    """
     clean = {k: v for k, v in args.items() if v is not None}
+    if HUB is not None and HUB.has_connection():
+        result = await HUB.execute(command, clean, timeout)
+        return json.dumps(result, ensure_ascii=False)
     status, data = await asyncio.to_thread(
         _request, 'POST', '/api/mcp/command',
         {'command': command, 'args': clean, 'timeout': timeout}, timeout + 5,
@@ -65,11 +76,78 @@ async def _forward(command, args, timeout=30):
 
 
 async def bridge_status():
-    """Check whether the editor server is reachable and which browser sessions are connected."""
-    status, data = await asyncio.to_thread(_request, 'GET', '/api/mcp/status', None, 5)
+    """Report the local WebSocket page connection and the HTTP bridge sessions."""
+    out = {'connected': False}
+    if HUB is not None:
+        out['localWebSocket'] = HUB.status()
+        if HUB.has_connection():
+            out['connected'] = True
+    status, data = await asyncio.to_thread(_request, 'GET', '/api/mcp/status', None, 3)
     if status == 0:
-        return json.dumps({'connected': False, 'error': data.get('error')}, ensure_ascii=False)
-    return json.dumps(data, ensure_ascii=False)
+        out['httpBridge'] = {'ok': False, 'error': data.get('error')}
+    else:
+        out['httpBridge'] = data
+        if data.get('sessions'):
+            out['connected'] = True
+    return json.dumps(out, ensure_ascii=False)
+
+
+async def get_bridge_snippet(origin: str | None = None):
+    """Return a Tampermonkey userscript that connects an editor page to this local MCP server.
+
+    Install it in Tampermonkey (or paste it into DevTools after stripping the header); it
+    waits for the editor to boot and opens ws://127.0.0.1:<port>. Pass origin such as
+    https://example.com to limit @match to one deployment; the MCP server must also allow
+    that origin via --allow-origin.
+    """
+    if HUB is None:
+        return 'local WebSocket bridge is disabled (--no-ws)'
+    executor_path = os.path.join(REPO_ROOT, 'src', 'static', 'js', 'modules', '42-mcp-bridge.js')
+    try:
+        with open(executor_path, 'r', encoding='utf-8') as handle:
+            executor = handle.read()
+    except Exception as exc:
+        return 'cannot read %s: %s' % (executor_path, exc)
+    ws_url = 'ws://%s:%s' % (HUB.host, HUB.port)
+    match = (origin.rstrip('/') + '/*') if origin else '*://*/*'
+    lines = [
+        '// ==UserScript==',
+        '// @name         MiauNoteBlock Local MCP Bridge',
+        '// @namespace    noteblockweb-mcp',
+        '// @version      1.0.0',
+        '// @description  Connect this editor page to the local MiauNoteBlock MCP server',
+        '// @match        ' + match,
+        '// @run-at       document-idle',
+        '// @grant        none',
+        '// ==/UserScript==',
+        '(function () {',
+        "    'use strict';",
+        '    var WS_URL = ' + json.dumps(ws_url) + ';',
+        '    var WS_TOKEN = ' + json.dumps(HUB.token) + ';',
+        '    var installed = false;',
+        '    var tries = 0;',
+        '    var timer = setInterval(function () {',
+        '        tries++;',
+        '        var N = window.WebNBS;',
+        '        if (!N || !N.state) {',
+        '            if (tries > 240) clearInterval(timer);',
+        '            return;',
+        '        }',
+        '        if (!installed) {',
+        executor,
+        '            installed = true;',
+        '        }',
+        '        if (N.mcpBridge && N.mcpBridge.startSocket && N.state.pianoRoll) {',
+        '            clearInterval(timer);',
+        '            N.mcpBridge.startSocket(WS_URL, WS_TOKEN);',
+        '        } else if (tries > 240) {',
+        '            clearInterval(timer);',
+        '        }',
+        '    }, 500);',
+        '})();',
+        '',
+    ]
+    return '\n'.join(lines)
 
 
 def _p(name, type_, default=None, required=False):
@@ -356,31 +434,78 @@ def build_server():
     mcp = MCPServer(
         'noteblockweb',
         instructions=(
-            'MiauNoteBlock live editor bridge. The user has the editor open in a browser; '
-            'call bridge_status first to confirm a session is connected. Notes are addressed '
-            'by (tick, layer); one note per (tick, layer). Pitch can be given as key (NBS key '
-            '0-87), midi (sounding MIDI) or note name (e.g. C4). Use get_state / get_notes / '
-            'analyze_song to inspect before editing, and export_nbs to hand the finished song back.'
+            'MiauNoteBlock live editor bridge. Two transports are supported: a local WebSocket '
+            'that an editor page connects to (works with any deployment, see '
+            'get_bridge_snippet), and an HTTP bridge on a self-hosted server. Call bridge_status '
+            'first to confirm a session is connected. Notes are addressed by (tick, layer); one '
+            'note per (tick, layer). Pitch can be given as key (NBS key 0-87), midi (sounding '
+            'MIDI) or note name (e.g. C4). Use get_state / get_notes / analyze_song to inspect '
+            'before editing, and export_nbs to hand the finished song back.'
         ),
     )
     mcp.add_tool(bridge_status, name='bridge_status',
-                 description='Check whether the editor server is reachable and which browser sessions are connected.')
+                 description='Report the local WebSocket page connection and the HTTP bridge sessions.')
+    mcp.add_tool(
+        get_bridge_snippet, name='get_bridge_snippet',
+        description='Return a Tampermonkey userscript that connects the open editor page to this '
+                    'local MCP server over ws://127.0.0.1. Pass origin (e.g. https://example.com) to '
+                    'limit @match to one deployment; the server must also allow it with --allow-origin.',
+    )
     for spec in _build_specs():
         mcp.add_tool(_make_tool(spec), name=spec['name'], description=spec['description'])
     return mcp
 
 
+async def _serve(mcp, hub):
+    """Run the stdio MCP server and the local WebSocket bridge in one event loop."""
+    ws_task = None
+    if hub is not None:
+        try:
+            await hub.start()
+        except Exception as exc:
+            print('[mcp] local websocket bridge failed to start on %s:%s: %s'
+                  % (hub.host, hub.port, exc), file=sys.stderr, flush=True)
+            hub = None
+        else:
+            hub.version = 'noteblockweb-mcp'
+            ws_task = asyncio.create_task(hub.serve_forever())
+            print('[mcp] local websocket bridge listening on ws://%s:%s'
+                  % (hub.host, hub.port), file=sys.stderr, flush=True)
+    try:
+        await mcp.run_stdio_async()
+    finally:
+        if hub is not None:
+            await hub.close()
+        if ws_task is not None:
+            ws_task.cancel()
+
+
 def main():
-    global BASE_URL, TOKEN
+    global BASE_URL, TOKEN, HUB
     parser = argparse.ArgumentParser(description='MiauNoteBlock MCP server (stdio)')
     parser.add_argument('--url', default=os.environ.get('NOTEBLOCKWEB_URL', 'http://127.0.0.1:8000'),
-                        help='Editor server base URL (default: http://127.0.0.1:8000)')
+                        help='Editor server base URL for the HTTP bridge fallback')
     parser.add_argument('--token', default=os.environ.get('NOTEBLOCKWEB_MCP_TOKEN', ''),
-                        help='Optional access token for the /api/mcp/* bridge')
+                        help='Optional access token for the HTTP /api/mcp/* bridge')
+    parser.add_argument('--ws-host', default='127.0.0.1',
+                        help='Bind address of the local WebSocket bridge (default: 127.0.0.1)')
+    parser.add_argument('--ws-port', type=int, default=17890,
+                        help='Port of the local WebSocket bridge (default: 17890)')
+    parser.add_argument('--ws-token', default=os.environ.get('NOTEBLOCKWEB_MCP_WS_TOKEN', ''),
+                        help='Optional shared token required in the page hello message')
+    parser.add_argument('--allow-origin', action='append', default=[],
+                        help='Extra page origin allowed to connect (repeatable), e.g. https://example.com')
+    parser.add_argument('--allow-any-origin', action='store_true',
+                        help='Accept any page origin (not recommended; default allows loopback only)')
+    parser.add_argument('--no-ws', action='store_true',
+                        help='Disable the local WebSocket bridge and use only the HTTP bridge')
     args = parser.parse_args()
     BASE_URL = args.url
     TOKEN = args.token
-    build_server().run()
+    if not args.no_ws:
+        HUB = WsHub(args.ws_host, args.ws_port, args.allow_origin, args.ws_token)
+        HUB.allow_any_origin = args.allow_any_origin
+    asyncio.run(_serve(build_server(), HUB))
 
 
 if __name__ == '__main__':

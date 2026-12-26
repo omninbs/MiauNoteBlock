@@ -157,6 +157,14 @@
             if (lanes[fi] && !lanes[fi].special) { normalFirst = fi; break; }
         }
         if (normalFirst < 0) normalFirst = 0;
+        // 按片段轨道分桶: 十万级音符逐个遍历全部片段会退化成 音符数 × 片段数 的乘法,
+        // 分桶后每条音符只看自己轨道上的几条片段, 结果与按全局顺序取第一个命中完全一致
+        var segsByLane = {};
+        for (var sb = 0; sb < segs.length; sb++) {
+            var bl = segs[sb].lane;
+            if (!segsByLane[bl]) segsByLane[bl] = [];
+            segsByLane[bl].push(segs[sb]);
+        }
         var orphanByLane = {};
         for (var n = 0; n < notes.length; n++) {
             var nt = notes[n];
@@ -164,10 +172,11 @@
             var owner = ownerMap[L];
             if (owner === undefined) owner = normalFirst;
             var placed = false;
-            for (var k = 0; k < segs.length; k++) {
-                if (segs[k].lane !== owner) continue;
-                if (!(nt.tick >= segs[k].start && nt.tick < segs[k].end)) continue;
-                pushSegmentNote(segs[k], nt);
+            var cands = segsByLane[owner];
+            if (!cands) cands = segs;
+            for (var k = 0; k < cands.length; k++) {
+                if (!(nt.tick >= cands[k].start && nt.tick < cands[k].end)) continue;
+                pushSegmentNote(cands[k], nt);
                 placed = true;
                 break;
             }
@@ -232,8 +241,9 @@
         var base = 0;
         // 同 tick + 同最终 layer 的音符: 后写覆盖先写。
         // 片段按 start 升序写入, 因此重叠区间由 start 更晚的片段盖住更早的片段。
-        var outMap = {};
-        var outOrder = [];
+        // 用 Map + 数字键代替对象 + 字符串拼接: 十万级音符下键拼接本身就要几十毫秒,
+        // 且 Map 的插入顺序即输出顺序, 与原先 outOrder 保持的位置语义一致
+        var outMap = new Map();
         var seq = 0;
         var layerChannelOut = null;   // 片段合成后的 layer -> MIDI 通道 (自动分轨工程用)
         var composeLayerMap = {};     // 原始 layer -> 合成后的 layer (声部映射同步用)
@@ -395,23 +405,24 @@
                     var lid = map[relLayer];
                     if (lid === undefined) lid = owned.length ? owned[0] : base;
                     var ntick = Math.max(0, Math.floor(seg.start + (nn.rel || 0)));
-                    var noteKey = ntick + ':' + lid;
-                    if (outMap[noteKey] === undefined) outOrder.push(noteKey);
-                    outMap[noteKey] = {
+                    // 键 = tick * 131072 + layer: layer 远小于该基数 (NBS 工程实际只有数百轨),
+                    // 数字键在安全整数范围内且不会与不同 tick 撞键
+                    outMap.set(ntick * 131072 + lid, {
                         id: 'sg' + seg.id + '_' + n2 + '_' + (seq++),
                         tick: ntick,
                         layer: lid, instrument: nn.instrument, key: nn.key,
                         velocity: vel,
                         pan: isFinite(nn.pan) ? nn.pan : 50,
                         pitch: nn.pitch || 0
-                    };
+                    });
                 }
             }
             laneLayerRanges[li] = assigned.slice().sort(function(x, y) { return x - y; });
             laneRelMaps[li] = map;
             base = Math.max(base, maxAssigned + 1);
         }
-        var out = outOrder.map(function(k) { return outMap[k]; });
+        var out = [];
+        outMap.forEach(function(v) { out.push(v); });
         state.notes = out;
         if (state.song) state.song.notes = out;
         // 供侧栏电平表按「轨道 -> 全局 layer」精确取电平 (与音符 layer 完全同步)
@@ -1816,7 +1827,7 @@
         // 立即缝合一次: 建立「轨道 -> 全局 layer」映射 (轨道电平表据此精确取电平),
         // 并让 lane 的层信息 layerKey(s) 与音符 layer 重新对齐。compose 是幂等的。
         segmentCompose();
-        if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
+        // rebuildFromNotes 会经 setDocumentNotes 写回卷帘并刷新索引, 这里不再单独 setNotes 一次
         rebuildFromNotes();
         if (state.pianoRoll && state.pianoRoll.playheadTick == null) {
             var pt = Math.max(0, Math.floor(state.currentTick || 0));
@@ -1873,10 +1884,8 @@
         if (window.SegmentPianoWindow) window.SegmentPianoWindow.closeAll();
         // 退出时把片段结果缝合回 NBS
         segmentCompose();
-        if (state.pianoRoll) {
-            state.pianoRoll.setSegmentsEditMode(false);
-            state.pianoRoll.setNotes(state.notes);
-        }
+        if (state.pianoRoll) state.pianoRoll.setSegmentsEditMode(false);
+        // rebuildFromNotes 会写回卷帘音符并刷新索引, 无需再 setNotes 一遍
         rebuildFromNotes();
         // 片段合成后层号会重排, 重新计算 NBS 视图的轨道分组
         syncNbsLayerGroups();
@@ -1929,7 +1938,6 @@
         }
         if (!state.segmentsEditMode && !inPianoSegment) return false;
         segmentCompose();
-        if (state.pianoRoll) state.pianoRoll.setNotes(state.notes);
         rebuildFromNotes();
         syncNbsLayerGroups();
         return true;

@@ -1013,7 +1013,6 @@
         this.seg = target;
         this.segId = target.id;
         this.selection = [];
-        this._zMap = null;
         this.invalidate(true);
         this.syncTexts();
         if (this.onResync) this.onResync(this);
@@ -1155,20 +1154,26 @@
         return axis < ABSOLUTE_MIN || axis > ABSOLUTE_MAX;
     };
 
+    // 重叠计数键: key 与 start 合成一个数字, 十万级下比逐音符拼接字符串快数倍
+    // (start 需小于 2^26 即约 6700 万 tick, 远超任何实际曲长, 因此不会撞键)
+    function overlapKey(key, start) {
+        return (key || 0) * 67108864 + (start || 0);
+    }
+
     SegmentWindow.prototype.overlapCounts = function () {
         var seg = this.seg;
         if (!this.absolute || !seg) return null;
         if (this._overlapCache && this._overlapCache.ver === this._ver && this._overlapCache.seg === seg) {
             return this._overlapCache.map;
         }
-        var map = {};
+        var map = new Map();
         var groups = this.groups(seg);
         for (var i = 0; i < groups.length; i++) {
             var g = groups[i];
             // 重叠只在范围内统计: 只看当前乐器时不会混入其他乐器
             if (!this.inScope(this.groupTop(g).note)) continue;
-            var k = g.key + '|' + g.start;
-            map[k] = (map[k] || 0) + 1;
+            var k = overlapKey(g.key, g.start);
+            map.set(k, (map.get(k) || 0) + 1);
         }
         this._overlapCache = { ver: this._ver, seg: seg, map: map };
         return map;
@@ -1614,14 +1619,16 @@
         this._sceneDirty = true;
     };
 
+    // 覆盖顺序 (z 序) 直接记在音符对象上: 十万级文档每次重建分组与排序都要读十万次,
+    // WeakMap 的读写成本比普通属性高一个数量级; 该字段只表达"谁压在上面", 不参与持久化.
     SegmentWindow.prototype.noteZ = function (note) {
-        if (!this._zMap) this._zMap = new WeakMap();
-        var z = this._zMap.get(note);
+        if (!note) return 0;
+        var z = note.__z;
         return z === undefined ? 0 : z;
     };
     SegmentWindow.prototype.raiseNote = function (note) {
-        if (!this._zMap) this._zMap = new WeakMap();
-        this._zMap.set(note, (this._zSeq = (this._zSeq || 0) + 1));
+        if (!note) return;
+        note.__z = this._zSeq = (this._zSeq || 0) + 1;
         this.invalidate();
     };
 
@@ -2025,7 +2032,7 @@
             var editable = this.noteEditable(n);
             var illegal = this.noteIllegal(n);
             var selected = this.isSelected(n);
-            var count = (overlaps && overlaps[g.key + '|' + g.start]) || 1;
+            var count = (overlaps && overlaps.get(overlapKey(g.key, g.start))) || 1;
             var look = this.noteAppearance(n);
             this.drawNoteSquare(ctx, x, y, w, this.rowH - 1, look.color, {
                 alpha: look.alpha,
@@ -3206,7 +3213,6 @@
             if (this.seg.notes.indexOf(this.selection[i]) >= 0) live.push(this.selection[i]);
         }
         this.selection = live;
-        if (this._zMap) this._zMap = new WeakMap();
     };
 
     SegmentWindow.prototype.copySelection = function () {

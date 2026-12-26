@@ -22,7 +22,7 @@ import uuid
 from urllib.parse import urlsplit
 
 _WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
-_MAX_FRAME = 16 * 1024 * 1024
+_MAX_FRAME = 96 * 1024 * 1024
 _LOOPBACK_HOSTS = ('localhost', '127.0.0.1', '::1')
 # 官方 webnbs 部署默认允许: 页面内置的“连接本地 MCP”按钮从这些来源发起连接
 _OFFICIAL_ORIGINS = ('https://www.webnbs.com', 'https://webnbs.com')
@@ -102,7 +102,11 @@ async def _read_frame(reader):
     mask = await reader.readexactly(4) if masked else None
     payload = await reader.readexactly(length) if length else b''
     if mask:
-        payload = bytes(payload[i] ^ mask[i % 4] for i in range(length))
+        # 整块循环移位 XOR: 比逐字节 Python 循环快两个数量级, 大音频结果帧不再卡事件循环
+        repeated = mask * (length // 4 + 1)
+        extra = len(repeated) - length
+        mask_key = int.from_bytes(repeated, 'big') >> (extra * 8)
+        payload = (int.from_bytes(payload, 'big') ^ mask_key).to_bytes(length, 'big')
     return fin, opcode, payload
 
 
@@ -367,7 +371,13 @@ class WsHub:
     async def execute(self, command, args, timeout=30):
         conn = self._pick()
         if conn is None:
-            raise RuntimeError('no editor page connected to the local MCP bridge')
+            hint = (
+                'no editor page connected to the local MCP bridge at ws://%s:%s. '
+                'Open the editor in a browser, open Settings and click "Connect local MCP" '
+                '(or run get_bridge_snippet), then retry. Check bridge_status for the listener state.'
+                % (self.host, self.port)
+            )
+            raise RuntimeError(hint)
         cmd_id = uuid.uuid4().hex
         fut = asyncio.get_running_loop().create_future()
         conn.pending[cmd_id] = fut
@@ -380,7 +390,11 @@ class WsHub:
             return await asyncio.wait_for(fut, timeout=timeout)
         except asyncio.TimeoutError:
             conn.pending.pop(cmd_id, None)
-            raise RuntimeError('timeout waiting for editor response')
+            raise RuntimeError(
+                'timeout after %ss waiting for the editor page to answer %r; '
+                'a long render or a blocked page can cause this, retry with a smaller range or higher timeout'
+                % (timeout, command)
+            )
         except asyncio.CancelledError:
             conn.pending.pop(cmd_id, None)
             raise

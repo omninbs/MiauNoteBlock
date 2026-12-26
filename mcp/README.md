@@ -90,15 +90,26 @@
   `range_process` `remove_empty_tracks` `compress_song` `scale_timing`
 - **编曲生成**：`add_chord` `add_arpeggio` `add_scale_run` `add_drum_pattern`
   `add_bassline` `add_chord_progression` `add_melody`
+- **歌词**：`get_lyrics` `add_lyric` `add_lyrics` `update_lyric` `remove_lyrics` `set_lyrics`
+  `add_lyric_lane` `set_lyric_lane` `remove_lyric_lane`
+- **参考音频**：`get_audio_tracks` `add_audio_lane` `set_audio_lane` `remove_audio_lane`
+  `import_reference_audio` `update_audio_clip` `remove_audio_clips`
+- **AI 指南与渲染**：`get_nbs_skill`（返回内置 NBS 编曲指南，解释延音、音色拟合/替代、
+  智能音域处理、压缩等概念）、`render_audio`（离线渲染任意 tick 范围或全曲为 mp3/wav，
+  保存到系统临时目录并尽量附带可播放的 MCP 音频内容，供多模态 AI 试听）
 
 音高支持 `key`（NBS 键位 0–87）、`midi`（实际 MIDI 音高）与 `note`（如 `C4`、`F#3`）；
 乐器支持编号（0–19）或名称（`harp`、`bass`、`flute`、`pling` 等）。
+
+设置面板的「本地 MCP」分组会显示当前连接状态、服务地址、最近一次 AI 调用（命令名、
+时间、成功/失败与错误信息）以及已响应的调用次数，方便确认 AI 是否真的连上了页面。
 
 ## 文件说明
 
 | 文件 | 说明 |
 | --- | --- |
 | `server.py` | MCP stdio 服务端，注册全部工具 |
+| `SKILL.md` | NBS 编曲指南（`get_nbs_skill` 返回，随包分发） |
 | `ws_bridge.py` | 本地 WebSocket 服务（纯标准库实现） |
 | `start_mcp.py` | 启动器：缺少依赖时自动安装，然后启动服务 |
 | `requirements.txt` | Python 依赖（`mcp>=2.0.0`） |

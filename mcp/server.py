@@ -12,19 +12,29 @@ Contract: run with `python mcp/start_mcp.py` (auto-installs dependencies) or
 """
 import argparse
 import asyncio
+import base64
 import json
 import os
+import platform
+import re
 import sys
+import tempfile
+import time
 import urllib.error
 import urllib.request
 
 from mcp.server.mcpserver import MCPServer
+from mcp.types import AudioContent, TextContent
 
 from ws_bridge import WsHub, bridge_executor_path
 
 BASE_URL = os.environ.get('NOTEBLOCKWEB_URL', 'http://127.0.0.1:8000')
 TOKEN = os.environ.get('NOTEBLOCKWEB_MCP_TOKEN', '')
 HUB = None
+SERVER_VERSION = '1.1.0'
+TOOL_NAMES = []
+# render_audio 内联回传 MCP AudioContent 的音频字节上限 (更大时只落盘并给出路径)
+INLINE_AUDIO_MAX_BYTES = 12 * 1024 * 1024
 
 
 def _request(method, path, payload=None, timeout=30):
@@ -53,41 +63,96 @@ def _request(method, path, payload=None, timeout=30):
         return 0, {'ok': False, 'error': 'cannot reach editor server at %s: %s' % (BASE_URL, exc)}
 
 
-async def _forward(command, args, timeout=30):
-    """Forward one editor command to the bridge and return its result as JSON text.
+async def _dispatch(command, args, timeout=30):
+    """Send one editor command and return the raw result object.
 
     The local WebSocket page connection is preferred when present; otherwise the request
     falls back to the same-origin HTTP bridge of the server that hosts the editor.
     """
     clean = {k: v for k, v in args.items() if v is not None}
     if HUB is not None and HUB.has_connection():
-        result = await HUB.execute(command, clean, timeout)
-        return json.dumps(result, ensure_ascii=False)
+        return await HUB.execute(command, clean, timeout)
     status, data = await asyncio.to_thread(
         _request, 'POST', '/api/mcp/command',
         {'command': command, 'args': clean, 'timeout': timeout}, timeout + 5,
     )
     if status == 0:
-        raise RuntimeError(data.get('error') or 'editor server unreachable')
+        raise RuntimeError(
+            '%s (HTTP fallback: %s). Open the editor page, open Settings and click '
+            '"Connect local MCP", or start the self-hosted editor server.'
+            % (data.get('error') or 'editor server unreachable', BASE_URL))
     if not data.get('ok'):
         raise RuntimeError(data.get('error') or ('HTTP %s' % status))
-    return json.dumps(data.get('result'), ensure_ascii=False)
+    return data.get('result')
+
+
+async def _forward(command, args, timeout=30):
+    """Forward one editor command to the bridge and return its result as JSON text."""
+    result = await _dispatch(command, args, timeout)
+    return json.dumps(result, ensure_ascii=False)
+
+
+def _server_info():
+    """Static facts about this MCP process, shown by bridge_status for diagnostics."""
+    return {
+        'version': SERVER_VERSION,
+        'python': platform.python_version(),
+        'platform': platform.system(),
+        'script': os.path.abspath(__file__),
+        'skillFile': os.path.join(os.path.dirname(os.path.abspath(__file__)), 'SKILL.md'),
+        'executorFile': bridge_executor_path(),
+        'toolCount': len(TOOL_NAMES),
+        'httpFallbackUrl': BASE_URL,
+    }
 
 
 async def bridge_status():
-    """Report the local WebSocket page connection and the HTTP bridge sessions."""
-    out = {'connected': False}
+    """Report the local WebSocket page connection, the HTTP bridge sessions and next steps."""
+    out = {'connected': False, 'server': _server_info()}
+    hints = []
     if HUB is not None:
-        out['localWebSocket'] = HUB.status()
+        ws = HUB.status()
+        out['localWebSocket'] = ws
         if HUB.has_connection():
             out['connected'] = True
+            out['transport'] = 'localWebSocket'
+            conns = ws.get('connections') or []
+            live = [c for c in conns if c.get('authorized')]
+            if live:
+                page = (live[-1].get('info') or {})
+                out['page'] = {
+                    'url': page.get('url', ''),
+                    'title': page.get('title', ''),
+                    'lastSeenSeconds': live[-1].get('lastSeenSeconds'),
+                }
+            hints.append('Connected: call get_nbs_skill first for the NBS arrangement guide, '
+                         'then get_state / get_notes / analyze_song to inspect the song.')
+        else:
+            hints.append(
+                'Not connected yet: open the editor in a browser, open Settings and click '
+                '"Connect local MCP" (the page then dials ws://%s:%s). If the local MCP '
+                'process was just started, click the button again on the already-open page.'
+                % (ws.get('host', '127.0.0.1'), ws.get('port', 17890)))
+            hints.append('No editor page? Use get_bridge_snippet to obtain an injectable '
+                         'Tampermonkey script, or load the editor and call bridge_status again.')
+    else:
+        out['localWebSocket'] = {'listening': False, 'reason': 'disabled (--no-ws)'}
+        hints.append('Local WebSocket bridge is disabled; only the HTTP bridge is available.')
     status, data = await asyncio.to_thread(_request, 'GET', '/api/mcp/status', None, 3)
     if status == 0:
         out['httpBridge'] = {'ok': False, 'error': data.get('error')}
+        if not out['connected']:
+            hints.append('HTTP bridge unreachable at %s (expected when using a remote '
+                         'deployment such as webnbs.com; the local WebSocket is the usual path).'
+                         % BASE_URL)
     else:
         out['httpBridge'] = data
         if data.get('sessions'):
             out['connected'] = True
+            if 'transport' not in out:
+                out['transport'] = 'httpBridge'
+            hints.append('Connected through the HTTP bridge on %s.' % BASE_URL)
+    out['hints'] = hints
     return json.dumps(out, ensure_ascii=False)
 
 
@@ -420,6 +485,70 @@ def _build_specs():
             _p('octave', 'int', '0'), _p('seed', 'int'),
             _p('velocity', 'int', '100'), _p('pan', 'int', '50')])
 
+    # ---- 歌词 ----
+    add('get_lyrics', 'List lyric lanes and lyric clips. Optional filters: lane, tickStart, tickEnd '
+        '(exclusive) and textContains. Returns {laneCount, lanes, total, clips}; each clip has '
+        'id, tick, lane, text, duration (ticks). Lyric lanes are extra editor lanes not written into .nbs.',
+        [_p('lane', 'int'), _p('tickStart', 'int'), _p('tickEnd', 'int'), _p('textContains', 'str')])
+    add('add_lyric', 'Add or replace (same tick + lane) one lyric clip. Lane is created automatically '
+        'if it does not exist (max 16 lanes). duration is in ticks (default 4). '
+        'Returns {clip, replaced, laneCount}.',
+        [_p('tick', 'int', required=True), _p('text', 'str', required=True),
+         _p('lane', 'int', '0'), _p('duration', 'int', '4')])
+    add('add_lyrics', 'Add or replace many lyric clips in one undo step. Each item: '
+        '{tick, text, lane, duration}. Returns {added, updated, total, laneCount}.',
+        [_p('clips', 'list[dict]', required=True)])
+    add('update_lyric', 'Update lyric clips matched by id/ids or by tick (+ optional lane). '
+        'set may contain text, duration, tick, lane. Returns {updated, total}.',
+        [_p('id', 'str'), _p('ids', 'list[str]'), _p('tick', 'int'), _p('lane', 'int'),
+         _p('set', 'dict', required=True)])
+    add('remove_lyrics', 'Delete lyric clips by id/ids or filters (lane, tickStart, tickEnd, '
+        'textContains). all=true deletes every lyric clip. Returns {removed, remaining}.',
+        [_p('id', 'str'), _p('ids', 'list[str]'), _p('lane', 'int'),
+         _p('tickStart', 'int'), _p('tickEnd', 'int'), _p('textContains', 'str'),
+         _p('all', 'bool', 'False')])
+    add('set_lyrics', 'Replace all lyric clips with the given list (one undo step). Each item: '
+        '{tick, text, lane, duration}. Returns {total, laneCount}.',
+        [_p('clips', 'list[dict]', required=True)])
+    add('add_lyric_lane', 'Append a lyric lane. after positions it below NBS layer index after '
+        '(-1 = topmost, default = below last NBS layer). Returns {laneIndex, lane, laneCount, lanes}.',
+        [_p('after', 'int'), _p('name', 'str')])
+    add('set_lyric_lane', 'Rename a lyric lane and/or move its display position (after). '
+        'Returns {renamed, moved, lanes, laneCount}.',
+        [_p('index', 'int', required=True), _p('name', 'str'), _p('after', 'int')])
+    add('remove_lyric_lane', 'Remove a lyric lane and the lyric clips on it. '
+        'Returns {removed, laneCount, lanes}.', [_p('index', 'int', required=True)])
+
+    # ---- 参考音频 ----
+    add('get_audio_tracks', 'List reference-audio lanes, clips and decoded buffers. Optional lane filter. '
+        'Returns {laneCount, lanes, clipCount, clips, buffers, note}. Reference audio is never written '
+        'into .nbs and is not mixed into render_audio.',
+        [_p('lane', 'int')])
+    add('add_audio_lane', 'Append a reference-audio lane. after positions it below NBS layer index after '
+        '(-1 = topmost). Returns {laneIndex, lane, laneCount, lanes}.',
+        [_p('after', 'int'), _p('name', 'str')])
+    add('set_audio_lane', 'Update an audio lane: name, volume (0-200), muted, after (display position). '
+        'Returns {lanes, laneCount}.',
+        [_p('index', 'int', required=True), _p('name', 'str'), _p('volume', 'int'),
+         _p('muted', 'bool'), _p('after', 'int')])
+    add('remove_audio_lane', 'Remove an audio lane and its clips. Returns {removed, laneCount, clipCount}.',
+        [_p('index', 'int', required=True)])
+    add('import_reference_audio', 'Decode an audio file (wav/mp3/ogg) supplied as base64 and place it on a '
+        'reference-audio lane as a clip starting at startTick. The clip length is derived from the audio '
+        'duration and current tempo unless durationTicks is given; offsetSec skips into the audio, gain is '
+        '0-2 (1 = original). The decoded audio data stays in page memory only (not saved in .nbs). '
+        'Returns {clip, buffer, laneCount}.',
+        [_p('data_base64', 'str', required=True), _p('filename', 'str'),
+         _p('lane', 'int', '0'), _p('startTick', 'int', '0'), _p('gain', 'float', '1'),
+         _p('durationTicks', 'int'), _p('offsetSec', 'float', '0')], timeout=90)
+    add('update_audio_clip', 'Update a reference-audio clip: tick, lane, dur (ticks), gain (0-2), '
+        'offsetSec, bufferName. Returns {clip}.',
+        [_p('id', 'str', required=True), _p('tick', 'int'), _p('lane', 'int'), _p('dur', 'int'),
+         _p('gain', 'float'), _p('offsetSec', 'float'), _p('bufferName', 'str')])
+    add('remove_audio_clips', 'Delete reference-audio clips by id, lane or all=true. '
+        'Returns {removed, remaining}.',
+        [_p('id', 'str'), _p('lane', 'int'), _p('all', 'bool', 'False')])
+
     return specs
 
 
@@ -452,6 +581,66 @@ def _make_tool(spec):
     return fn
 
 
+async def render_audio(startTick: int | None = None, endTick: int | None = None,
+                       format: str = 'mp3', kbps: int = 192, styleId: str = 'dry',
+                       sampleRate: int | None = None, name: str | None = None,
+                       inline_audio: bool = True, save: bool = True):
+    """Render a tick range (or the whole song) offline in the editor and return playable audio.
+
+    The editor page renders with the same engine as the export dialog, encodes MP3 (or WAV),
+    and sends the bytes back over the bridge. The server saves the file under the system temp
+    directory and, when small enough, also attaches MCP audio content so a multimodal model can
+    listen to the result. startTick defaults to 0; endTick is exclusive and defaults to song end.
+    styleId: dry, ktv, live, hall, club, rock, retro or clear. Reference-audio lanes are not mixed.
+    """
+    args = {
+        'startTick': startTick, 'endTick': endTick, 'format': format, 'kbps': kbps,
+        'styleId': styleId, 'sampleRate': sampleRate,
+    }
+    result = await _dispatch('render_audio', args, timeout=180)
+    if not isinstance(result, dict):
+        raise RuntimeError('unexpected render result: %r' % (result,))
+    b64 = result.get('base64') or ''
+    fmt = result.get('format') or 'wav'
+    mime = result.get('mimeType') or ('audio/mpeg' if fmt == 'mp3' else 'audio/wav')
+    meta = {k: v for k, v in result.items() if k != 'base64'}
+    base_name = name or 'render'
+    safe = re.sub(r'[^A-Za-z0-9_.\-]+', '_', str(base_name)).strip('._') or 'render'
+    rng = 'all' if endTick is None and (startTick in (None, 0)) else '%s-%s' % (
+        result.get('startTick', 0), result.get('endTick', 'end'))
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    file_name = '%s_%s_%s.%s' % (safe, rng, stamp, fmt)
+    saved_path = ''
+    if save:
+        out_dir = os.path.join(tempfile.gettempdir(), 'noteblockweb-mcp', 'renders')
+        os.makedirs(out_dir, exist_ok=True)
+        saved_path = os.path.join(out_dir, file_name)
+        with open(saved_path, 'wb') as handle:
+            handle.write(base64.b64decode(b64))
+    meta['filePath'] = saved_path
+    meta['saved'] = bool(saved_path)
+    inline_ok = bool(inline_audio) and bool(b64) and int(meta.get('bytes') or 0) <= INLINE_AUDIO_MAX_BYTES
+    meta['inlineAudio'] = inline_ok
+    if inline_audio and not inline_ok and b64:
+        meta['inlineOmittedReason'] = (
+            'audio is %d bytes, above the %d byte inline limit; read filePath instead'
+            % (int(meta.get('bytes') or 0), INLINE_AUDIO_MAX_BYTES))
+    content = [TextContent(type='text', text=json.dumps(meta, ensure_ascii=False))]
+    if inline_ok:
+        content.append(AudioContent(type='audio', data=b64, mime_type=mime))
+    return content
+
+
+async def get_nbs_skill():
+    """Return the bundled NBS arrangement guide (SKILL.md) written for AI composers."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'SKILL.md')
+    try:
+        with open(path, 'r', encoding='utf-8') as handle:
+            return handle.read()
+    except Exception as exc:
+        return 'cannot read NBS skill guide at %s: %s' % (path, exc)
+
+
 def build_server():
     mcp = MCPServer(
         'noteblockweb',
@@ -459,22 +648,47 @@ def build_server():
             'MiauNoteBlock live editor bridge. Two transports are supported: a local WebSocket '
             'that an editor page connects to (works with any deployment, see '
             'get_bridge_snippet), and an HTTP bridge on a self-hosted server. Call bridge_status '
-            'first to confirm a session is connected. Notes are addressed by (tick, layer); one '
-            'note per (tick, layer). Pitch can be given as key (NBS key 0-87), midi (sounding '
-            'MIDI) or note name (e.g. C4). Use get_state / get_notes / analyze_song to inspect '
-            'before editing, and export_nbs to hand the finished song back.'
+            'first to confirm a session is connected and read its hints. Call get_nbs_skill for '
+            'the NBS arrangement guide (sustain, timbre fitting, range processing, compression). '
+            'Notes are addressed by (tick, layer); one note per (tick, layer). Pitch can be given '
+            'as key (NBS key 0-87), midi (sounding MIDI) or note name (e.g. C4). Use get_state / '
+            'get_notes / analyze_song to inspect before editing, render_audio to listen to any '
+            'tick range, lyrics tools for lyric lanes, reference-audio tools for alignment clips, '
+            'and export_nbs to hand the finished song back.'
         ),
     )
     mcp.add_tool(bridge_status, name='bridge_status',
-                 description='Report the local WebSocket page connection and the HTTP bridge sessions.')
+                 description='Report connection health: local WebSocket listener and connected page, '
+                             'HTTP bridge sessions, server/version/tool count and actionable hints. '
+                             'Call this first when a tool reports a connection error.')
     mcp.add_tool(
         get_bridge_snippet, name='get_bridge_snippet',
         description='Return a Tampermonkey userscript that connects the open editor page to this '
                     'local MCP server over ws://127.0.0.1. Pass origin (e.g. https://example.com) to '
                     'limit @match to one deployment; the server must also allow it with --allow-origin.',
     )
-    for spec in _build_specs():
+    mcp.add_tool(
+        get_nbs_skill, name='get_nbs_skill',
+        description='Return the NBS arrangement guide for AI: data model and key/midi conventions, '
+                    'sustain filling and clearing, vibrato, arpeggio tracks, octave folding, smart '
+                    'range processing and timbre substitution, song compression, lyrics, reference '
+                    'audio, render_audio workflow and recommended composing steps.')
+    specs = _build_specs()
+    for spec in specs:
         mcp.add_tool(_make_tool(spec), name=spec['name'], description=spec['description'])
+    global TOOL_NAMES
+    TOOL_NAMES = ['bridge_status', 'get_bridge_snippet', 'get_nbs_skill', 'render_audio'] + [
+        spec['name'] for spec in specs]
+    mcp.add_tool(
+        render_audio, name='render_audio',
+        description='Offline-render any tick range (or the full song) in the editor and return '
+                    'the rendered audio. startTick defaults to 0, endTick is exclusive and defaults '
+                    'to the song end. format mp3 (default) or wav; kbps 64-320; styleId dry/ktv/'
+                    'live/hall/club/rock/retro/clear; sampleRate optional. The audio file is saved '
+                    'under the system temp folder (path returned as filePath) and, when <= 12 MB, '
+                    'also attached as playable MCP audio content. Respects layer mute/solo; skips '
+                    'custom instruments without a loaded sample; excludes reference-audio lanes. '
+                    'Returns a text metadata block plus an audio block.')
     return mcp
 
 

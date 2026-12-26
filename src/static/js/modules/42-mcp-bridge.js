@@ -33,8 +33,15 @@
     var localStatusTimer = null;
     var localConnectTimer = null;
     var localLastText = '';
+    var localLastDetail = '';
     var localClickHandler = null;
     var localDisconnectHandler = null;
+    // AI 调用反馈: 记录最近一条桥接命令与累计次数, 显示在设置面板
+    var localLastCommand = '';
+    var localLastCommandAt = 0;
+    var localLastCommandOk = true;
+    var localLastCommandError = '';
+    var localCommandCount = 0;
 
     // ============ 乐器与音高常量 ============
 
@@ -448,7 +455,14 @@
             selectedCount: state.pianoRoll ? state.pianoRoll.getSelectedNoteIds().length : 0,
             undoDepth: (state.undoStack || []).length,
             redoDepth: (state.redoStack || []).length,
-            segmentsEditMode: !!state.segmentsEditMode
+            segmentsEditMode: !!state.segmentsEditMode,
+            lyricLaneCount: (state.lyricLanes || []).length,
+            lyricCount: (state.lyrics || []).length,
+            audioLaneCount: (state.audioLanes || []).length,
+            audioClipCount: (state.audioClips || []).length,
+            audioBufferCount: Object.keys(state.audioBuffers || {}).length,
+            renderStyles: (window.AudioRender && window.AudioRender.STYLES)
+                ? Object.keys(window.AudioRender.STYLES) : []
         };
     }
 
@@ -1669,6 +1683,618 @@
         return { notes: out, count: out.length };
     }
 
+    // ============ 歌词命令 ============
+
+    function cloneLyricClipOut(c) {
+        var out = { id: c.id, tick: c.tick, lane: (c.lane || 0), duration: (c.duration || 4), text: (c.text || '') };
+        if (c.lineStart) out.lineStart = true;
+        if (c.noteLayer !== undefined) out.noteLayer = c.noteLayer;
+        if (c.noteTick !== undefined) out.noteTick = c.noteTick;
+        if (c.charIndex !== undefined) out.charIndex = c.charIndex;
+        return out;
+    }
+
+    function ensureLyricLaneAt(wantIndex) {
+        if (N.ensureLyricLanes) N.ensureLyricLanes();
+        if (!Array.isArray(state.lyricLanes)) state.lyricLanes = [];
+        var limit = N.LYRIC_LANE_LIMIT || 16;
+        var want = Math.max(0, Math.floor(Number(wantIndex) || 0));
+        var label = N.i18nText ? N.i18nText('歌词') : '歌词';
+        while (state.lyricLanes.length <= want && state.lyricLanes.length < limit) {
+            var seq = (state._lyricLaneIdSeq = (state._lyricLaneIdSeq || 0) + 1);
+            state.lyricLanes.push({ id: 'll' + seq, name: label + ' ' + (state.lyricLanes.length + 1), after: null });
+        }
+        if (!state.lyricLanes.length) {
+            var seq2 = (state._lyricLaneIdSeq = (state._lyricLaneIdSeq || 0) + 1);
+            state.lyricLanes.push({ id: 'll' + seq2, name: label + ' 1', after: null });
+        }
+        return Math.min(want, state.lyricLanes.length - 1);
+    }
+
+    function finishLyricsChange() {
+        if (N.lyricRebuildIndex) N.lyricRebuildIndex();
+        if (N.syncLyricsToRoll) N.syncLyricsToRoll();
+        else if (state.pianoRoll && state.pianoRoll.render) state.pianoRoll.render();
+        if (N.markDirty) N.markDirty();
+    }
+
+    function cmdGetLyrics(args) {
+        args = args || {};
+        if (N.ensureLyricLanes) N.ensureLyricLanes();
+        var lanes = [];
+        var rawLanes = state.lyricLanes || [];
+        for (var li = 0; li < rawLanes.length; li++) {
+            lanes.push({ index: li, id: rawLanes[li].id, name: rawLanes[li].name, after: rawLanes[li].after });
+        }
+        var laneFilter = args.lane !== undefined && args.lane !== null ? Math.floor(Number(args.lane)) : null;
+        var tickStart = args.tickStart !== undefined && args.tickStart !== null ? Math.max(0, Math.floor(Number(args.tickStart))) : null;
+        var tickEnd = args.tickEnd !== undefined && args.tickEnd !== null ? Math.floor(Number(args.tickEnd)) : null;
+        var contains = args.textContains !== undefined && args.textContains !== null ? String(args.textContains).toLowerCase() : '';
+        var out = [];
+        var lyrics = state.lyrics || [];
+        for (var i = 0; i < lyrics.length; i++) {
+            var c = lyrics[i];
+            if (!c) continue;
+            if (laneFilter !== null && (c.lane || 0) !== laneFilter) continue;
+            if (tickStart !== null && c.tick < tickStart) continue;
+            if (tickEnd !== null && c.tick >= tickEnd) continue;
+            if (contains && String(c.text || '').toLowerCase().indexOf(contains) < 0) continue;
+            out.push(cloneLyricClipOut(c));
+        }
+        out.sort(function (a, b) { return a.tick - b.tick || a.lane - b.lane; });
+        return { laneCount: lanes.length, lanes: lanes, total: out.length, clips: out };
+    }
+
+    function cmdAddLyric(args) {
+        args = args || {};
+        var tick = Math.max(0, Math.floor(Number(args.tick) || 0));
+        var wantLane = Math.max(0, Math.floor(Number(args.lane) || 0));
+        var text = args.text === undefined || args.text === null ? '' : String(args.text);
+        var duration = Math.max(1, Math.floor(Number(args.duration) || 4));
+        if (N.pushUndo) N.pushUndo();
+        var lane = ensureLyricLaneAt(wantLane);
+        var lyrics = state.lyrics || (state.lyrics = []);
+        var found = null;
+        var replaced = false;
+        for (var i = 0; i < lyrics.length; i++) {
+            var c = lyrics[i];
+            if (c && c.tick === tick && (c.lane || 0) === lane) { found = c; break; }
+        }
+        if (found) {
+            found.text = text;
+            found.duration = duration;
+            replaced = true;
+        } else {
+            var id = N.genLyricId ? N.genLyricId() : ('ly' + Date.now().toString(36));
+            found = { id: id, tick: tick, lane: lane, text: text, duration: duration };
+            lyrics.push(found);
+        }
+        finishLyricsChange();
+        var finalClip = found;
+        var all = state.lyrics || [];
+        for (var j = 0; j < all.length; j++) {
+            if (all[j].id === found.id) { finalClip = all[j]; break; }
+        }
+        return { clip: cloneLyricClipOut(finalClip), replaced: replaced, laneCount: (state.lyricLanes || []).length };
+    }
+
+    function cmdAddLyrics(args) {
+        args = args || {};
+        var list = Array.isArray(args.clips) ? args.clips : [];
+        if (!list.length) throw new Error('clips array required');
+        if (N.pushUndo) N.pushUndo();
+        var maxLane = 0;
+        for (var i = 0; i < list.length; i++) {
+            var w = Math.max(0, Math.floor(Number((list[i] || {}).lane) || 0));
+            if (w > maxLane) maxLane = w;
+        }
+        ensureLyricLaneAt(maxLane);
+        var lyrics = state.lyrics || (state.lyrics = []);
+        var added = 0, updated = 0;
+        for (var n = 0; n < list.length; n++) {
+            var item = list[n] || {};
+            var tick = Math.max(0, Math.floor(Number(item.tick) || 0));
+            var laneMax = Math.max(0, (state.lyricLanes || []).length - 1);
+            var lane = Math.max(0, Math.min(laneMax, Math.floor(Number(item.lane) || 0)));
+            var text = item.text === undefined || item.text === null ? '' : String(item.text);
+            var duration = Math.max(1, Math.floor(Number(item.duration) || 4));
+            var found = null;
+            for (var k = 0; k < lyrics.length; k++) {
+                if (lyrics[k] && lyrics[k].tick === tick && (lyrics[k].lane || 0) === lane) { found = lyrics[k]; break; }
+            }
+            if (found) { found.text = text; found.duration = duration; updated++; }
+            else {
+                lyrics.push({
+                    id: N.genLyricId ? N.genLyricId() : ('ly' + Date.now().toString(36) + '_' + n),
+                    tick: tick, lane: lane, text: text, duration: duration
+                });
+                added++;
+            }
+        }
+        finishLyricsChange();
+        return { added: added, updated: updated, total: (state.lyrics || []).length, laneCount: (state.lyricLanes || []).length };
+    }
+
+    function cmdUpdateLyric(args) {
+        args = args || {};
+        var ids = Array.isArray(args.ids) ? args.ids : (args.id ? [args.id] : null);
+        var tickMatch = args.tick !== undefined && args.tick !== null ? Math.floor(Number(args.tick)) : null;
+        var laneMatch = args.lane !== undefined && args.lane !== null ? Math.floor(Number(args.lane)) : null;
+        if (!ids && tickMatch === null) throw new Error('provide id/ids or tick (+lane)');
+        var set = args.set || {};
+        if (N.pushUndo) N.pushUndo();
+        var lyrics = state.lyrics || [];
+        var updated = 0;
+        for (var i = 0; i < lyrics.length; i++) {
+            var c = lyrics[i];
+            if (!c) continue;
+            var hit;
+            if (ids) hit = ids.indexOf(c.id) >= 0;
+            else hit = c.tick === tickMatch && (laneMatch === null || (c.lane || 0) === laneMatch);
+            if (!hit) continue;
+            if (set.text !== undefined) c.text = String(set.text);
+            if (set.duration !== undefined) c.duration = Math.max(1, Math.floor(Number(set.duration) || 4));
+            if (set.tick !== undefined) c.tick = Math.max(0, Math.floor(Number(set.tick) || 0));
+            if (set.lane !== undefined) {
+                var maxL = Math.max(0, (state.lyricLanes || []).length - 1);
+                c.lane = Math.max(0, Math.min(maxL, Math.floor(Number(set.lane) || 0)));
+            }
+            updated++;
+        }
+        if (updated > 0) finishLyricsChange();
+        return { updated: updated, total: (state.lyrics || []).length };
+    }
+
+    function cmdRemoveLyrics(args) {
+        args = args || {};
+        var ids = Array.isArray(args.ids) ? args.ids : (args.id ? [args.id] : null);
+        var laneFilter = args.lane !== undefined && args.lane !== null ? Math.floor(Number(args.lane)) : null;
+        var tickStart = args.tickStart !== undefined && args.tickStart !== null ? Math.floor(Number(args.tickStart)) : null;
+        var tickEnd = args.tickEnd !== undefined && args.tickEnd !== null ? Math.floor(Number(args.tickEnd)) : null;
+        var contains = args.textContains !== undefined && args.textContains !== null ? String(args.textContains).toLowerCase() : '';
+        var hasFilter = ids || laneFilter !== null || tickStart !== null || tickEnd !== null || contains !== '';
+        var all = !!args.all || !hasFilter;
+        var lyrics = state.lyrics || [];
+        var kept = [];
+        var removed = 0;
+        for (var i = 0; i < lyrics.length; i++) {
+            var c = lyrics[i];
+            if (!c) continue;
+            var hit = all;
+            if (!hit && ids) hit = ids.indexOf(c.id) >= 0;
+            if (!hit && hasFilter && !ids) {
+                hit = true;
+                if (laneFilter !== null && (c.lane || 0) !== laneFilter) hit = false;
+                if (tickStart !== null && c.tick < tickStart) hit = false;
+                if (tickEnd !== null && c.tick >= tickEnd) hit = false;
+                if (contains && String(c.text || '').toLowerCase().indexOf(contains) < 0) hit = false;
+            }
+            if (hit) removed++; else kept.push(c);
+        }
+        if (!removed) return { removed: 0, remaining: lyrics.length };
+        if (N.pushUndo) N.pushUndo();
+        state.lyrics = kept;
+        if (state.activeLyricId && ids && ids.indexOf(state.activeLyricId) >= 0) state.activeLyricId = null;
+        finishLyricsChange();
+        return { removed: removed, remaining: (state.lyrics || []).length };
+    }
+
+    function cmdSetLyrics(args) {
+        args = args || {};
+        var list = Array.isArray(args.clips) ? args.clips : [];
+        if (N.pushUndo) N.pushUndo();
+        state.lyrics = [];
+        var maxLane = 0;
+        for (var i = 0; i < list.length; i++) {
+            var w = Math.max(0, Math.floor(Number((list[i] || {}).lane) || 0));
+            if (w > maxLane) maxLane = w;
+        }
+        if (list.length) ensureLyricLaneAt(maxLane);
+        for (var n = 0; n < list.length; n++) {
+            var item = list[n] || {};
+            state.lyrics.push({
+                id: N.genLyricId ? N.genLyricId() : ('ly' + Date.now().toString(36) + '_' + n),
+                tick: Math.max(0, Math.floor(Number(item.tick) || 0)),
+                lane: Math.max(0, Math.floor(Number(item.lane) || 0)),
+                text: item.text === undefined || item.text === null ? '' : String(item.text),
+                duration: Math.max(1, Math.floor(Number(item.duration) || 4))
+            });
+        }
+        finishLyricsChange();
+        return { total: (state.lyrics || []).length, laneCount: (state.lyricLanes || []).length };
+    }
+
+    function cmdAddLyricLane(args) {
+        args = args || {};
+        var idx = -1;
+        if (N.addLyricLane) idx = N.addLyricLane(args.after);
+        else {
+            if (N.pushUndo) N.pushUndo();
+            idx = ensureLyricLaneAt((state.lyricLanes || []).length);
+            finishLyricsChange();
+        }
+        if (idx >= 0 && args.name !== undefined && args.name !== null && N.renameLyricLane) {
+            N.renameLyricLane(idx, String(args.name));
+        }
+        var info = cmdGetLyrics({});
+        return { laneIndex: idx, lane: info.lanes[idx] || null, laneCount: info.laneCount, lanes: info.lanes };
+    }
+
+    function cmdSetLyricLane(args) {
+        args = args || {};
+        var idx = Math.floor(Number(args.index));
+        var lanes = state.lyricLanes || [];
+        if (!(idx >= 0 && idx < lanes.length)) throw new Error('lyric lane index out of range');
+        var renamed = false, moved = false;
+        if (args.name !== undefined && N.renameLyricLane) renamed = N.renameLyricLane(idx, args.name);
+        if (args.after !== undefined && args.after !== null && N.moveLyricLaneTo) moved = N.moveLyricLaneTo(idx, args.after);
+        var info = cmdGetLyrics({});
+        return { renamed: !!renamed, moved: !!moved, lanes: info.lanes, laneCount: info.laneCount };
+    }
+
+    function cmdRemoveLyricLane(args) {
+        args = args || {};
+        var idx = Math.floor(Number(args.index));
+        if (!(idx >= 0 && idx < (state.lyricLanes || []).length)) throw new Error('lyric lane index out of range');
+        var ok = N.removeLyricLane ? N.removeLyricLane(idx) : false;
+        var info = cmdGetLyrics({});
+        return { removed: !!ok, laneCount: info.laneCount, lanes: info.lanes };
+    }
+
+    // ============ 参考音频命令 ============
+
+    function audioClipOut(c) {
+        var buf = state.audioBuffers ? state.audioBuffers[c.bufferId] : null;
+        return {
+            id: c.id, lane: (c.lane || 0), tick: c.tick, dur: c.dur,
+            offsetSec: c.offsetSec || 0, bufferId: c.bufferId,
+            gain: (typeof c.gain === 'number') ? c.gain : 1,
+            name: buf ? buf.name : '',
+            audioDuration: buf ? buf.duration : 0,
+            missing: !buf
+        };
+    }
+
+    function ensureAudioLaneAt(wantIndex) {
+        if (N.ensureAudioLanes) N.ensureAudioLanes();
+        if (!Array.isArray(state.audioLanes)) state.audioLanes = [];
+        var limit = N.AUDIO_LANE_LIMIT || 16;
+        var want = Math.max(0, Math.floor(Number(wantIndex) || 0));
+        var label = N.i18nText ? N.i18nText('音频') : '音频';
+        while (state.audioLanes.length <= want && state.audioLanes.length < limit) {
+            var seq = (state._audioLaneIdSeq = (state._audioLaneIdSeq || 0) + 1);
+            state.audioLanes.push({ id: 'al' + seq, name: label + ' ' + (state.audioLanes.length + 1), after: null, volume: 100, muted: false });
+        }
+        if (!state.audioLanes.length) {
+            var seq2 = (state._audioLaneIdSeq = (state._audioLaneIdSeq || 0) + 1);
+            state.audioLanes.push({ id: 'al' + seq2, name: label + ' 1', after: null, volume: 100, muted: false });
+        }
+        return Math.min(want, state.audioLanes.length - 1);
+    }
+
+    function finishAudioChange() {
+        if (N.syncAudioToRoll) N.syncAudioToRoll();
+        if (N.markDirty) N.markDirty();
+    }
+
+    function cmdGetAudioTracks(args) {
+        args = args || {};
+        if (N.ensureAudioLanes) N.ensureAudioLanes();
+        var lanes = [];
+        var raw = state.audioLanes || [];
+        for (var i = 0; i < raw.length; i++) {
+            lanes.push({ index: i, id: raw[i].id, name: raw[i].name, after: raw[i].after, volume: raw[i].volume, muted: !!raw[i].muted });
+        }
+        var laneFilter = args.lane !== undefined && args.lane !== null ? Math.floor(Number(args.lane)) : null;
+        var clips = [];
+        var rawClips = state.audioClips || [];
+        for (var j = 0; j < rawClips.length; j++) {
+            if (laneFilter !== null && (rawClips[j].lane || 0) !== laneFilter) continue;
+            clips.push(audioClipOut(rawClips[j]));
+        }
+        var buffers = [];
+        var map = state.audioBuffers || {};
+        for (var id in map) {
+            if (Object.prototype.hasOwnProperty.call(map, id)) {
+                var b = map[id];
+                buffers.push({
+                    id: id, name: b && b.name || '', duration: b && b.duration || 0,
+                    sampleRate: b && b.buffer ? b.buffer.sampleRate : 0,
+                    channels: b && b.buffer ? b.buffer.numberOfChannels : 0
+                });
+            }
+        }
+        return {
+            laneCount: lanes.length, lanes: lanes,
+            clipCount: clips.length, clips: clips, buffers: buffers,
+            note: '参考音频轨只用于对齐/试听，不写入 .nbs，也不参与 render_audio 离线渲染'
+        };
+    }
+
+    function cmdAddAudioLane(args) {
+        args = args || {};
+        var idx = -1;
+        if (N.addAudioLane) idx = N.addAudioLane(args.after);
+        else {
+            if (N.pushUndo) N.pushUndo();
+            idx = ensureAudioLaneAt((state.audioLanes || []).length);
+            finishAudioChange();
+        }
+        if (idx >= 0 && args.name !== undefined && args.name !== null && N.renameAudioLane) {
+            N.renameAudioLane(idx, String(args.name));
+        }
+        var out = cmdGetAudioTracks({});
+        return { laneIndex: idx, lane: out.lanes[idx] || null, laneCount: out.laneCount, lanes: out.lanes };
+    }
+
+    function cmdSetAudioLane(args) {
+        args = args || {};
+        var idx = Math.floor(Number(args.index));
+        var lanes = state.audioLanes || [];
+        if (!(idx >= 0 && idx < lanes.length)) throw new Error('audio lane index out of range');
+        if (N.pushUndo) N.pushUndo();
+        if (args.name !== undefined && args.name !== null) {
+            var next = String(args.name).trim();
+            if (next) lanes[idx].name = next;
+        }
+        if (args.volume !== undefined) lanes[idx].volume = clampInt(args.volume, 0, 200);
+        if (args.muted !== undefined) lanes[idx].muted = !!args.muted;
+        if (args.after !== undefined && args.after !== null && N.moveAudioLaneTo) N.moveAudioLaneTo(idx, args.after);
+        finishAudioChange();
+        var out = cmdGetAudioTracks({});
+        return { lanes: out.lanes, laneCount: out.laneCount };
+    }
+
+    function cmdRemoveAudioLane(args) {
+        args = args || {};
+        var idx = Math.floor(Number(args.index));
+        if (!(idx >= 0 && idx < (state.audioLanes || []).length)) throw new Error('audio lane index out of range');
+        var ok = N.removeAudioLane ? N.removeAudioLane(idx) : false;
+        var out = cmdGetAudioTracks({});
+        return { removed: !!ok, laneCount: out.laneCount, clipCount: out.clipCount };
+    }
+
+    function cmdImportReferenceAudio(args) {
+        args = args || {};
+        var b64 = String(args.data_base64 || '').replace(/^data:[^,]*,/, '');
+        if (!b64) throw new Error('data_base64 required');
+        if (!window.AudioEngine || !AudioEngine.decodeAudio) throw new Error('AudioEngine.decodeAudio unavailable');
+        var bytes = base64ToBytes(b64);
+        var ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        var filename = args.filename ? String(args.filename) : 'reference-audio';
+        var startTick = Math.max(0, Math.floor(Number(args.startTick) || 0));
+        var wantLane = Math.max(0, Math.floor(Number(args.lane) || 0));
+        var gain = args.gain === undefined || args.gain === null ? 1 : Math.max(0, Math.min(2, Number(args.gain)));
+        var trimDur = args.durationTicks !== undefined && args.durationTicks !== null
+            ? Math.max(1, Math.floor(Number(args.durationTicks) || 1)) : null;
+        var offsetSec = args.offsetSec !== undefined && args.offsetSec !== null
+            ? Math.max(0, Number(args.offsetSec) || 0) : 0;
+        return AudioEngine.decodeAudio(ab).then(function (buffer) {
+            if (!buffer) throw new Error('audio decode failed (unsupported format?)');
+            if (N.pushUndo) N.pushUndo();
+            var lane = ensureAudioLaneAt(wantLane);
+            if (!state.audioBuffers) state.audioBuffers = {};
+            var seq = (state._audioBufferIdSeq = (state._audioBufferIdSeq || 0) + 1);
+            var bufferId = 'ab' + seq + '_' + Date.now().toString(36);
+            state.audioBuffers[bufferId] = { name: filename, buffer: buffer, duration: buffer.duration };
+            var tempo = Number(state.tempo) || 20;
+            var dur = Math.max(1, Math.round(Math.max(0.05, buffer.duration - offsetSec) * tempo));
+            if (trimDur !== null) dur = Math.min(dur, trimDur);
+            var clipSeq = (state._audioClipIdSeq = (state._audioClipIdSeq || 0) + 1);
+            var clip = {
+                id: 'ac' + clipSeq + '_' + Date.now().toString(36),
+                lane: lane, tick: startTick, dur: dur, offsetSec: offsetSec,
+                bufferId: bufferId, gain: gain
+            };
+            state.audioClips = state.audioClips || [];
+            state.audioClips.push(clip);
+            finishAudioChange();
+            return {
+                clip: audioClipOut(clip),
+                buffer: { id: bufferId, name: filename, duration: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels },
+                laneCount: (state.audioLanes || []).length
+            };
+        });
+    }
+
+    function cmdUpdateAudioClip(args) {
+        args = args || {};
+        var id = args.id ? String(args.id) : '';
+        var clips = state.audioClips || [];
+        var clip = null;
+        for (var i = 0; i < clips.length; i++) if (clips[i].id === id) { clip = clips[i]; break; }
+        if (!clip) throw new Error('audio clip not found: ' + id);
+        if (N.pushUndo) N.pushUndo();
+        if (args.bufferName !== undefined && args.bufferName !== null) {
+            var buf = state.audioBuffers && state.audioBuffers[clip.bufferId];
+            if (buf) buf.name = String(args.bufferName);
+        }
+        if (args.tick !== undefined) clip.tick = Math.max(0, Math.floor(Number(args.tick) || 0));
+        if (args.lane !== undefined) {
+            var maxL = Math.max(0, (state.audioLanes || []).length - 1);
+            clip.lane = Math.max(0, Math.min(maxL, Math.floor(Number(args.lane) || 0)));
+        }
+        if (args.dur !== undefined) clip.dur = Math.max(1, Math.floor(Number(args.dur) || 1));
+        if (args.gain !== undefined) clip.gain = Math.max(0, Math.min(2, Number(args.gain)));
+        if (args.offsetSec !== undefined) clip.offsetSec = Math.max(0, Number(args.offsetSec) || 0);
+        finishAudioChange();
+        return { clip: audioClipOut(clip) };
+    }
+
+    function cmdRemoveAudioClips(args) {
+        args = args || {};
+        var id = args.id ? String(args.id) : '';
+        var laneFilter = args.lane !== undefined && args.lane !== null ? Math.floor(Number(args.lane)) : null;
+        var all = !!args.all || (!id && laneFilter === null);
+        var clips = state.audioClips || [];
+        var kept = [];
+        var removed = 0;
+        for (var i = 0; i < clips.length; i++) {
+            var c = clips[i];
+            var hit = all || (id && c.id === id) || (laneFilter !== null && (c.lane || 0) === laneFilter);
+            if (hit) removed++; else kept.push(c);
+        }
+        if (!removed) return { removed: 0, remaining: clips.length };
+        if (N.pushUndo) N.pushUndo();
+        state.audioClips = kept;
+        finishAudioChange();
+        return { removed: removed, remaining: kept.length };
+    }
+
+    // ============ 音频离线渲染命令 ============
+
+    function blobToBase64(blob) {
+        if (blob && blob.arrayBuffer) {
+            return blob.arrayBuffer().then(function (ab) {
+                return bytesToBase64(new Uint8Array(ab));
+            });
+        }
+        return new Promise(function (resolve, reject) {
+            var reader = new FileReader();
+            reader.onload = function () {
+                var str = String(reader.result || '');
+                var comma = str.indexOf(',');
+                resolve(comma >= 0 ? str.slice(comma + 1) : str);
+            };
+            reader.onerror = function () { reject(new Error('blob read failed')); };
+            reader.readAsDataURL(blob);
+        });
+    }
+
+    // 收集离线渲染所需的自定义音色缓冲 (instrument >= 20), 与导出弹窗逻辑一致
+    function collectCustomInstrumentMap(notes) {
+        if (!window.CustomInstruments || !CustomInstruments.list || !CustomInstruments.getBlob) {
+            return Promise.resolve({});
+        }
+        var need = {};
+        for (var i = 0; i < notes.length; i++) {
+            if ((notes[i].instrument | 0) >= 20) need[notes[i].instrument] = true;
+        }
+        var keys = Object.keys(need);
+        if (!keys.length) return Promise.resolve({});
+        var libByNo = {};
+        (CustomInstruments.list() || []).forEach(function (it) { libByNo[it.instrument] = it; });
+        return Promise.all(keys.map(function (noStr) {
+            var no = Number(noStr);
+            var it = libByNo[no];
+            if (!it || !window.AudioEngine || !AudioEngine.decodeAudio) return Promise.resolve(null);
+            return CustomInstruments.getBlob(it.id).then(function (blob) {
+                if (!blob || !blob.arrayBuffer) return null;
+                return blob.arrayBuffer()
+                    .then(function (ab) { return AudioEngine.decodeAudio(ab); })
+                    .then(function (buf) {
+                        return [no, {
+                            buffer: buf,
+                            baseKey: (typeof it.pitch === 'number') ? it.pitch : 33,
+                            gain: (typeof it.gain === 'number') ? it.gain : 100
+                        }];
+                    });
+            }).catch(function () { return null; });
+        })).then(function (arr) {
+            var map = {};
+            for (var j = 0; j < arr.length; j++) if (arr[j]) map[arr[j][0]] = arr[j][1];
+            return map;
+        });
+    }
+
+    function cmdRenderAudio(args) {
+        args = args || {};
+        if (!window.AudioRender || !AudioRender.renderSong) throw new Error('AudioRender unavailable');
+        if (N.segmentEnsureComposedForExport) N.segmentEnsureComposedForExport();
+        var all = getNotesCopy();
+        var startTick = args.startTick !== undefined && args.startTick !== null
+            ? Math.max(0, Math.floor(Number(args.startTick) || 0)) : 0;
+        var endTick = args.endTick !== undefined && args.endTick !== null
+            ? Math.floor(Number(args.endTick)) : null;
+        if (endTick !== null && endTick <= startTick) throw new Error('endTick must be greater than startTick');
+        var notes = [];
+        var customSkipped = 0;
+        for (var i = 0; i < all.length; i++) {
+            var n = all[i];
+            if (n.tick < startTick) continue;
+            if (endTick !== null && n.tick >= endTick) continue;
+            if ((n.instrument | 0) >= 20) customSkipped++;
+            notes.push({
+                tick: n.tick - startTick, layer: n.layer, instrument: n.instrument,
+                key: n.key, velocity: n.velocity, pan: n.pan, pitch: n.pitch
+            });
+        }
+        if (!notes.length) throw new Error('no notes in the selected range');
+        var tempo = Number(state.tempo) || 20;
+        var styleId = args.styleId ? String(args.styleId) : 'dry';
+        var styles = (AudioRender.STYLES && Object.keys(AudioRender.STYLES)) || [];
+        if (!AudioRender.STYLES || !AudioRender.STYLES[styleId]) {
+            throw new Error('unknown styleId: ' + styleId + '; available: ' + styles.join(', '));
+        }
+        var fmt = args.format ? String(args.format).toLowerCase() : 'mp3';
+        if (fmt !== 'wav' && fmt !== 'mp3') throw new Error('format must be wav or mp3');
+        if (fmt === 'mp3' && !window.lamejs) fmt = 'wav';
+        var layers = [];
+        var rawLayers = (state.song && state.song.layers) || [];
+        for (var l = 0; l < rawLayers.length; l++) {
+            layers.push({
+                name: rawLayers[l].name, volume: rawLayers[l].volume,
+                stereo: rawLayers[l].stereo, lock: rawLayers[l].lock
+            });
+        }
+        var tracks = state.tracks || [];
+        for (var t = 0; t < tracks.length; t++) {
+            if (tracks[t] && tracks[t].layer >= 0 && tracks[t].layer < layers.length && tracks[t].muted) {
+                layers[tracks[t].layer].lock = 1;
+            }
+        }
+        var soloLayers = [];
+        for (var s = 0; s < tracks.length; s++) {
+            if (tracks[s] && tracks[s].solo) soloLayers.push(tracks[s].layer);
+        }
+        var renderOpts = {
+            notes: notes, tempo: tempo, layers: layers, style: styleId,
+            solo: { active: soloLayers.length > 0, layer: soloLayers },
+            useJsMix: true
+        };
+        if (args.sampleRate) renderOpts.sampleRate = clampInt(args.sampleRate, 8000, 96000);
+        return collectCustomInstrumentMap(notes).then(function (customMap) {
+            renderOpts.customInstruments = customMap;
+            var missingCustom = 0;
+            var renderedCustom = 0;
+            for (var ci = 0; ci < notes.length; ci++) {
+                if ((notes[ci].instrument | 0) < 20) continue;
+                if (customMap[notes[ci].instrument]) renderedCustom++;
+                else missingCustom++;
+            }
+            return AudioRender.renderSong(renderOpts).then(function (buffer) {
+                var encodedP;
+                if (fmt === 'wav') {
+                    encodedP = AudioRender.encodeWavAsync
+                        ? AudioRender.encodeWavAsync(buffer)
+                        : Promise.resolve(AudioRender.encodeWav(buffer));
+                } else {
+                    encodedP = AudioRender.encodeMp3(buffer, clampInt(args.kbps || 192, 64, 320));
+                }
+                return encodedP.then(function (blob) {
+                    return blobToBase64(blob).then(function (b64) {
+                        return {
+                            format: fmt,
+                            mimeType: fmt === 'mp3' ? 'audio/mpeg' : 'audio/wav',
+                            base64: b64,
+                            bytes: blob.size,
+                            durationSeconds: Math.round(buffer.duration * 1000) / 1000,
+                            sampleRate: buffer.sampleRate,
+                            channels: buffer.numberOfChannels,
+                            startTick: startTick,
+                            endTick: endTick,
+                            noteCount: notes.length,
+                            styleId: styleId,
+                            tempo: tempo,
+                            customInstrumentNotesSkipped: missingCustom,
+                            customInstrumentNotesRendered: renderedCustom
+                        };
+                    });
+                });
+            });
+        });
+    }
+
     // ============ 命令表 ============
 
     var COMMANDS = {
@@ -1735,7 +2361,24 @@
         add_drum_pattern: cmdAddDrumPattern,
         add_bassline: cmdAddBassline,
         add_chord_progression: cmdAddChordProgression,
-        add_melody: cmdAddMelody
+        add_melody: cmdAddMelody,
+        get_lyrics: cmdGetLyrics,
+        add_lyric: cmdAddLyric,
+        add_lyrics: cmdAddLyrics,
+        update_lyric: cmdUpdateLyric,
+        remove_lyrics: cmdRemoveLyrics,
+        set_lyrics: cmdSetLyrics,
+        add_lyric_lane: cmdAddLyricLane,
+        set_lyric_lane: cmdSetLyricLane,
+        remove_lyric_lane: cmdRemoveLyricLane,
+        get_audio_tracks: cmdGetAudioTracks,
+        add_audio_lane: cmdAddAudioLane,
+        set_audio_lane: cmdSetAudioLane,
+        remove_audio_lane: cmdRemoveAudioLane,
+        import_reference_audio: cmdImportReferenceAudio,
+        update_audio_clip: cmdUpdateAudioClip,
+        remove_audio_clips: cmdRemoveAudioClips,
+        render_audio: cmdRenderAudio
     };
 
     // ============ 桥接循环 ============
@@ -1812,8 +2455,10 @@
                 retryDelay = 1000;
                 if (!data.id) { pollLoop(); return; }
                 execute(data.command, data.args || {}).then(function (result) {
+                    recordBridgeCommand(data.command, true, '');
                     return postResult(data.id, true, result, null);
                 }, function (err) {
+                    recordBridgeCommand(data.command, false, (err && err.message) ? err.message : String(err));
                     return postResult(data.id, false, null, (err && err.message) ? err.message : String(err));
                 }).then(function () {
                     if (active) pollLoop();
@@ -1890,12 +2535,12 @@
             try { data = JSON.parse(ev.data); } catch (e) { return; }
             if (!data || data.type !== 'cmd' || !data.id) return;
             execute(data.command, data.args || {}).then(function (result) {
+                recordBridgeCommand(data.command, true, '');
                 sendSocket({ type: 'result', id: data.id, ok: true, result: result === undefined ? null : result });
             }, function (err) {
-                sendSocket({
-                    type: 'result', id: data.id, ok: false,
-                    error: (err && err.message) ? err.message : String(err)
-                });
+                var msg = (err && err.message) ? err.message : String(err);
+                recordBridgeCommand(data.command, false, msg);
+                sendSocket({ type: 'result', id: data.id, ok: false, error: msg });
             });
         };
         ws.onclose = function () {
@@ -1985,6 +2630,43 @@
         if (localControls.messageRow.style.display !== display) localControls.messageRow.style.display = display;
     }
 
+    // 记录一次 AI 桥接调用, 并刷新设置面板中的连接详情
+    function recordBridgeCommand(command, ok, error) {
+        localLastCommand = String(command || '');
+        localLastCommandAt = Date.now();
+        localLastCommandOk = !!ok;
+        localLastCommandError = error ? String(error) : '';
+        localCommandCount++;
+        refreshLocalControls();
+    }
+
+    function setLocalDetail(text) {
+        if (!localControls || !localControls.detail) return;
+        if (localLastDetail !== text) {
+            localLastDetail = text;
+            localControls.detail.textContent = text;
+        }
+    }
+
+    function localDetailText() {
+        var url = wsUrl || resolveLocalWsUrl();
+        var parts = [localText('服务地址') + ': ' + url];
+        if (localLastCommand) {
+            var d = new Date(localLastCommandAt);
+            var hh = ('0' + d.getHours()).slice(-2);
+            var mm = ('0' + d.getMinutes()).slice(-2);
+            var ss = ('0' + d.getSeconds()).slice(-2);
+            var prefix = localLastCommandOk ? localText('最近调用') : localText('最近调用失败');
+            var line = prefix + ': ' + localLastCommand + ' (' + hh + ':' + mm + ':' + ss + ')';
+            if (!localLastCommandOk && localLastCommandError) line += ' - ' + localLastCommandError;
+            parts.push(line);
+        } else {
+            parts.push(socketOpen() ? localText('等待 AI 调用') : localText('连接后等待 AI 调用'));
+        }
+        if (localCommandCount > 0) parts.push(localText('已响应 AI 调用') + ': ' + localCommandCount);
+        return parts.join(' · ');
+    }
+
     function refreshLocalControls() {
         if (!localControls) return;
         var connected = socketOpen();
@@ -1992,6 +2674,7 @@
         if (connected) setLocalStatusText('已连接本地 MCP');
         else if (connecting) setLocalStatusText('正在连接本地 MCP…');
         else setLocalStatusText('未连接');
+        setLocalDetail(localDetailText());
         var showDisconnect = !!(active && socketMode);
         if (localControls.connect) {
             var connectDisplay = connected ? 'none' : '';
@@ -2038,6 +2721,7 @@
             connect: connectBtn,
             disconnect: disconnectBtn,
             status: status,
+            detail: document.getElementById('settings-mcp-detail'),
             message: document.getElementById('settings-mcp-message'),
             messageRow: document.getElementById('settings-mcp-message-row')
         };
@@ -2053,6 +2737,7 @@
             if (disconnectBtn.textContent !== disconnectLabel) disconnectBtn.textContent = disconnectLabel;
         }
         localLastText = '';
+        localLastDetail = '';
         refreshLocalControls();
         if (localStatusTimer) clearInterval(localStatusTimer);
         localStatusTimer = setInterval(refreshLocalControls, 500);

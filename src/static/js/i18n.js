@@ -5139,6 +5139,59 @@
             Object.assign(UI_TEXT[_nl], _mcpBridgeI18n[_nl]);
         }
     }
+    // MCP 连接详情文案 (服务地址 / AI 最近调用)
+    var _mcpDetailI18n = {
+        'en-US': {
+            '服务地址': 'Server address', '最近调用': 'Last call', '最近调用失败': 'Last call failed',
+            '等待 AI 调用': 'Waiting for AI calls', '连接后等待 AI 调用': 'Waiting for AI calls after connecting',
+            '已响应 AI 调用': 'AI calls answered'
+        },
+        'pt-BR': {
+            '服务地址': 'Endereço do servidor', '最近调用': 'Última chamada', '最近调用失败': 'Última chamada falhou',
+            '等待 AI 调用': 'Aguardando chamadas da IA', '连接后等待 AI 调用': 'Aguardando chamadas da IA após conectar',
+            '已响应 AI 调用': 'Chamadas da IA respondidas'
+        },
+        'id-ID': {
+            '服务地址': 'Alamat server', '最近调用': 'Panggilan terakhir', '最近调用失败': 'Panggilan terakhir gagal',
+            '等待 AI 调用': 'Menunggu panggilan AI', '连接后等待 AI 调用': 'Menunggu panggilan AI setelah terhubung',
+            '已响应 AI 调用': 'Panggilan AI dijawab'
+        },
+        'ja-JP': {
+            '服务地址': 'サーバーアドレス', '最近调用': '最後の呼び出し', '最近调用失败': '最後の呼び出しに失敗',
+            '等待 AI 调用': 'AI からの呼び出しを待機中', '连接后等待 AI 调用': '接続後、AI からの呼び出しを待機',
+            '已响应 AI 调用': '応答した AI 呼び出し'
+        },
+        'ko-KR': {
+            '服务地址': '서버 주소', '最近调用': '마지막 호출', '最近调用失败': '마지막 호출 실패',
+            '等待 AI 调用': 'AI 호출 대기 중', '连接后等待 AI 调用': '연결 후 AI 호출 대기',
+            '已响应 AI 调用': '응답한 AI 호출'
+        },
+        'es-ES': {
+            '服务地址': 'Dirección del servidor', '最近调用': 'Última llamada', '最近调用失败': 'Falló la última llamada',
+            '等待 AI 调用': 'Esperando llamadas de la IA', '连接后等待 AI 调用': 'Esperando llamadas de la IA tras conectar',
+            '已响应 AI 调用': 'Llamadas de la IA respondidas'
+        },
+        'ru-RU': {
+            '服务地址': 'Адрес сервера', '最近调用': 'Последний вызов', '最近调用失败': 'Последний вызов не удался',
+            '等待 AI 调用': 'Ожидание вызовов ИИ', '连接后等待 AI 调用': 'Ожидание вызовов ИИ после подключения',
+            '已响应 AI 调用': 'Отвечено вызовов ИИ'
+        },
+        'de-DE': {
+            '服务地址': 'Serveradresse', '最近调用': 'Letzter Aufruf', '最近调用失败': 'Letzter Aufruf fehlgeschlagen',
+            '等待 AI 调用': 'Warte auf KI-Aufrufe', '连接后等待 AI 调用': 'Warte nach dem Verbinden auf KI-Aufrufe',
+            '已响应 AI 调用': 'Beantwortete KI-Aufrufe'
+        },
+        'fr-FR': {
+            '服务地址': 'Adresse du serveur', '最近调用': 'Dernier appel', '最近调用失败': 'Échec du dernier appel',
+            '等待 AI 调用': 'En attente d’appels IA', '连接后等待 AI 调用': 'En attente d’appels IA après connexion',
+            '已响应 AI 调用': 'Appels IA traités'
+        }
+    };
+    for (_nl in _mcpDetailI18n) {
+        if (Object.prototype.hasOwnProperty.call(_mcpDetailI18n, _nl) && UI_TEXT[_nl]) {
+            Object.assign(UI_TEXT[_nl], _mcpDetailI18n[_nl]);
+        }
+    }
 
     // 声像 / 颤音 / 轨道多选等新功能的词条
     var _noteToolsI18n = {

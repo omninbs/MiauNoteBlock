@@ -93,6 +93,9 @@
                             <div class="settings-row">
                                 <span class="settings-hint">连接状态: <span id="settings-mcp-status">未连接</span></span>
                             </div>
+                            <div class="settings-row">
+                                <span class="settings-hint" id="settings-mcp-detail"></span>
+                            </div>
                             <div class="settings-row" id="settings-mcp-message-row" style="display:none;">
                                 <span class="settings-hint" id="settings-mcp-message"></span>
                             </div>

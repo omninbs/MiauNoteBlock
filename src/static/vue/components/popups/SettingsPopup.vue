@@ -186,18 +186,6 @@
                                 </select>
                             </div>
                         </div>
-                        <!-- ===== 片段显示 (NBS 视图中的片段轨道) ===== -->
-                        <div class="settings-group">
-                            <div class="settings-group-title">片段显示</div>
-                            <div class="settings-row settings-inline-row">
-                                <label class="settings-label" for="settings-seg-annotation">标注片段轨道信息</label>
-                                <select id="settings-seg-annotation" class="settings-control">
-                                    <option value="both">两者都显示</option>
-                                    <option value="lane" selected>仅音轨栏显示</option>
-                                    <option value="notes">仅音符面板显示</option>
-                                </select>
-                            </div>
-                        </div>
                     </div>
                     <!-- ===== 显示: 音符显示 / 片段模式 / 琴键 ===== -->
                     <div class="settings-tab-panel" id="settings-tab-display">

@@ -114,8 +114,18 @@
     function updateTrackPanelUI() {
         rebuildTracks();
         syncPianoRollTrackInfo();
+        if (N.segmentNormalizeLanes && state.song && state.song.layers && state.song.layers.length) {
+            N.segmentNormalizeLanes();
+        }
         if (state.pianoRoll) {
             state.pianoRoll.trackCount = (state.song && state.song.layers) ? state.song.layers.length : 1;
+            if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
+            // 轨道数量变化时剔除已不存在的多选项
+            if (state.pianoRoll.trackPanelSelectedLayers && state.pianoRoll.trackPanelSelectedLayers.length) {
+                state.pianoRoll.trackPanelSelectedLayers = state.pianoRoll.trackPanelSelectedLayers.filter(function(l) {
+                    return l >= 0 && l < state.pianoRoll.trackCount;
+                });
+            }
             state.pianoRoll.render();
         }
     }
@@ -143,89 +153,81 @@
 
     function moveTrackUp(layerIndex) {
         if (!state.song || !state.song.layers || layerIndex <= 0) return;
-        pushUndo();
-        var layers = state.song.layers;
-        var temp = layers[layerIndex];
-        layers[layerIndex] = layers[layerIndex - 1];
-        layers[layerIndex - 1] = temp;
-        // 交换音符的 layer 值
-        var swapMap = {};
-        swapMap[layerIndex] = layerIndex - 1;
-        swapMap[layerIndex - 1] = layerIndex;
-        for (var i = 0; i < state.notes.length; i++) {
-            if (state.notes[i].layer === layerIndex) state.notes[i].layer = layerIndex - 1;
-            else if (state.notes[i].layer === layerIndex - 1) state.notes[i].layer = layerIndex;
-        }
-        // 片段轨道记录的层归属同步交换, 否则再次进入片段模式会按旧层号归位
-        segmentRemapLayers(swapMap, null);
-        if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
-        // 层号就地改完后重新发布给卷帘: 别名、索引与实时数组保持同源
-        setDocumentNotes(state.notes);
-        updateTrackPanelUI();
-        markDirty();
+        reorderTrack(layerIndex, layerIndex - 1, false);
     }
 
     function moveTrackDown(layerIndex) {
         if (!state.song || !state.song.layers || layerIndex >= state.song.layers.length - 1) return;
-        pushUndo();
-        var layers = state.song.layers;
-        var temp = layers[layerIndex];
-        layers[layerIndex] = layers[layerIndex + 1];
-        layers[layerIndex + 1] = temp;
-        var swapMap2 = {};
-        swapMap2[layerIndex] = layerIndex + 1;
-        swapMap2[layerIndex + 1] = layerIndex;
-        for (var i = 0; i < state.notes.length; i++) {
-            if (state.notes[i].layer === layerIndex) state.notes[i].layer = layerIndex + 1;
-            else if (state.notes[i].layer === layerIndex + 1) state.notes[i].layer = layerIndex;
-        }
-        segmentRemapLayers(swapMap2, null);
-        if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
-        setDocumentNotes(state.notes);
-        updateTrackPanelUI();
-        markDirty();
+        reorderTrack(layerIndex, layerIndex + 1, false);
     }
 
-    // 拖拽排序: 将 fromLayer 移动到 toLayer 的位置
-    function reorderTrack(fromLayer, toLayer) {
+    // 拖拽/上下移动排序: 将 fromLayer 移动到 toLayer 的位置
+    // createNewLane=true: 松手在所有片段组之外的底部空白区 → 新建片段轨道接管该 NBS 轨道
+    // 跨越不同片段轨道组 = 改变被移动 NBS 轨道的片段归属; 源片段轨道失去最后一条轨道时一并删除
+    function reorderTrack(fromLayer, toLayer, createNewLane) {
         if (!state.song || !state.song.layers) return;
-        if (fromLayer === toLayer) return;
-        if (fromLayer < 0 || fromLayer >= state.song.layers.length) return;
-        if (toLayer < 0 || toLayer >= state.song.layers.length) return;
+        var layersRef = state.song.layers;
+        var fromObj = layersRef[fromLayer];
+        if (!fromObj) return;
+        var toObj = (!createNewLane && toLayer >= 0 && toLayer < layersRef.length) ? layersRef[toLayer] : null;
+        // 先归一化; 归一化可能重排层号, 用对象引用定位回新的层号
+        if (N.segmentNormalizeLanes) N.segmentNormalizeLanes();
+        layersRef = state.song.layers;
+        fromLayer = layersRef.indexOf(fromObj);
+        if (!createNewLane) toLayer = toObj ? layersRef.indexOf(toObj) : -1;
+        if (fromLayer < 0) return;
+        var count = layersRef.length;
+        var targetIdx = createNewLane ? count - 1 : toLayer;
+        if (!createNewLane && (targetIdx < 0 || targetIdx >= count || fromLayer === targetIdx)) return;
+        if (createNewLane && fromLayer === targetIdx) {
+            // 最后一条轨道拖到底部空白: 仍要新建片段轨道接管
+        }
         pushUndo();
+        var srcLane = N.segmentLaneOfLayer ? N.segmentLaneOfLayer(fromLayer) : -1;
+        var dstLane = createNewLane ? -1 : (N.segmentLaneOfLayer ? N.segmentLaneOfLayer(toLayer) : -1);
+        // 源片段轨道在移走该层后是否还保留其他 NBS 轨道
+        var srcKeepsOthers = false;
+        if (srcLane >= 0 && N.segmentLaneOwnedLayers && state.segmentLanes && state.segmentLanes[srcLane]) {
+            srcKeepsOthers = N.segmentLaneOwnedLayers(state.segmentLanes[srcLane], srcLane).length > 1;
+        }
+        var sameLaneMove = !createNewLane && (dstLane === srcLane);
+        // 归属变更必须在旧层号空间完成 (uid 解析与层号校验都依赖未重排的层数组)
+        if (srcLane >= 0 && !sameLaneMove) {
+            if (createNewLane) {
+                if (N.segmentRemoveLayerFromLanes) N.segmentRemoveLayerFromLanes(fromLayer);
+            } else if (dstLane >= 0) {
+                if (N.segmentAssignLayerToLane) N.segmentAssignLayerToLane(fromLayer, dstLane);
+            }
+        }
         // 移动 layer 数组
-        var movedLayer = state.song.layers.splice(fromLayer, 1)[0];
-        state.song.layers.splice(toLayer, 0, movedLayer);
-        // 重新编号所有音符的 layer
-        // 先收集所有音符的原始 layer, 然后按新顺序映射
+        var movedLayer = layersRef.splice(fromLayer, 1)[0];
+        layersRef.splice(targetIdx, 0, movedLayer);
+        // 构建 旧层号 → 新层号 映射
         var layerMap = {};
-        // fromLayer 被移除后, fromLayer+1..toLayer 的元素前移一位, 然后 movedLayer 插入到 toLayer
-        // 构建映射: 原始 layer → 新 layer
-        if (fromLayer < toLayer) {
-            // 向下移: fromLayer 的元素移到 toLayer
-            // fromLayer → toLayer
-            // fromLayer+1..toLayer → 前移一位 (各减1)
-            layerMap[fromLayer] = toLayer;
-            for (var l = fromLayer + 1; l <= toLayer; l++) {
-                layerMap[l] = l - 1;
-            }
+        if (fromLayer < targetIdx) {
+            layerMap[fromLayer] = targetIdx;
+            for (var l = fromLayer + 1; l <= targetIdx; l++) layerMap[l] = l - 1;
         } else {
-            // 向上移: fromLayer 的元素移到 toLayer
-            // toLayer..fromLayer-1 → 后移一位 (各加1)
-            // fromLayer → toLayer
-            layerMap[fromLayer] = toLayer;
-            for (var l2 = toLayer; l2 < fromLayer; l2++) {
-                layerMap[l2] = l2 + 1;
-            }
+            layerMap[fromLayer] = targetIdx;
+            for (var l2 = targetIdx; l2 < fromLayer; l2++) layerMap[l2] = l2 + 1;
         }
         for (var i = 0; i < state.notes.length; i++) {
             var oldLayer = state.notes[i].layer;
-            if (layerMap[oldLayer] !== undefined) {
-                state.notes[i].layer = layerMap[oldLayer];
+            if (layerMap[oldLayer] !== undefined) state.notes[i].layer = layerMap[oldLayer];
+        }
+        segmentRemapLayers(layerMap, null);
+        // 片段块随轨道迁移到目标片段轨道 (原样保留起止/名称/音符, 不再按时间窗重新捕获拆散)
+        if (srcLane >= 0 && !sameLaneMove) {
+            var destLaneIdx = dstLane;
+            if (createNewLane && N.segmentAppendLaneForLayer) {
+                destLaneIdx = N.segmentAppendLaneForLayer(targetIdx);
+            }
+            if (destLaneIdx >= 0 && N.segmentRelocateLayerSegments) {
+                N.segmentRelocateLayerSegments(srcLane, destLaneIdx, targetIdx, srcKeepsOthers);
             }
         }
-        // 拖拽排序重排了层号: 片段轨道的层归属按同一映射迁移
-        segmentRemapLayers(layerMap, null);
+        // 源片段轨道失去最后一条 NBS 轨道 → 删除空片段轨道 (片段已随轨道迁移)
+        if (N.segmentCleanupEmptyLanes) N.segmentCleanupEmptyLanes();
         if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
         setDocumentNotes(state.notes);
         updateTrackPanelUI();
@@ -238,8 +240,16 @@
             showAppAlert('至少保留一条音轨。', {title: '删除音轨'});
             return;
         }
+        var targetObj = state.song.layers[layerIndex];
+        if (!targetObj) return;
+        if (N.segmentNormalizeLanes) N.segmentNormalizeLanes();
+        layerIndex = state.song.layers.indexOf(targetObj);
+        if (layerIndex < 0) return;
         pushUndo();
         var oldLayerCount = state.song.layers.length;
+        var srcLane = N.segmentLaneOfLayer ? N.segmentLaneOfLayer(layerIndex) : -1;
+        // 先在旧层号空间标记层归属移除 (此时层数组尚未缩短, 层号校验才准确)
+        if (srcLane >= 0 && N.segmentRemoveLayerFromLanes) N.segmentRemoveLayerFromLanes(layerIndex);
         state.song.layers.splice(layerIndex, 1);
         // 移除该层的音符
         state.notes = state.notes.filter(function(n) { return n.layer !== layerIndex; });
@@ -247,11 +257,12 @@
         for (var i = 0; i < state.notes.length; i++) {
             if (state.notes[i].layer > layerIndex) state.notes[i].layer--;
         }
-        // 被删层之后的所有层号前移: 片段轨道的层归属按同一映射迁移,
-        // 否则 lane 仍指向旧层号, 再次进入片段模式时整轨音符都会归错位置
         var delMap = {};
         for (var dl = layerIndex + 1; dl < oldLayerCount; dl++) delMap[dl] = dl - 1;
         segmentRemapLayers(delMap, [layerIndex]);
+        // 片段轨道失去最后一条 NBS 轨道 → 删除该片段轨道及其片段 (其中音符随层删除)
+        if (N.segmentCleanupEmptyLanes) N.segmentCleanupEmptyLanes();
+        if (N.segmentCaptureFromSong) N.segmentCaptureFromSong();
         if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
         setDocumentNotes(state.notes);
         updateTrackPanelUI();
@@ -381,6 +392,7 @@
             html += '<div class="ctx-separator"></div>';
             html += item('change-instrument', 'fa-music', t('更改乐器'), '', true);
             html += item('change-volume', 'fa-volume-high', t('更改音量'));
+            html += item('change-pan', 'fa-arrows-left-right', t('更改声像'));
             html += item('note-functions', 'fa-sliders', t('功能'), '', true);
         }
 
@@ -451,10 +463,11 @@
         if (existing) existing.remove();
         var t = i18nText;
         var items = [
-            { key: 'sustain-fill', label: t('延音填充'), icon: 'fa-solid fa-fill-drip' },
-            { key: 'clear-sustain', label: t('清除延音'), icon: 'fa-solid fa-eraser' },
-            { key: 'pitch-shift', label: t('音调偏移'), icon: 'fa-solid fa-music' },
-            { key: 'arpeggio-tracks', label: t('上下起伏'), icon: 'fa-solid fa-arrows-up-down' }
+            { key: 'sustain-fill', label: t('延音填充'), icon: 'fa-solid fa-fill-drip', shortcut: 'Ctrl+Shift+1' },
+            { key: 'clear-sustain', label: t('清除延音'), icon: 'fa-solid fa-eraser', shortcut: 'Ctrl+Shift+2' },
+            { key: 'pitch-shift', label: t('音调偏移'), icon: 'fa-solid fa-music', shortcut: 'Ctrl+Shift+3' },
+            { key: 'arpeggio-tracks', label: t('上下起伏'), icon: 'fa-solid fa-arrows-up-down', shortcut: 'Ctrl+Shift+4' },
+            { key: 'vibrato', label: t('颤音'), icon: 'fa-solid fa-wave-square', shortcut: 'Ctrl+Shift+5' }
         ];
         var sub = document.createElement('div');
         sub.id = 'note-functions-submenu';
@@ -472,6 +485,7 @@
             else if (key === 'clear-sustain' && N.showClearSustainDialog) N.showClearSustainDialog({ x: x, y: y });
             else if (key === 'pitch-shift' && N.showPitchShiftDialog) N.showPitchShiftDialog({ x: x, y: y });
             else if (key === 'arpeggio-tracks' && N.showArpeggioTracksDialog) N.showArpeggioTracksDialog({ x: x, y: y });
+            else if (key === 'vibrato' && N.showVibratoDialog) N.showVibratoDialog({ x: x, y: y });
         };
 
         for (var i = 0; i < items.length; i++) {
@@ -479,7 +493,8 @@
                 var row = document.createElement('div');
                 row.className = 'ctx-item';
                 row.innerHTML = '<span class="ctx-icon"><i class="' + it.icon + '"></i></span>'
-                    + '<span class="ctx-label">' + it.label + '</span>';
+                    + '<span class="ctx-label">' + it.label + '</span>'
+                    + (it.shortcut ? '<span class="ctx-shortcut">' + it.shortcut + '</span>' : '');
                 row.addEventListener('click', function(ev) {
                     ev.stopPropagation();
                     hideContextMenu();
@@ -667,6 +682,9 @@
             case 'change-volume':
                 // 传入右键位置 → 悬浮小窗 (与功能弹窗一致)
                 showVolumeDialog(noteIds, { x: x, y: y });
+                break;
+            case 'change-pan':
+                showPanDialog(noteIds, { x: x, y: y });
                 break;
             case 'note-functions':
                 showNoteFunctionsSubMenu(x, y, noteIds);
@@ -907,6 +925,120 @@
         });
     }
 
+    // 更改声像: 悬浮滑块弹窗, 0 = 最左, 50 = 居中, 100 = 最右
+    // 设计: 用一个可视化滑块代替数字输入, 选中多个音符时批量应用.
+    // 契约: 未传 noteIds 时使用当前选区; 点击应用才写入并记录撤销点.
+    function showPanDialog(noteIds, anchor) {
+        if (!state.pianoRoll) return;
+        var ids = (noteIds && noteIds.length) ? noteIds
+            : (state.pianoRoll.getSelectedNoteIds ? state.pianoRoll.getSelectedNoteIds() : []);
+        if (!ids.length) return;
+        var existing = $('pan-popup');
+        if (existing) existing.remove();
+
+        var idSet = {};
+        for (var i = 0; i < ids.length; i++) idSet[ids[i]] = true;
+        var initial = 50;
+        var found = false;
+        for (var j = 0; j < state.notes.length && !found; j++) {
+            if (idSet[state.notes[j].id]) {
+                initial = isFinite(state.notes[j].pan) ? state.notes[j].pan : 50;
+                found = true;
+            }
+        }
+        var value = Math.max(0, Math.min(100, Math.round(initial)));
+
+        var html = '<div class="popup active" id="pan-popup">'
+            + '<div class="popup-content">'
+            + '<div class="settings-header">'
+            + '<i class="fa-solid fa-arrows-left-right"></i>'
+            + '<h4>更改声像</h4>'
+            + '<button class="settings-close-btn" id="pan-close-x" title="关闭">&times;</button>'
+            + '</div>'
+            + '<div class="settings-body dlg-body">'
+            + '<div class="dlg-hint"><i class="fa-solid fa-circle-info"></i>'
+            + '<span>' + i18nText('已选择') + ' ' + ids.length + ' ' + i18nText('个音符')
+            + ' · 0 = 最左，50 = 居中，100 = 最右</span></div>'
+            + '<div class="dlg-field">'
+            + '<span class="dlg-label">声像位置</span>'
+            + '<div class="dlg-slider-row">'
+            + '<input type="range" id="pan-slider" class="dlg-slider" min="0" max="100" step="1" value="' + value + '">'
+            + '<span class="dlg-slider-value" id="pan-value"></span>'
+            + '</div>'
+            + '<div class="dlg-preset-row" id="pan-presets">'
+            + '<button type="button" class="dlg-preset" data-pan="0" title="最左">L</button>'
+            + '<button type="button" class="dlg-preset" data-pan="50" title="居中">C</button>'
+            + '<button type="button" class="dlg-preset" data-pan="100" title="最右">R</button>'
+            + '</div>'
+            + '<span class="dlg-footnote">负数向左，正数向右；50 为正中</span>'
+            + '</div>'
+            + '</div>'
+            + '<div class="popup-actions">'
+            + '<button class="popup-btn popup-btn-cancel" id="pan-cancel-btn">取消</button>'
+            + '<button class="popup-btn popup-btn-primary" id="pan-ok-btn">应用</button>'
+            + '</div>'
+            + '</div></div>';
+
+        var wrapper = document.createElement('div');
+        wrapper.innerHTML = html;
+        document.body.appendChild(wrapper);
+        if (anchor && N.floatPopupContent) N.floatPopupContent(wrapper, anchor);
+
+        var slider = wrapper.querySelector('#pan-slider');
+        var valueEl = wrapper.querySelector('#pan-value');
+        var presets = wrapper.querySelectorAll('#pan-presets .dlg-preset');
+
+        function formatPan(v) {
+            if (v === 50) return 'C';
+            return v < 50 ? ('L ' + Math.round((50 - v) * 2) + '%') : ('R ' + Math.round((v - 50) * 2) + '%');
+        }
+        function update() {
+            slider.value = String(value);
+            valueEl.textContent = formatPan(value);
+            for (var p = 0; p < presets.length; p++) {
+                presets[p].classList.toggle('active', parseInt(presets[p].getAttribute('data-pan'), 10) === value);
+            }
+        }
+        slider.addEventListener('input', function() {
+            value = Math.max(0, Math.min(100, parseInt(slider.value, 10) || 0));
+            update();
+        });
+        for (var pi = 0; pi < presets.length; pi++) {
+            presets[pi].addEventListener('click', function() {
+                value = parseInt(this.getAttribute('data-pan'), 10) || 0;
+                update();
+            });
+        }
+
+        function close() {
+            var p = $('pan-popup');
+            if (p) p.remove();
+        }
+        wrapper.querySelector('#pan-close-x').addEventListener('click', close);
+        wrapper.querySelector('#pan-cancel-btn').addEventListener('click', close);
+        wrapper.querySelector('#pan-ok-btn').addEventListener('click', function() {
+            pushUndo();
+            function applyPan(list) {
+                if (!list) return;
+                for (var k = 0; k < list.length; k++) {
+                    if (idSet[list[k].id]) list[k].pan = value;
+                }
+            }
+            applyPan(state.notes);
+            applyPan(state.pianoRoll.notes);
+            if (state.pianoRoll) {
+                state.pianoRoll._fullRedrawNeeded = true;
+                state.pianoRoll.render();
+            }
+            markDirty();
+            close();
+        });
+        wrapper.addEventListener('click', function(e) {
+            if (e.target === wrapper || e.target === wrapper.firstElementChild) close();
+        });
+        update();
+    }
+
     // ============ 自定义音色系统 UI ============
     var CI_PRESET_COLORS = ['#ff6b6b','#ff9f43','#ffd93d','#6bcb77','#4aa3ff','#a55eea','#ff7ab8','#7fc8f8','#c3a6ff','#f8a5c2','#f7b731','#26de81','#45aaf2','#fd9644','#d1d8e0','#63cdda','#ff8c42','#b8e986','#778beb','#e17055'];
 
@@ -933,5 +1065,6 @@
     N.getSelectedPianoKey = getSelectedPianoKey;
     N.changeInstrumentForNotes = changeInstrumentForNotes;
     N.showVolumeDialog = showVolumeDialog;
+    N.showPanDialog = showPanDialog;
     N.CI_PRESET_COLORS = CI_PRESET_COLORS;
 })(window.WebNBS);

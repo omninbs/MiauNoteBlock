@@ -542,23 +542,9 @@
             });
         }
 
-        // 标注片段轨道信息: both / lane / notes (默认仅音轨栏显示)
-        var segAnnSel = $('settings-seg-annotation');
-        if (segAnnSel) {
-            var annMode = 'lane';
-            try { annMode = localStorage.getItem('segment_annotation_mode') || 'lane'; } catch(e) {}
-            if (['both', 'lane', 'notes'].indexOf(annMode) < 0) annMode = 'lane';
-            segAnnSel.value = annMode;
-            if (state.pianoRoll && state.pianoRoll.setSegmentAnnotationMode) {
-                state.pianoRoll.setSegmentAnnotationMode(annMode);
-            }
-            segAnnSel.addEventListener('change', function() {
-                var mode = ['both', 'lane', 'notes'].indexOf(this.value) >= 0 ? this.value : 'lane';
-                try { localStorage.setItem('segment_annotation_mode', mode); } catch(e) {}
-                if (state.pianoRoll && state.pianoRoll.setSegmentAnnotationMode) {
-                    state.pianoRoll.setSegmentAnnotationMode(mode);
-                }
-            });
+        // 片段归属标注固定为仅音轨信息栏小圆点 (设置项已移除)
+        if (state.pianoRoll && state.pianoRoll.setSegmentAnnotationMode) {
+            state.pianoRoll.setSegmentAnnotationMode('lane');
         }
         // 钢琴卷帘门 (浮动窗口): 时间栏 / 进度条地图 / 力度控制器 显隐
         (function () {

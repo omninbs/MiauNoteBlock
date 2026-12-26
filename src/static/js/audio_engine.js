@@ -195,8 +195,9 @@ function initAudioEngine() {
         wetGain.gain.value = 0.18;     // 混响比例较小, 避免"浴室感"
 
         // 简易混响 (算法生成 IR, 不依赖外部资源)
+        // IR 延迟到首次真正需要混响时生成: 默认 NBS 模式走纯干声, 这条链根本不用,
+        // 初始化时算 2.4 秒双声道噪声要几十毫秒, 正好落在起播那一下
         convolverNode = audioContext.createConvolver();
-        convolverNode.buffer = createReverbIR(2.4, 2.5);
 
         // 路由: masterGain -> [dryGain -> compressor, wetGain -> convolver -> compressor] -> limiter -> 输出
         masterGain.connect(dryGain);
@@ -334,6 +335,8 @@ function rebuildLiveRouting() {
     } else {
         // 原始模式：混响 + 压缩器效果链
         if (dryGain && masterCompressor && convolverNode && wetGain) {
+            // 首次进入混响模式时才生成 IR, 避免每次启动都付这笔固定开销
+            if (!convolverNode.buffer) convolverNode.buffer = createReverbIR(2.4, 2.5);
             masterGain.connect(dryGain);
             dryGain.connect(masterCompressor);
             masterGain.connect(convolverNode);

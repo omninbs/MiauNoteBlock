@@ -5140,6 +5140,51 @@
         }
     }
 
+    // 声像 / 颤音 / 轨道多选等新功能的词条
+    var _noteToolsI18n = {
+        'en-US': {
+            '更改声像': 'Change pan',
+            '声像位置': 'Pan position',
+            '最左': 'Far left',
+            '居中': 'Center',
+            '最右': 'Far right',
+            '负数向左，正数向右；50 为正中': 'Lower values pan left, higher values pan right; 50 is centre',
+            '已选择': 'Selected',
+            '个音符': 'notes',
+            '颤音': 'Vibrato',
+            '颤音间隔': 'Vibrato interval',
+            '颤音深度': 'Vibrato depth',
+            '颤音长度': 'Vibrato length',
+            '每间隔生成一个音符，音高在 +深度 / -深度 之间交替 (单位: 音分)': 'Adds one note per interval, alternating pitch by +depth / -depth (in cents)',
+            '请先框选至少 1 个音符，再使用颤音。': 'Select at least 1 note in the piano roll before using Vibrato.',
+            '没有添加任何音符 (选中区域后方已被占用)': 'No notes added (the space after the selection is already occupied).',
+            '左键静音，右键独奏；Ctrl/Shift+点击可多选轨道': 'Left-click to mute, right-click to solo; Ctrl/Shift+click to multi-select tracks'
+        },
+        'ja-JP': {
+            '更改声像': 'パンを変更',
+            '声像位置': 'パン位置',
+            '最左': '左端',
+            '居中': '中央',
+            '最右': '右端',
+            '负数向左，正数向右；50 为正中': '小さい値ほど左、大きい値ほど右; 50 が中央',
+            '已选择': '選択中',
+            '个音符': '個のノート',
+            '颤音': 'ビブラート',
+            '颤音间隔': 'ビブラート間隔',
+            '颤音深度': 'ビブラートの深さ',
+            '颤音长度': 'ビブラートの長さ',
+            '每间隔生成一个音符，音高在 +深度 / -深度 之间交替 (单位: 音分)': '間隔ごとに 1 音を追加し、音高を +深さ / -深さ で交互にずらします（単位: セント）',
+            '请先框选至少 1 个音符，再使用颤音。': 'ビブラートを使う前に、ピアノロールで 1 つ以上のノートを選択してください。',
+            '没有添加任何音符 (选中区域后方已被占用)': 'ノートは追加されませんでした（選択範囲の後ろが埋まっています）。',
+            '左键静音，右键独奏；Ctrl/Shift+点击可多选轨道': '左クリックでミュート、右クリックでソロ; Ctrl/Shift+クリックでトラックを複数選択'
+        }
+    };
+    for (var _ntl in _noteToolsI18n) {
+        if (Object.prototype.hasOwnProperty.call(_noteToolsI18n, _ntl) && UI_TEXT[_ntl]) {
+            Object.assign(UI_TEXT[_ntl], _noteToolsI18n[_ntl]);
+        }
+    }
+
     // has(key): 当前语言是否已有该词条 (不含回退)。供覆盖率自检用。
     function has(key) {
         var dictionary = UI_TEXT[current] || {};

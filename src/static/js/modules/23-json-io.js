@@ -174,7 +174,7 @@
                             rel: nt.tick - st, layer: ntLayer,
                             instrument: nt.instrument, key: nt.key,
                             velocity: isFinite(nt.velocity) ? nt.velocity : 100,
-                            pan: isFinite(nt.pan) ? nt.pan : 100, pitch: nt.pitch || 0
+                            pan: isFinite(nt.pan) ? nt.pan : 50, pitch: nt.pitch || 0
                         });
                     }
                     placed += notes.length;

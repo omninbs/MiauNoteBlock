@@ -290,6 +290,13 @@
         // 签名描述所有影响外观的输入, 签名变化即整体失效 (缩放/DPI/显示设置)
         this._noteTileCache = null;
         this._noteTileSig = null;
+        // 极小缩放 + 密集音符的像素级快速绘制缓冲 (见 _drawNotes)
+        this._noteFastCanvas = null;
+        this._noteFastCtx = null;
+        this._noteFastImage = null;
+        this._noteFastBuf = null;
+        this._noteFastW = 0;
+        this._noteFastH = 0;
         // 层 → 屏幕 Y 的帧内缓存, 避免逐音符重建行布局签名
         this._layerYCache = null;
         this._layerYStamp = null;
@@ -410,6 +417,8 @@
 
         // 音轨信息 (layer -> track info)
         this.trackInfo = {};  // { layer: { name, muted, solo } }
+        // 音轨面板多选: Ctrl/Shift+点击静音圆钮增选轨道, 之后点击静音/右键独奏批量作用
+        this.trackPanelSelectedLayers = [];
 
         // 2D 音符盒 sprite: 全部纹理一次预加载, 当前贴图由 noteDisplayCfg.texture 决定
         this._noteBlockImgs = {};
@@ -456,8 +465,8 @@
 
         // 放置/删除动画队列
         this._noteAnims = [];
-        // 音符播放高亮 { noteId: { startTime, duration } }
-        this._playHighlights = {};
+        // 音符播放高亮: noteId -> 起始时间 (Map, 避免每帧 Object.keys 分配大数组)
+        this._playHighlights = new Map();
         this.onTimelineSeek = null;  // function(tick) - 时间轴点击/拖拽
         this.onTimelineContextMenu = null; // function(clientX, clientY, tick) - 时间栏右键菜单
         this.playheadTick = 0;       // 播放头位置(tick)
@@ -766,7 +775,7 @@
         // 高度档位/时间栏位置可能在本次重建前发生变化, 统一重算编辑区几何
         // (getConfig 会重置 timelineHeight, 必须重新套用顶部/底部布局)
         this.setTimelinePosition(this.timelineAtBottom ? 'bottom' : 'top');
-        this._miniMapDirty = true;
+        // 缩略 map 的尺寸/总长变化由 _rebuildMiniMap 自行检测, 这里不强制标脏
 
         var newIsDesktop = !(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) && window.innerWidth >= 769;
         if (newIsDesktop !== this._isDesktop) {
@@ -1075,12 +1084,21 @@
         return map;
     };
 
-    // 标注片段轨道信息: 设置显示位置 (lane=仅音轨栏 / notes=仅音符面板 / both / off)
+    // 片段轨道归属标注固定为「仅音轨信息栏显示小圆点」, 保留兼容入口但忽略传入模式
     PianoRoll.prototype.setSegmentAnnotationMode = function(mode) {
-        this.segmentAnnotationMode = (mode === 'lane' || mode === 'notes' || mode === 'both' || mode === 'off')
-            ? mode : 'lane';
+        this.segmentAnnotationMode = 'lane';
         this._fullRedrawNeeded = true;
         this.render();
+    };
+
+    // 该 NBS 轨道是否为所属片段轨道的首条轨道 (且不是第一条轨道) → 该行上方画分组分割线
+    PianoRoll.prototype._isLaneGroupStart = function(layer) {
+        if (layer <= 0) return false;
+        var groups = this._nbsLayerGroups || [];
+        for (var i = 0; i < groups.length; i++) {
+            if (groups[i] && groups[i].from === layer) return true;
+        }
+        return false;
     };
 
     // 取某条 NBS 轨道所属片段轨道的颜色 (无归属时返回 null)
@@ -1174,12 +1192,15 @@
         var c = this._miniMapCanvas;
         if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
         var mc = c.getContext('2d');
-        mc.clearRect(0, 0, w, h);
         // 记录本次构建依据的范围/尺寸, 后续任何变化都会触发重建
         this._miniMapTicks = this.totalTicks;
         this._miniMapW = w;
         this._miniMapH = h;
-        if (!this.notes || !this.notes.length || !(this.totalTicks > 0)) { this._miniMapDirty = false; return; }
+        if (!this.notes || !this.notes.length || !(this.totalTicks > 0)) {
+            mc.clearRect(0, 0, w, h);
+            this._miniMapDirty = false;
+            return;
+        }
 
         var minKey = 127, maxKey = -1;
         for (var i = 0; i < this.notes.length; i++) {
@@ -1188,7 +1209,11 @@
             if (k < minKey) minKey = k;
             if (k > maxKey) maxKey = k;
         }
-        if (maxKey < 0) { this._miniMapDirty = false; return; }
+        if (maxKey < 0) {
+            mc.clearRect(0, 0, w, h);
+            this._miniMapDirty = false;
+            return;
+        }
 
         var span = Math.max(1, maxKey - minKey);
         var padTop = 2, padBot = 2;
@@ -1209,11 +1234,18 @@
         }
         var spanL = Math.max(1, maxL - minL);
 
+        // 像素缓冲绘制: 十万音符逐次 fillRect + 切换 fillStyle/globalAlpha 约 300ms,
+        // 改为写入 Uint32Array 后一次 putImageData (预乘 alpha 累加, 末尾还原为直通 RGBA)
+        var img = mc.createImageData(w, h);
+        var buf = new Uint32Array(img.data.buffer);
+        var colorCache = {};
+        var blockW = Math.max(1, Math.round(pxPerTick * 0.9));
+        var bh = Math.max(1, Math.round(blockH));
         for (var j = 0; j < this.notes.length; j++) {
             var n = this.notes[j];
             var nt = n.tick;
             if (!isFinite(nt)) continue;
-            var x = (nt / this.totalTicks) * w;
+            var x0 = Math.floor((nt / this.totalTicks) * w);
             var frac;
             if (useTrack) {
                 var ly = isFinite(n.layer) ? n.layer : 0;
@@ -1223,16 +1255,62 @@
                 frac = (key - minKey) / span;
             }
             // 轨道模式下 layer 越小越靠上; 音高模式保持高音在上
-            var y = useTrack
+            var y0 = Math.floor(useTrack
                 ? padTop + frac * (availH - blockH)
-                : padTop + (1 - frac) * (availH - blockH);
+                : padTop + (1 - frac) * (availH - blockH));
+            var inst = n.instrument;
+            var col = colorCache[inst];
+            if (!col) {
+                var u = fastColorU32(this._getInstrumentColor(inst), 0xFFFFCC00);
+                col = colorCache[inst] = { r: u & 255, g: (u >> 8) & 255, b: (u >> 16) & 255 };
+            }
             var vel = isFinite(n.velocity) ? n.velocity : 100;
-            var alpha = 0.2 + 0.8 * Math.max(0, Math.min(1, vel / 100));
-            mc.globalAlpha = alpha;
-            mc.fillStyle = this._getInstrumentColor(n.instrument);
-            mc.fillRect(x, y, Math.max(1, pxPerTick * 0.9), blockH);
+            var ai = Math.round((0.2 + 0.8 * Math.max(0, Math.min(1, vel / 100))) * 255);
+            var inv = 255 - ai;
+            var sr = (col.r * ai / 255) | 0;
+            var sg = (col.g * ai / 255) | 0;
+            var sb = (col.b * ai / 255) | 0;
+            var x1 = x0 + blockW;
+            var y1 = y0 + bh;
+            if (x0 < 0) x0 = 0;
+            if (y0 < 0) y0 = 0;
+            if (x1 > w) x1 = w;
+            if (y1 > h) y1 = h;
+            for (var yy = y0; yy < y1; yy++) {
+                var row = yy * w;
+                for (var xx = x0; xx < x1; xx++) {
+                    var idx = row + xx;
+                    var d = buf[idx];
+                    if (d === 0) {
+                        buf[idx] = ((ai << 24) | (sb << 16) | (sg << 8) | sr) >>> 0;
+                        continue;
+                    }
+                    var da = d >>> 24;
+                    var na = ai + ((da * inv) / 255 | 0);
+                    if (na > 255) na = 255;
+                    var nr = sr + (((d & 255) * inv) / 255 | 0);
+                    var ng = sg + ((((d >> 8) & 255) * inv) / 255 | 0);
+                    var nb = sb + ((((d >> 16) & 255) * inv) / 255 | 0);
+                    if (nr > 255) nr = 255;
+                    if (ng > 255) ng = 255;
+                    if (nb > 255) nb = 255;
+                    buf[idx] = ((na << 24) | (nb << 16) | (ng << 8) | nr) >>> 0;
+                }
+            }
         }
-        mc.globalAlpha = 1;
+        // 预乘 -> 直通 RGBA
+        var out = img.data;
+        for (var pi = 0, pn = w * h; pi < pn; pi++) {
+            var v = buf[pi];
+            var pa = v >>> 24;
+            if (!pa) continue;
+            var o = pi * 4;
+            out[o] = ((v & 255) * 255 / pa) | 0;
+            out[o + 1] = (((v >> 8) & 255) * 255 / pa) | 0;
+            out[o + 2] = (((v >> 16) & 255) * 255 / pa) | 0;
+            out[o + 3] = pa;
+        }
+        mc.putImageData(img, 0, 0);
         this._miniMapDirty = false;
     };
 
@@ -1494,7 +1572,8 @@
                     return;
                 }
                 self._setupCanvas();
-                self._miniMapDirty = true;
+                // 缩略 map 只依赖音符/总长/宽度, 宽度变化时 _rebuildMiniMap 会自行重建,
+                // 这里不再强制标脏 (十万级工程重建一次约 300ms)
                 self._segThumbCache = {};
                 self.render();
             }, 80);
@@ -3815,7 +3894,7 @@
             case 'drag': return translate('拖动调整音轨顺序');
             case 'delete': return translate('删除这一条音轨');
             case 'volume': return info ? (translate('拖动调节音量，双击复位') + ' (' + (info.volume !== undefined ? info.volume : 100) + '%)') : translate('拖动调节音量，双击复位');
-            case 'mute': return translate('左键静音，右键独奏');
+            case 'mute': return translate('左键静音，右键独奏；Ctrl/Shift+点击可多选轨道');
             case 'addtrack': return translate('添加新音轨');
             case 'more': return translate('更多音轨操作');
             default: return '';
@@ -3890,21 +3969,6 @@
             id = 'note_' + (this._noteIdCounter++);
         } while (this._noteIdExists(id));
         return id;
-    };
-
-    // 扫描现有音符 id 的最大序号, 将计数器重置为其 + 1, 避免后续分配撞上旧 id
-    PianoRoll.prototype._recalcNoteIdCounter = function() {
-        var maxNum = 0;
-        for (var i = 0; i < this.notes.length; i++) {
-            var id = this.notes[i].id;
-            if (!id) continue;
-            var m = /^note_(\d+)$/.exec(id);
-            if (m) {
-                var num = parseInt(m[1], 10);
-                if (num > maxNum) maxNum = num;
-            }
-        }
-        this._noteIdCounter = maxNum + 1;
     };
 
     // ============ 选定操作 ============
@@ -4381,6 +4445,7 @@
         this._trackAnim.target = {};
         this._trackAnim.active = false;
         this._trackAnimPendingReorder = null;
+        this._trackDragCreateLane = false;
     };
 
     // 拖动手柄命中 → 行号 + 拖拽类型 (NBS / 歌词 / 音频共用同一套状态机)
@@ -4418,8 +4483,17 @@
             rangeTo = (this.trackCount > 0) ? this._rowIndexOfTrack(this.trackCount - 1) : -1;
         }
         if (rangeTo < rangeFrom) return;
-        var target = Math.floor((screenYAbsolute - this._cfg.timelineHeight + this.scrollY) / cellH);
-        if (!isFinite(target)) target = rangeFrom;
+        var rawTarget = Math.floor((screenYAbsolute - this._cfg.timelineHeight + this.scrollY) / cellH);
+        if (!isFinite(rawTarget)) rawTarget = rangeFrom;
+        // NBS 轨道拖到所有片段组之外 (最后一条 NBS 轨道下方的空白区) → 新建片段轨道
+        this._trackDragCreateLane = false;
+        if (!isLyric && !isAudio) {
+            var lastTrackRow = (this.trackCount > 0) ? this._rowIndexOfTrack(this.trackCount - 1) : -1;
+            if (lastTrackRow >= 0 && rawTarget > lastTrackRow) {
+                this._trackDragCreateLane = true;
+            }
+        }
+        var target = rawTarget;
         if (target < rangeFrom) target = rangeFrom;
         if (target > rangeTo) target = rangeTo;
         // NBS 轨道排序时, 落在歌词/音频行的落点吸附到最近的 NBS 轨道行
@@ -4470,10 +4544,12 @@
         var to = this._dragTargetLayer;
         var cellH = this._cfg.cellH * this._zoomY();
         this._isDraggingTrack = false;
-        if (from >= 0 && to >= 0 && from !== to) {
+        var createNewLane = !!this._trackDragCreateLane && this._trackDragKind === 'track';
+        this._trackDragCreateLane = false;
+        if (from >= 0 && to >= 0 && (from !== to || createNewLane)) {
             // 记录本次重排的类型 (行号 + NBS/歌词/音频), 与提交时机无关
-            this._trackAnimPendingReorder = { from: from, to: to, kind: this._trackDragKind };
-            this._trackAnim.target[from] = (to - from) * cellH;
+            this._trackAnimPendingReorder = { from: from, to: to, kind: this._trackDragKind, createNewLane: createNewLane };
+            this._trackAnim.target[from] = createNewLane ? 0 : (to - from) * cellH;
         } else {
             this._trackAnimPendingReorder = null;
             if (from >= 0) this._trackAnim.target[from] = 0;
@@ -4522,7 +4598,9 @@
                 }
             } else if (fromRow && toRow) {
                 if (this.onReorderTrack) {
-                    if (fromRow.layer >= 0 && toRow.layer >= 0) this.onReorderTrack(fromRow.layer, toRow.layer);
+                    if (fromRow.layer >= 0 && toRow.layer >= 0) {
+                        this.onReorderTrack(fromRow.layer, toRow.layer, !!pending.createNewLane);
+                    }
                 } else if (this.onMoveTrack) {
                     // 无拖拽排序回调时退化为逐格移动
                     var dir = (toRow.layer > fromRow.layer) ? 1 : -1;
@@ -4552,11 +4630,11 @@
     PianoRoll.prototype.highlightPlayingNotes = function(noteArray) {
         if (!noteArray || noteArray.length === 0) return;
         var now = performance.now();
-        var duration = this._animDuration; // 播放高亮动画 1 秒
+        var map = this._playHighlights;
         for (var i = 0; i < noteArray.length; i++) {
             var n = noteArray[i];
             if (!n || !n.id) continue;
-            this._playHighlights[n.id] = { startTime: now, duration: duration };
+            map.set(n.id, now);
         }
         if (!this._animLoopRunning) {
             this._processPlayHighlights();
@@ -4565,25 +4643,29 @@
     };
 
     PianoRoll.prototype.clearPlayHighlights = function() {
-        this._playHighlights = {};
+        this._playHighlights = new Map();
         this.clearTrackHighlights();
     };
 
     PianoRoll.prototype._processPlayHighlights = function() {
         var now = performance.now();
-        var keys = Object.keys(this._playHighlights);
-        for (var i = 0; i < keys.length; i++) {
-            var h = this._playHighlights[keys[i]];
-            if (now - h.startTime >= h.duration) {
-                delete this._playHighlights[keys[i]];
-            }
+        var dur = this._animDuration || 1000;
+        var map = this._playHighlights;
+        if (map && map.size) {
+            // Map.forEach 中删除当前项是安全的, 且不分配键数组
+            map.forEach(function(start, id) {
+                if (now - start >= dur) map.delete(id);
+            });
         }
         this._processTrackHighlights();
     };
 
     PianoRoll.prototype._hasActiveHighlights = function() {
-        return Object.keys(this._playHighlights).length > 0
-            || Object.keys(this._trackHighlights).length > 0;
+        if (this._playHighlights && this._playHighlights.size > 0) return true;
+        for (var k in this._trackHighlights) {
+            if (Object.prototype.hasOwnProperty.call(this._trackHighlights, k)) return true;
+        }
+        return false;
     };
 
     // ============ 音符触发时轨道高亮 ============
@@ -4700,6 +4782,25 @@
 
     // _ensureGridCache 已移除，改用全量渲染
 
+    // ---- 音轨面板多选 (Ctrl/Shift+点击静音圆钮) ----
+    PianoRoll.prototype._isTrackPanelSelected = function(layer) {
+        return this.trackPanelSelectedLayers.indexOf(layer) >= 0;
+    };
+
+    PianoRoll.prototype._toggleTrackPanelSelect = function(layer) {
+        var list = this.trackPanelSelectedLayers;
+        var idx = list.indexOf(layer);
+        if (idx >= 0) list.splice(idx, 1);
+        else list.push(layer);
+    };
+
+    // 点击某个轨道开关时实际作用的轨道列表: 多选且点中已选轨道时批量, 否则仅当前轨道
+    PianoRoll.prototype._targetTrackLayers = function(layer) {
+        var sel = this.trackPanelSelectedLayers || [];
+        if (sel.length > 1 && sel.indexOf(layer) >= 0) return sel.slice();
+        return [layer];
+    };
+
     // 处理音轨面板点击命中 (鼠标/触摸共用)
     PianoRoll.prototype._handleTrackPanelHit = function(hit, e) {
         if (hit.type === 'addentry') {
@@ -4783,7 +4884,38 @@
         }
         var info = this.getTrackInfo(hit.layer);
         var updated = { name: info.name, muted: info.muted, solo: info.solo, volume: info.volume };
-        if (hit.type === 'mute') updated.muted = !info.muted;
+        if (hit.type === 'mute') {
+            var additive = !!(e && (e.ctrlKey || e.metaKey || e.shiftKey));
+            if (additive) {
+                // Ctrl/Shift + 点击: 只增选/取消选中轨道, 不立刻切换静音
+                this._toggleTrackPanelSelect(hit.layer);
+                this._fullRedrawNeeded = true;
+                this.render();
+                return;
+            }
+            var targets = this._targetTrackLayers(hit.layer);
+            var newMuted = !info.muted;
+            if (targets.length > 1) {
+                if (this.onTrackMuteToggle) {
+                    this.onTrackMuteToggle(targets, newMuted);
+                } else {
+                    for (var ti = 0; ti < targets.length; ti++) {
+                        var tin = this.getTrackInfo(targets[ti]) || {};
+                        var tup = { name: tin.name, muted: newMuted, solo: tin.solo, volume: tin.volume };
+                        this.setTrackInfo(targets[ti], tup);
+                        if (this.onTrackChanged) this.onTrackChanged(targets[ti], tup);
+                    }
+                }
+                this._fullRedrawNeeded = true;
+                this.render();
+                return;
+            }
+            // 单选点击: 清除之前的轨道多选
+            this.trackPanelSelectedLayers = [];
+            updated.muted = newMuted;
+        } else if (this.trackPanelSelectedLayers.length) {
+            this.trackPanelSelectedLayers = [];
+        }
         this.setTrackInfo(hit.layer, updated);
         if (this.onTrackChanged) this.onTrackChanged(hit.layer, updated);
         this._fullRedrawNeeded = true;
@@ -4791,22 +4923,26 @@
     };
 
     // 右键静音开关: 独奏 (静音其他轨道, 其他按钮同步熄灭)
+    // 多选轨道时: 独奏整个选区
     PianoRoll.prototype._toggleTrackSolo = function(layer) {
+        var targets = this._targetTrackLayers(layer);
         if (this.onToggleSolo) {
-            this.onToggleSolo(layer);
+            this.onToggleSolo(targets.length > 1 ? targets : layer);
             return;
         }
         // 兜底: 没有应用层回调时, 按独奏规则切换其他轨道
-        var targetOn = false, onCount = 0;
+        var isTarget = {};
+        for (var t = 0; t < targets.length; t++) isTarget[targets[t]] = true;
+        var targetMuted = false, othersAudible = false;
         for (var n = 0; n < this.trackCount; n++) {
             var ni = this.getTrackInfo(n) || {};
-            if (!ni.muted) onCount++;
-            if (n === layer) targetOn = !ni.muted;
+            if (isTarget[n]) { if (ni.muted) targetMuted = true; }
+            else if (!ni.muted) othersAudible = true;
         }
-        var isolate = !targetOn || onCount >= 2;
+        var isolate = targetMuted || othersAudible;
         for (var i = 0; i < this.trackCount; i++) {
             var info = this.getTrackInfo(i) || {};
-            var muted = isolate ? (i !== layer) : false;
+            var muted = isolate ? !isTarget[i] : false;
             this.setTrackInfo(i, { name: info.name, muted: muted, solo: false, volume: info.volume });
             if (this.onTrackChanged) this.onTrackChanged(i, this.getTrackInfo(i));
         }
@@ -7032,6 +7168,9 @@
         var cfg = this._cfg;
         var pw = this._currentPanelWidth;
         if (pw <= 0) return null;
+        // 指针在编辑区 (面板右侧) 时直接返回: 最小缩放下一屏有 200+ 行,
+        // 逐行命中检测会让每次滚轮事件多花约 10ms
+        if (x > pw) return null;
         var cellH = cfg.cellH * this._zoomY();
         var layerStart = Math.floor(this.scrollY / cellH);
         var layerEnd = Math.ceil((this.scrollY + this.displayHeight - cfg.timelineHeight) / cellH);
@@ -7699,26 +7838,67 @@
         return this._selectedKey;
     };
 
+    // 'note_<序号>' 形式的 id 取出序号; 其它形式 (如 NBS 的 note_<tick>_<layer>) 返回 -1
+    //
+    // 设计目的: 十万级 id 逐个跑正则会白白耗掉几十毫秒, 改为逐字符解析并提前拒绝.
+    //
+    // 约定: 前缀不是 'note_' 或后缀含非数字一律返回 -1, 调用方据此跳过.
+    function noteIdNumber(id) {
+        if (typeof id !== 'string') return -1;
+        var len = id.length;
+        if (len < 6) return -1;
+        if (id.charCodeAt(0) !== 110 || id.charCodeAt(1) !== 111
+            || id.charCodeAt(2) !== 116 || id.charCodeAt(3) !== 101
+            || id.charCodeAt(4) !== 95) return -1;
+        var num = 0;
+        for (var i = 5; i < len; i++) {
+            var d = id.charCodeAt(i) - 48;
+            if (d < 0 || d > 9) return -1;
+            num = num * 10 + d;
+        }
+        return num;
+    }
+
     PianoRoll.prototype.setNotes = function(notes) {
         this._segKeyDirty = true;
-        var src = (notes || []).slice();
+        var src = notes || [];
         // 底层防重叠: 同一 (tick, layer) 只保留第一个音符, 从根源杜绝"一个格子多个音符"
-        var seen = {};
+        // tick 分桶 + layer 集合: 十万级下用字符串拼接键会额外产生十万个临时字符串
+        var seenByTick = new Map();
         var cleaned = [];
+        var maxIdNum = -1;
+        var missingId = 0;
         for (var i = 0; i < src.length; i++) {
-            var key = src[i].tick + '_' + src[i].layer;
-            if (seen[key]) continue;
-            seen[key] = true;
-            cleaned.push(src[i]);
+            var n = src[i];
+            if (!n) continue;
+            var bucket = seenByTick.get(n.tick);
+            if (bucket === undefined) {
+                bucket = new Set();
+                seenByTick.set(n.tick, bucket);
+            }
+            if (bucket.has(n.layer)) continue;
+            bucket.add(n.layer);
+            cleaned.push(n);
+            if (n.id) {
+                var num = noteIdNumber(n.id);
+                if (num > maxIdNum) maxIdNum = num;
+            } else {
+                missingId++;
+            }
+        }
+        // 缺 id 的音符统一从最大序号之后连续分配: 单遍收集序号, 不再逐个全表查重 (O(n²))
+        if (missingId > 0) {
+            var next = maxIdNum + 1;
+            for (var j = 0; j < cleaned.length; j++) {
+                if (!cleaned[j].id) cleaned[j].id = 'note_' + (next++);
+            }
+            maxIdNum = next - 1;
         }
         this.notes = cleaned;
-        for (var j = 0; j < this.notes.length; j++) {
-            if (!this.notes[j].id) this.notes[j].id = this._nextId();
-        }
         // 计数器基于现有 id 最大序号, 不能简单用 length+1 (删除音符留下 id 空洞时会撞上旧 id)
-        this._recalcNoteIdCounter();
+        this._noteIdCounter = maxIdNum + 1;
         this.selectedNotes = {};
-        this._playHighlights = {};
+        this._playHighlights = new Map();
         this._markNoteIndexDirty();
         this._fullRedrawNeeded = true;
         this.render();
@@ -7740,7 +7920,7 @@
             instrument: noteData.instrument !== undefined ? noteData.instrument : this.currentInstrument,
             key: noteData.key !== undefined ? noteData.key : layer,
             velocity: noteData.velocity || 100,
-            pan: noteData.pan || 50,
+            pan: isFinite(noteData.pan) ? noteData.pan : 50,
             pitch: noteData.pitch || 0
         };
         this.notes.push(note);
@@ -8416,25 +8596,9 @@
         return tick * this._cfg.cellW * this._zoomX() - this.scrollX + this._editOriginX();
     };
 
+    // 兼容入口: 与 setNotes 走同一套去重与 id 分配, 避免两份实现各自演化
     PianoRoll.prototype.setNotesData = function(notes) {
-        var src = notes || [];
-        // 底层防重叠: 同一 (tick, layer) 只保留第一个音符
-        var seen = {};
-        var cleaned = [];
-        for (var i = 0; i < src.length; i++) {
-            var key = src[i].tick + '_' + src[i].layer;
-            if (seen[key]) continue;
-            seen[key] = true;
-            cleaned.push(src[i]);
-        }
-        this.notes = cleaned;
-        for (var j = 0; j < this.notes.length; j++) {
-            if (!this.notes[j].id) this.notes[j].id = this._nextId();
-        }
-        this._recalcNoteIdCounter();
-        this.selectedNotes = {};
-        this._fullRedrawNeeded = true;
-        this.render();
+        this.setNotes(notes);
     };
 
     // 设置音轨信息
@@ -8814,9 +8978,20 @@
         if (this._miniMapDirty === undefined) this._miniMapDirty = true;
         if (this._miniMapDirty || this._miniMapTicks !== this.totalTicks
                 || this._miniMapW !== mmW || this._miniMapH !== mmH) {
-            this._rebuildMiniMap();
-        }
-        if (this._miniMapCanvas) {
+            // 十万级缩略图重建要遍历全部音符; 推迟到空闲帧, 打开工程的首次绘制不再为它停顿
+            // 期间进度条只画底色, 缩略图下一帧补上 (deferred 标记负责去重, 不重复排队)
+            if (!this._miniMapDeferred) {
+                this._miniMapDeferred = true;
+                var mmSelf = this;
+                var mmRun = function() {
+                    mmSelf._miniMapDeferred = false;
+                    mmSelf._rebuildMiniMap();
+                    mmSelf.requestRender();
+                };
+                if (window.requestIdleCallback) window.requestIdleCallback(mmRun, { timeout: 400 });
+                else setTimeout(mmRun, 60);
+            }
+        } else if (this._miniMapCanvas) {
             ctx.save();
             ctx.globalAlpha = 0.95;
             ctx.drawImage(this._miniMapCanvas, 0, barY, w, barHeight);
@@ -8922,7 +9097,7 @@
         this._lastTickTime = 0;
         // 清除所有音符动画, 防止点击时间轴时动画重播
         this._noteAnims = [];
-        this._playHighlights = {};
+        this._playHighlights = new Map();
         this._animLoopRunning = false;
         if (this._animLoopRAF) {
             cancelAnimationFrame(this._animLoopRAF);
@@ -9802,17 +9977,21 @@
         var layerEnd = Math.ceil((this.scrollY + h - cfg.timelineHeight) / cellH);
         var layout = this._getTrackButtonLayout(cellH);
         var btnSize = layout.btnSize;
+        // 极小行高 (缩放到最小时约 5px): 文字与按钮不可读, 逐行绘制控件每帧要数百次
+        // fillText/arc, 是播放时 CPU 卡顿的主因; 此时只画行底色、颜色条与分隔线
+        var compactPanel = cellH < 12;
 
-        // 片段轨道标注: 层 -> 片段轨道颜色 (首次加载也能完整取到)
-        var annMode = this.segmentAnnotationMode || 'lane';
-        var annColors = (annMode !== 'off') ? this._getAnnColorMap() : {};
-        var showAnnInPanel = annMode === 'lane' || annMode === 'both';
+        // 片段轨道归属: 强制仅在音轨信息栏用小圆点标注
+        var annColors = this._getAnnColorMap();
+        var showAnnInPanel = true;
 
         // 先让上一帧残留的高亮值向目标收敛 (移出按钮后也能淡出)
-        for (var _gk in this._btnGlowMap) {
-            if (!this._btnGlowMap.hasOwnProperty(_gk)) continue;
-            var _gp = _gk.split(':');
-            this._btnGlow(parseInt(_gp[0], 10), _gp[1]);
+        if (!compactPanel) {
+            for (var _gk in this._btnGlowMap) {
+                if (!this._btnGlowMap.hasOwnProperty(_gk)) continue;
+                var _gp = _gk.split(':');
+                this._btnGlow(parseInt(_gp[0], 10), _gp[1]);
+            }
         }
 
         // 按钮悬浮/按下高亮辅助 (平滑缓动, 覆盖在按钮底色上, 不遮挡文字/图标)
@@ -9847,12 +10026,28 @@
             }
             ctx.fillRect(0, y, pw, cellH);
 
+            // 片段轨道分组分割线: 不同片段归属的 NBS 轨道之间画一条横线
+            if (this._isLaneGroupStart(layer)) {
+                ctx.fillStyle = 'rgba(255,255,255,0.42)';
+                ctx.fillRect(0, y, pw, 2);
+                ctx.fillStyle = 'rgba(0,0,0,0.5)';
+                ctx.fillRect(0, y + 2, pw, 1);
+            }
+
+            // 轨道多选高亮: 与下方开关批量操作对应的选中行
+            if (this._isTrackPanelSelected(layer)) {
+                ctx.fillStyle = 'rgba(76, 194, 255, 0.16)';
+                ctx.fillRect(0, y, pw, cellH);
+                ctx.fillStyle = '#4cc2ff';
+                ctx.fillRect(0, y, 3, cellH);
+            }
+
             // 音符触发时轨道高亮: 播放中被触发的轨道显示横向光带
             // - 同一轨道可同时存在多个高亮实例 (密集音符叠加显示, 形成彩色闪烁)
             // - 跟随音色颜色: 取触发音符的音色色; 否则统一用强调色
             // - 跟随音量: 光带中心位于从左(0%)到右(100%)的音量位置, 左右仅透明度淡出
             // 静音轨道不显示播放特效 (避免误以为仍在发声)
-            var thList = trackInfo.muted ? null : this._trackHighlights[layer];
+            var thList = (compactPanel || trackInfo.muted) ? null : this._trackHighlights[layer];
             if (thList && thList.length) {
                 var thNow = performance.now();
                 for (var thi = 0; thi < thList.length; thi++) {
@@ -9892,6 +10087,17 @@
             ctx.globalAlpha = trackInfo.muted ? 0.3 : 0.7;
             ctx.fillRect(0, y, 3, cellH);
             ctx.globalAlpha = 1;
+
+            if (compactPanel) {
+                // 紧凑模式: 只保留分隔线, 跳过名称/音量/按钮等逐行控件
+                ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+                ctx.lineWidth = 0.5;
+                ctx.beginPath();
+                ctx.moveTo(0, y + cellH - 0.5);
+                ctx.lineTo(pw, y + cellH - 0.5);
+                ctx.stroke();
+                continue;
+            }
 
             // 音轨名称（单行显示）: 静音时仍保持白色
             var textY = y + cellH / 2;
@@ -10384,8 +10590,8 @@
         //   相邻同奇偶且同标注色的行先合并成一段, 同奇偶的所有段再共用一条 path 一次 fill
         var bgRowMin = Math.max(0, layerStart);
         var bgRowMax = Math.min(this._rowCount() - 1, layerEnd);
-        var annModeBg = this.segmentAnnotationMode || 'lane';
-        var annEnabledBg = (annModeBg === 'notes' || annModeBg === 'both');
+        // 音符面板不再绘制片段归属底色 (只在音轨信息栏用小圆点标注)
+        var annEnabledBg = false;
         // 拖拽排序存在行偏移/重叠时退回逐行绘制, 保持原有叠放顺序
         var batchBg = !(this._trackAnim && this._trackAnim.active);
         var bgRuns = [[], []];   // 奇偶 -> [top, bottom, ...]
@@ -10663,6 +10869,96 @@
         return cv;
     };
 
+    // ============ 极小缩放像素级快速绘制 ============
+    // 把 '#rgb' / '#rrggbb' 解析为不透明像素值 (0xAABBGGRR, 小端 RGBA 字节序)
+    function fastColorU32(hex, fallback) {
+        var s = String(hex || '').trim();
+        if (s.charAt(0) === '#') {
+            var hh = s.slice(1);
+            if (hh.length === 3) {
+                hh = hh.charAt(0) + hh.charAt(0) + hh.charAt(1) + hh.charAt(1)
+                    + hh.charAt(2) + hh.charAt(2);
+            }
+            if (hh.length >= 6) {
+                var r = parseInt(hh.slice(0, 2), 16);
+                var g = parseInt(hh.slice(2, 4), 16);
+                var b = parseInt(hh.slice(4, 6), 16);
+                if (isFinite(r) && isFinite(g) && isFinite(b)) {
+                    return (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0;
+                }
+            }
+        }
+        return fallback >>> 0;
+    }
+
+    // 往像素缓冲画一个音符块: 1px 深色边框 + 内部乐器色 (对应贴图的纯色块外观)
+    // 不透明时直接覆盖; 半透明 (音量透明度) 时与已有像素做 src-over 混合
+    function fastPaintNote(buf, W, H, x0, y0, nw, nh, color, border, alpha) {
+        if (nw < 1 || nh < 1) return;
+        var x1 = x0 + nw;
+        var y1 = y0 + nh;
+        var cx0 = x0 < 0 ? 0 : x0;
+        var cx1 = x1 > W ? W : x1;
+        var cy0 = y0 < 0 ? 0 : y0;
+        var cy1 = y1 > H ? H : y1;
+        if (cx0 >= cx1 || cy0 >= cy1) return;
+
+        if (alpha >= 0.999) {
+            for (var y = cy0; y < cy1; y++) {
+                var row = y * W;
+                var edgeRow = (y === y0 || y === y1 - 1);
+                var ix0 = cx0 > x0 ? cx0 : x0 + 1;
+                var ix1 = cx1 < x1 ? cx1 : x1 - 1;
+                if (edgeRow || ix0 >= ix1) {
+                    for (var x = cx0; x < cx1; x++) buf[row + x] = border;
+                } else {
+                    if (cx0 === x0) buf[row + x0] = border;
+                    for (var xi = ix0; xi < ix1; xi++) buf[row + xi] = color;
+                    if (cx1 === x1) buf[row + x1 - 1] = border;
+                }
+            }
+            return;
+        }
+
+        // 半透明: 预乘 alpha 后与缓冲像素混合 (缓冲内像素本身即预乘存储)
+        var a = Math.round(alpha * 255);
+        var inv = 255 - a;
+        var sr = Math.round((color & 255) * alpha);
+        var sg = Math.round(((color >> 8) & 255) * alpha);
+        var sb = Math.round(((color >> 16) & 255) * alpha);
+        var br = Math.round((border & 255) * alpha);
+        var bg = Math.round(((border >> 8) & 255) * alpha);
+        var bb = Math.round(((border >> 16) & 255) * alpha);
+        for (var ay = cy0; ay < cy1; ay++) {
+            var arow = ay * W;
+            var aEdgeRow = (ay === y0 || ay === y1 - 1);
+            var aix0 = cx0 > x0 ? cx0 : x0 + 1;
+            var aix1 = cx1 < x1 ? cx1 : x1 - 1;
+            for (var ax = cx0; ax < cx1; ax++) {
+                var idx = arow + ax;
+                var isBorder = aEdgeRow || ax < aix0 || ax >= aix1;
+                var psr = isBorder ? br : sr;
+                var psg = isBorder ? bg : sg;
+                var psb = isBorder ? bb : sb;
+                var dst = buf[idx];
+                if (dst === 0) {
+                    buf[idx] = ((a << 24) | (psb << 16) | (psg << 8) | psr) >>> 0;
+                    continue;
+                }
+                var da = dst >>> 24;
+                var na = a + ((da * inv) / 255 | 0);
+                if (na > 255) na = 255;
+                var nr = psr + (((dst & 255) * inv) / 255 | 0);
+                var ng = psg + ((((dst >> 8) & 255) * inv) / 255 | 0);
+                var nb = psb + ((((dst >> 16) & 255) * inv) / 255 | 0);
+                if (nr > 255) nr = 255;
+                if (ng > 255) ng = 255;
+                if (nb > 255) nb = 255;
+                buf[idx] = ((na << 24) | (nb << 16) | (ng << 8) | nr) >>> 0;
+            }
+        }
+    }
+
     PianoRoll.prototype._drawNotes = function() {
         var ctx = this.ctx;
         var w = this.displayWidth;
@@ -10725,9 +11021,20 @@
         if (!tiles || tileSig !== this._noteTileSig) {
             tiles = this._noteTileCache = new Map();
             this._noteTileSig = tileSig;
+            this._tileBuildPasses = 0;
         }
-        var tileBudget = 160;
+        // 单帧贴图预算: 建一张贴图要新开离屏 canvas 并烘焙文字/图标, 数十张就够卡住一帧.
+        // 打开十万级工程首次进入普通缩放时, 需要几十到上百张; 分多帧补齐, 缺贴图的音符
+        // 先按矢量绘制兜底, 画面始终正确, 只是清晰度逐帧到位.
+        var tileBudget = 24;
+        var tileMissed = false;
         var hasText = Math.max(0, tileW - 2) > 12;
+        // 贴图按设备像素 1:1 贴回主画布: 位置吸附到设备像素网格, 尺寸取贴图自身设备尺寸换算,
+        // 关闭插值; 否则浮点 drawW/scrollX 会让每个音符被重采样一次, 烘焙好的文字标签发糊
+        var tileDpr = this._renderScale > 0 ? this._renderScale : 1;
+        var invTileDpr = tileDpr > 0 ? 1 / tileDpr : 1;
+        var prevSmooth = ctx.imageSmoothingEnabled;
+        ctx.imageSmoothingEnabled = false;
 
         // 层 → 屏幕 Y 的帧内缓存 (避免逐音符重建行布局签名)
         var frameStamp = ++this._frameSeq;
@@ -10739,6 +11046,51 @@
             layerYs = this._layerYCache = new Float64Array(cap);
             layerStamps = this._layerYStamp = new Int32Array(cap);
         }
+
+        // 极小缩放 (音符 ≤ 8px、无文字与图标) 且可见音符很多时, 逐音符 drawImage 的提交开销
+        // 会成为 CPU 瓶颈 (此时 GPU 反而闲置): 改为写入 1× 像素缓冲再整帧贴回, 一帧只需一次
+        // putImageData + drawImage。可见音符少或正在拖动/动画时仍走贴图路径, 保持原有外观。
+        var usePixelFast = !hasText && tileW <= 8 && !dragActive && !animIds && !animNoteSet;
+        var fastBuf = null, fastImg = null, fastW = 0, fastH = 0, fastCtxOff = null;
+        if (usePixelFast) {
+            var visNoteCount = 0;
+            for (var vt = tickStart; vt <= tickEnd; vt++) {
+                var vbk = this._notesByTick[vt];
+                if (vbk) {
+                    visNoteCount += vbk.length;
+                    if (visNoteCount >= 1500) break;
+                }
+            }
+            if (visNoteCount < 1500) usePixelFast = false;
+        }
+        if (usePixelFast) {
+            fastW = Math.max(1, Math.round(w));
+            fastH = Math.max(1, Math.round(h));
+            if (!this._noteFastCanvas) this._noteFastCanvas = document.createElement('canvas');
+            if (this._noteFastW !== fastW || this._noteFastH !== fastH || !this._noteFastBuf) {
+                this._noteFastCanvas.width = fastW;
+                this._noteFastCanvas.height = fastH;
+                this._noteFastCtx = this._noteFastCanvas.getContext('2d');
+                this._noteFastImage = this._noteFastCtx.createImageData(fastW, fastH);
+                this._noteFastBuf = new Uint32Array(this._noteFastImage.data.buffer);
+                this._noteFastW = fastW;
+                this._noteFastH = fastH;
+                this._noteFastDirty = null;
+            }
+            fastBuf = this._noteFastBuf;
+            fastImg = this._noteFastImage;
+            fastCtxOff = this._noteFastCtx;
+            // 只清上一帧真正画过的区域, 避免每帧清空并上传整张画布 (4K 下约 33MB)
+            var prevDirty = this._noteFastDirty;
+            if (prevDirty) {
+                for (var py = prevDirty.y0; py < prevDirty.y1; py++) {
+                    fastBuf.fill(0, py * fastW + prevDirty.x0, py * fastW + prevDirty.x1);
+                }
+            }
+        }
+        var fastColors = usePixelFast ? {} : null;
+        var fastHiRects = null;
+        var fastDirtyX0 = fastW, fastDirtyY0 = fastH, fastDirtyX1 = 0, fastDirtyY1 = 0;
 
         var selRects = null;
         // 贴图绘制依赖全局透明度, 进入时归位避免继承上一层的残留状态
@@ -10783,10 +11135,45 @@
                 var pitchKey = (typeof note.key === 'number' && note.key >= 0) ? note.key : note.layer;
 
                 var highlightAlpha = 0;
-                var hl = this._playHighlights[note.id];
-                if (hl) {
-                    var progress = Math.min(1, Math.max(0, (now - hl.startTime) / hl.duration));
+                var hlStart = this._playHighlights.get(note.id);
+                if (hlStart !== undefined) {
+                    var progress = Math.min(1, Math.max(0, (now - hlStart) / (this._animDuration || 1000)));
                     highlightAlpha = (1 - progress) * 0.72;
+                }
+
+                // 像素级快速路径: 直接写入像素缓冲, 每音符零 Canvas 调用
+                if (usePixelFast) {
+                    var fpx = Math.round(drawX);
+                    var fpy = Math.round(ny);
+                    var fc = fastColors[inst];
+                    if (!fc) {
+                        var bodyU32 = fastColorU32(this._getInstrumentColor(inst), 0xFFFFCC00);
+                        var fbr = bodyU32 & 255;
+                        var fbg = (bodyU32 >> 8) & 255;
+                        var fbb = (bodyU32 >> 16) & 255;
+                        fc = fastColors[inst] = {
+                            color: bodyU32,
+                            border: (0xFF000000 | ((fbb >> 1) << 16) | ((fbg >> 1) << 8) | (fbr >> 1)) >>> 0
+                        };
+                    }
+                    var fAlpha = this.volumeOpacityEnabled ? this._velocityToOpacity(note.velocity) : 1;
+                    fastPaintNote(fastBuf, fastW, fastH, fpx, fpy, tileW, tileH,
+                        fc.color, fc.border, fAlpha);
+                    // 记录本帧实际绘制范围, 帧末只上传这一块
+                    if (fpx < fastDirtyX0) fastDirtyX0 = fpx;
+                    if (fpy < fastDirtyY0) fastDirtyY0 = fpy;
+                    if (fpx + tileW > fastDirtyX1) fastDirtyX1 = fpx + tileW;
+                    if (fpy + tileH > fastDirtyY1) fastDirtyY1 = fpy + tileH;
+                    if (highlightAlpha > 0) {
+                        if (!fastHiRects) fastHiRects = [];
+                        fastHiRects.push(fpx + 1, fpy + 1,
+                            Math.max(0, tileW - 2), Math.max(0, tileH - 2), highlightAlpha);
+                    }
+                    if (isSelected) {
+                        if (!selRects) selRects = [];
+                        selRects.push(drawX, ny, drawW, cellH);
+                    }
+                    continue;
                 }
 
                 // 压缩动画中的音符会缩放, 数量极少, 走逐音符矢量路径
@@ -10812,6 +11199,7 @@
 
                 if (!tile) {
                     // 贴图预算用完 (缩放/DPI 刚变化): 本帧退回矢量绘制, 保证画面正确
+                    tileMissed = true;
                     this._drawNoteBlock(ctx, drawX, ny, drawW, cellH,
                         this._getInstrumentColor(inst), isSelected, pitchClassLabel(pitchKey),
                         note, 1, highlightAlpha);
@@ -10819,8 +11207,13 @@
                 }
 
                 var velAlpha = this.volumeOpacityEnabled ? this._velocityToOpacity(note.velocity) : 1;
+                // 贴图 1:1 贴回: 目标位置吸附到设备像素, 目标尺寸 = 贴图设备宽高 / DPR
+                var snapX = Math.round(drawX * tileDpr) * invTileDpr;
+                var snapY = Math.round(ny * tileDpr) * invTileDpr;
+                var tileCssW = tile.width * invTileDpr;
+                var tileCssH = tile.height * invTileDpr;
                 if (velAlpha < 1) ctx.globalAlpha = velAlpha;
-                ctx.drawImage(tile, drawX, ny, drawW, cellH);
+                ctx.drawImage(tile, snapX, snapY, tileCssW, tileCssH);
                 if (velAlpha < 1) ctx.globalAlpha = 1;
 
                 if (highlightAlpha > 0) {
@@ -10835,6 +11228,44 @@
                     selRects.push(drawX, ny, drawW, cellH);
                 }
             }
+        }
+
+        // 像素快速路径: 只把本帧画过的区域贴回主画布, 再叠播放高亮
+        if (usePixelFast) {
+            var dx0 = Math.max(0, fastDirtyX0);
+            var dy0 = Math.max(0, fastDirtyY0);
+            var dx1 = Math.min(fastW, fastDirtyX1);
+            var dy1 = Math.min(fastH, fastDirtyY1);
+            if (dx1 > dx0 && dy1 > dy0) {
+                var dw = dx1 - dx0;
+                var dh = dy1 - dy0;
+                fastCtxOff.putImageData(fastImg, 0, 0, dx0, dy0, dw, dh);
+                ctx.drawImage(this._noteFastCanvas, dx0, dy0, dw, dh, dx0, dy0, dw, dh);
+                this._noteFastDirty = { x0: dx0, y0: dy0, x1: dx1, y1: dy1 };
+            } else {
+                this._noteFastDirty = null;
+            }
+            if (fastHiRects) {
+                ctx.fillStyle = '#ffffff';
+                for (var hi = 0; hi < fastHiRects.length; hi += 5) {
+                    ctx.globalAlpha = fastHiRects[hi + 4];
+                    ctx.fillRect(fastHiRects[hi], fastHiRects[hi + 1],
+                        fastHiRects[hi + 2], fastHiRects[hi + 3]);
+                }
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        ctx.imageSmoothingEnabled = prevSmooth;
+
+        // 本帧贴图预算耗尽: 排下一帧继续烘焙, 让清晰度逐帧补齐而不是一帧建完卡住
+        // 连续补建轮数设上限, 防止贴图表反复被清空时无限续帧 (届时矢量兜底已够看)
+        if (tileMissed && tileBudget === 0) {
+            var tilePasses = (this._tileBuildPasses || 0) + 1;
+            this._tileBuildPasses = tilePasses;
+            if (tilePasses <= 48) this.requestRender();
+        } else {
+            this._tileBuildPasses = 0;
         }
 
         // 选中框统一描边 (一次样式设置代替逐音符 save/restore)

@@ -215,6 +215,45 @@
                 markDirty();
             };
 
+            // 轨道多选批量静音回调: layers 为选中轨道列表, muted 为统一切换后的状态
+            state.pianoRoll.onTrackMuteToggle = function(layers, muted) {
+                if (!layers || !layers.length) return;
+                pushUndo();
+                var pi = state.pianoRoll;
+                for (var li = 0; li < layers.length; li++) {
+                    var layer = layers[li];
+                    var track = findTrackByLayer(layer);
+                    if (track) {
+                        track.muted = !!muted;
+                        track.solo = false;
+                    } else {
+                        state.tracks.push({
+                            layer: layer, name: 'Track ' + (layer + 1),
+                            muted: !!muted, solo: false, volume: 100,
+                            noteCount: 0, instrument: 0
+                        });
+                    }
+                    setLayerLock(layer, muted ? 1 : 0);
+                    var info = pi && pi.getTrackInfo ? pi.getTrackInfo(layer) : null;
+                    if (info && pi.setTrackInfo) {
+                        pi.setTrackInfo(layer, {
+                            name: info.name, muted: !!muted, solo: false, volume: info.volume
+                        });
+                    }
+                }
+                stopUnaudibleTrackAudio();
+                syncSoloLayersToSong();
+                state.soloActive = false;
+                for (var ti = 0; ti < state.tracks.length; ti++) {
+                    if (state.tracks[ti].solo) { state.soloActive = true; break; }
+                }
+                if (N.segmentSyncLaneStateFromLayers && !state.segmentsEditMode) {
+                    N.segmentSyncLaneStateFromLayers();
+                }
+                updateTrackPanelUI();
+                markDirty();
+            };
+
             // 轨道重命名回调
             state.pianoRoll.onTrackRename = function(layer, newName) {
                 pushUndo();
@@ -233,15 +272,25 @@
                 pushUndo();
                 var tracks = state.tracks || [];
                 var pi = state.pianoRoll;
-                var targetOn = false, onCount = 0;
-                for (var n = 0; n < tracks.length; n++) {
-                    if (!tracks[n].muted) onCount++;
-                    if (tracks[n].layer === layer) targetOn = !tracks[n].muted;
+                // 兼容单选层号与多选层列表: 多选时独奏整个选区
+                var targetSet = {};
+                if (Array.isArray(layer)) {
+                    for (var tl = 0; tl < layer.length; tl++) targetSet[layer[tl]] = true;
+                } else {
+                    targetSet[layer] = true;
                 }
-                var isolate = !targetOn || onCount >= 2;
+                var targetMuted = false, othersAudible = false;
+                for (var n = 0; n < tracks.length; n++) {
+                    if (targetSet[tracks[n].layer]) {
+                        if (tracks[n].muted) targetMuted = true;
+                    } else if (!tracks[n].muted) {
+                        othersAudible = true;
+                    }
+                }
+                var isolate = targetMuted || othersAudible;
                 for (var i = 0; i < tracks.length; i++) {
                     var track = tracks[i];
-                    var muted = isolate ? (track.layer !== layer) : false;
+                    var muted = isolate ? !targetSet[track.layer] : false;
                     track.muted = muted;
                     track.solo = false;
                     setLayerLock(track.layer, muted ? 1 : 0);
@@ -271,13 +320,22 @@
                 pushUndo();
             };
 
-            // 添加轨道回调
+            // 添加轨道回调: 新 NBS 轨道默认新建一条片段轨道并归入其中 (放在最底部)
             state.pianoRoll.onAddTrack = function() {
                 pushUndo();
                 if (!state.song) state.song = {};
                 if (!state.song.layers) state.song.layers = [];
-                state.song.layers.push({ name: 'Layer ' + (state.song.layers.length + 1), volume: 100, stereo: 100, lock: 0 });
+                if (N.segmentAppendLaneWithNewTrack) {
+                    N.segmentAppendLaneWithNewTrack();
+                    if (N.segmentEnsureLanes) N.segmentEnsureLanes();
+                    if (N.segmentSync) N.segmentSync();
+                    if (N.renderSegmentSidePanel) N.renderSegmentSidePanel();
+                    if (state.pianoRoll) state.pianoRoll.render();
+                } else {
+                    state.song.layers.push({ name: 'Layer ' + (state.song.layers.length + 1), volume: 100, stereo: 100, lock: 0 });
+                }
                 state.pianoRoll.trackCount = state.song.layers.length;
+                if (N.syncNbsLayerGroups) N.syncNbsLayerGroups();
                 updateTrackPanelUI();
                 markDirty();
             };
@@ -291,9 +349,9 @@
                 }
             };
 
-            // 拖拽排序回调 (fromLayer → toLayer)
-            state.pianoRoll.onReorderTrack = function(fromLayer, toLayer) {
-                reorderTrack(fromLayer, toLayer);
+            // 拖拽排序回调 (fromLayer → toLayer; createNewLane=拖到分组外底部空白)
+            state.pianoRoll.onReorderTrack = function(fromLayer, toLayer, createNewLane) {
+                reorderTrack(fromLayer, toLayer, createNewLane);
             };
 
             // 删除轨道回调

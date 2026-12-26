@@ -42,6 +42,7 @@
     function tabGetActive() { return N.tabGetActive.apply(this, arguments); }
     function tabOpenInNewTabIfNeeded() { return N.tabOpenInNewTabIfNeeded.apply(this, arguments); }
     function tabStash() { return N.tabStash.apply(this, arguments); }
+    function tabMarkOpened() { return N.tabMarkOpened.apply(this, arguments); }
     function updateSongInfo() { return N.updateSongInfo.apply(this, arguments); }
     function updateTrackPanelUI() { return N.updateTrackPanelUI.apply(this, arguments); }
     function updateUndoRedoButtons() { return N.updateUndoRedoButtons.apply(this, arguments); }
@@ -344,7 +345,7 @@
                             layer: isFinite(_sn.layer) ? _sn.layer : 0,
                             instrument: _sn.instrument, key: _sn.key,
                             velocity: isFinite(_sn.velocity) ? _sn.velocity : 100,
-                            pan: isFinite(_sn.pan) ? _sn.pan : 100,
+                            pan: isFinite(_sn.pan) ? _sn.pan : 50,
                             pitch: _sn.pitch || 0
                         });
                     }
@@ -403,11 +404,8 @@
         syncNbsLayerGroups();
         handleStop();
         markDirty();
-        // 打开的文件尚未修改: 写入标签页快照并清除未保存圆点
-        tabStash();
-        var _openedTab = tabGetActive();
-        if (_openedTab) _openedTab.dirty = false;
-        renderTabs();
+        // 打开的文件尚未修改: 只同步标题与已保存状态, 不做整份快照深拷贝
+        tabMarkOpened();
         if (inputEl) inputEl.value = '';
     }
 

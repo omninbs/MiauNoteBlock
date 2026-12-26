@@ -95,7 +95,7 @@
             instrument: isNum(n.instrument) ? n.instrument : (w.currentInstrument || 0),
             key: isNum(n.key) ? n.key : 0,
             velocity: isNum(n.velocity) ? n.velocity : 100,
-            pan: isNum(n.pan) ? n.pan : 100,
+            pan: isNum(n.pan) ? n.pan : 50,
             pitch: isNum(n.pitch) ? n.pitch : 0
         };
     }
@@ -106,7 +106,7 @@
         dst.instrument = isNum(src.instrument) ? src.instrument : 0;
         dst.key = isNum(src.key) ? src.key : 0;
         dst.velocity = isNum(src.velocity) ? src.velocity : 100;
-        dst.pan = isNum(src.pan) ? src.pan : 100;
+        dst.pan = isNum(src.pan) ? src.pan : 50;
         dst.pitch = isNum(src.pitch) ? src.pitch : 0;
     }
 
@@ -454,6 +454,17 @@
         if (scope === 'segment') {
             var notes = (seg && seg.notes) || [];
             w.currentLayer = notes.length && isNum(notes[0].layer) ? notes[0].layer : 0;
+            // 默认层优先取该片段轨道拥有的 NBS 轨道层, 新建音符不会落到别的片段轨道
+            var segLane = (seg && state.segmentLanes) ? state.segmentLanes[seg.lane] : null;
+            var laneOwned = (segLane && window.WebNBS && WebNBS.segmentLaneOwnedLayers)
+                ? WebNBS.segmentLaneOwnedLayers(segLane, seg.lane) : [];
+            if (laneOwned && laneOwned.length) {
+                if (notes.length && isNum(notes[0].layer) && laneOwned.indexOf(notes[0].layer) >= 0) {
+                    w.currentLayer = notes[0].layer;
+                } else {
+                    w.currentLayer = laneOwned[0];
+                }
+            }
         }
         w.focus();
         // 新建的嵌入式窗口由视图接管循环: 选择器切换片段时也保持重绘

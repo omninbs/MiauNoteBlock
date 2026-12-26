@@ -25,6 +25,7 @@
     function syncLyricsToRoll() { return N.syncLyricsToRoll.apply(this, arguments); }
     function tabGetActive() { return N.tabGetActive.apply(this, arguments); }
     function tabMarkSaved() { return N.tabMarkSaved.apply(this, arguments); }
+    function tabMarkOpened() { return N.tabMarkOpened.apply(this, arguments); }
     function tabOpenInNewTabIfNeeded() { return N.tabOpenInNewTabIfNeeded.apply(this, arguments); }
     function tabStash() { return N.tabStash.apply(this, arguments); }
     function updateSongInfo() { return N.updateSongInfo.apply(this, arguments); }
@@ -138,11 +139,11 @@
                 // 长曲容易触发配额失败, 加载端优先读取 data.notes)
                 layers: songMeta.layers || [],
                 solo_layers: Array.isArray(songMeta.solo_layers) ? songMeta.solo_layers.slice() : [],
-                lyrics: JSON.parse(JSON.stringify(state.lyrics || [])),
-                lyricLanes: JSON.parse(JSON.stringify(state.lyricLanes || [])),
+                lyrics: state.lyrics || [],
+                lyricLanes: state.lyricLanes || [],
                 // 音频轨道与音频块 (音频缓冲不持久化: 重新打开后标记缺失, 需重新导入)
-                audioLanes: JSON.parse(JSON.stringify(state.audioLanes || [])),
-                audioClips: JSON.parse(JSON.stringify(state.audioClips || [])),
+                audioLanes: state.audioLanes || [],
+                audioClips: state.audioClips || [],
                 // 片段轨道 / 声部分离依赖的映射信息, 必须随工程一起保存
                 layer_channel_map: songMeta.layer_channel_map || {},
                 layer_voice_map: songMeta.layer_voice_map || {},
@@ -151,15 +152,17 @@
             },
             notes: state.notes,
             tempo: state.tempo,
-            tracks: JSON.parse(JSON.stringify(state.tracks || [])),
+            // 直接引用: IndexedDB put 与 localStorage 回退都会自行拷贝,
+            // 这里再 JSON 深拷贝一次在十万级工程上要额外花上百毫秒
+            tracks: state.tracks || [],
             // 歌词轨道 (额外轨道) 定义: 与 song.lyrics 配套, 顶层存一份便于增量读取
-            lyricLanes: JSON.parse(JSON.stringify(state.lyricLanes || [])),
-            lyrics: JSON.parse(JSON.stringify(state.lyrics || [])),
-            audioLanes: JSON.parse(JSON.stringify(state.audioLanes || [])),
-            audioClips: JSON.parse(JSON.stringify(state.audioClips || [])),
+            lyricLanes: state.lyricLanes || [],
+            lyrics: state.lyrics || [],
+            audioLanes: state.audioLanes || [],
+            audioClips: state.audioClips || [],
             // 片段编辑数据: 轨道定义与片段内容原样保存 (允许同轨重叠, 不做去重/裁剪)
-            segments: JSON.parse(JSON.stringify(state.segments || [])),
-            segmentLanes: JSON.parse(JSON.stringify(state.segmentLanes || [])),
+            segments: state.segments || [],
+            segmentLanes: state.segmentLanes || [],
             segmentsEdited: !!state._segmentsEdited,
             solo_layers: Array.isArray(songMeta.solo_layers) ? songMeta.solo_layers.slice() : []
         };
@@ -198,6 +201,7 @@
                 }
             }
             var historyOk = safeSetItem('nbs_history', JSON.stringify(history));
+            N.shared._persistDirty = false;
             // 歌曲数据写入 IndexedDB (容量远大于 localStorage, 不会再触发配额清理)
             projectDbPut(id, data).then(function() {
                 if (!silent) showAppAlert('保存成功', {title: '保存', icon: 'fa-solid fa-circle-check'});
@@ -265,13 +269,26 @@
         }, _autoSaveIntervalMs);
     }
 
-    // 播放时保存 (延迟执行, 避免阻塞播放启动)
+    // 播放时保存: 只在有未落盘修改时执行, 且推迟到空闲/停止播放后
+    //
+    // 设计目的: 十万级工程一次完整保存 (构建数据 + IndexedDB 结构化克隆 + 标签快照)
+    // 约 400ms, 在起播瞬间执行会直接卡住播放; 没有修改时文件本就与磁盘一致, 无需重写.
+    // 约定: 播放期间不落盘, 停止后再保存; 关闭页面由 beforeunload 的 flushPendingSave 兜底.
     function saveOnPlay() {
         if (N.shared.embed && N.shared.embed.enabled) return;
-        if (state.notes && state.notes.length > 0) {
-            setTimeout(function() {
-                saveFileToLocalStorage(true);
-            }, 100);
+        if (!state.notes || state.notes.length === 0) return;
+        if (!N.shared._persistDirty) return;
+        var run = function() {
+            if (state.isPlaying) {
+                setTimeout(run, 1500);
+                return;
+            }
+            setTimeout(function() { saveFileToLocalStorage(true); }, 0);
+        };
+        if (window.requestIdleCallback) {
+            window.requestIdleCallback(run, { timeout: 4000 });
+        } else {
+            setTimeout(run, 1500);
         }
     }
 
@@ -502,6 +519,8 @@
         // 打开历史文件: 当前标签页有内容时, 用新标签页打开
         tabOpenInNewTabIfNeeded();
         state.currentFileId = id;
+        // 刚从存储加载: 磁盘内容与内存一致, 起播时无需再保存一次
+        N.shared._persistDirty = false;
         state.song = song;
         if (!state.song.layers) state.song.layers = [];
         state.tracks = Array.isArray(data.tracks)
@@ -574,11 +593,8 @@
         updateTrackPanelUI();
         handleStop();
         markDirty();
-        // 历史文件已存在: 清除未保存圆点
-        tabStash();
-        var _histTab = tabGetActive();
-        if (_histTab) _histTab.dirty = false;
-        renderTabs();
+        // 历史文件已存在: 清除未保存圆点 (不做整份快照深拷贝, 切换标签页时会重建)
+        tabMarkOpened();
     }
 
     function loadFileFromLocalStorage(id) {

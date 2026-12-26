@@ -553,7 +553,7 @@
                     trackVolume = isFinite(trackVolume) ? Math.max(0, Math.min(100, trackVolume)) : 100;
                     var noteVelocity = n.velocity === undefined ? 100 : n.velocity;
                     AudioEngine.playNote(n.instrument, n.key, noteVelocity * trackVolume / 100,
-                        n.pan || 50, n.pitch, n.layer, when);
+                        isFinite(n.pan) ? n.pan : 50, n.pitch, n.layer, when);
                 }
             }
             return notesAtTick;
@@ -1078,7 +1078,7 @@
                     var trackVolume = track && track.volume !== undefined ? Number(track.volume) : 100;
                     trackVolume = isFinite(trackVolume) ? Math.max(0, Math.min(100, trackVolume)) : 100;
                     var noteVelocity = n.velocity === undefined ? 100 : n.velocity;
-                    AudioEngine.playNote(n.instrument, n.key, noteVelocity * trackVolume / 100, n.pan || 50, n.pitch, n.layer);
+                    AudioEngine.playNote(n.instrument, n.key, noteVelocity * trackVolume / 100, isFinite(n.pan) ? n.pan : 50, n.pitch, n.layer);
                 }
             }
             if (state.pianoRoll && state.highlightAnimationEnabled) state.pianoRoll.highlightPlayingNotes(notesAtTick);

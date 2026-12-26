@@ -83,6 +83,8 @@
         if (!N.shared._dirty) {
             N.shared._dirty = true;
         }
+        // 标记工程文件 (IndexedDB/历史) 需要重新落盘; 与 localStorage 快照的 _dirty 独立
+        N.shared._persistDirty = true;
         // 当前标签页显示未保存圆点
         tabMarkDirty();
         // 防抖保存
@@ -320,7 +322,7 @@
                             layer: isFinite(_snd.layer) ? _snd.layer : 0,
                             instrument: _snd.instrument, key: _snd.key,
                             velocity: isFinite(_snd.velocity) ? _snd.velocity : 100,
-                            pan: isFinite(_snd.pan) ? _snd.pan : 100,
+                            pan: isFinite(_snd.pan) ? _snd.pan : 50,
                             pitch: _snd.pitch || 0
                         });
                     }

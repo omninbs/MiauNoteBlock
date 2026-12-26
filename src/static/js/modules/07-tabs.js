@@ -408,7 +408,27 @@
         var tab = tabGetActive();
         if (!tab) return;
         tab.dirty = false;
-        tab.snapshot = tabCapture();
+        // 不深拷贝整首音符 (十万级约 130ms): 快照在切换标签页时由 tabStash 重建,
+        // 这里只同步持久化相关字段, 避免每次保存后卡顿一帧
+        if (tab.snapshot) {
+            tab.snapshot.fileId = state.currentFileId || tab.snapshot.fileId;
+            tab.snapshot.tempo = state.tempo;
+            tab.snapshot.currentTick = state.currentTick || 0;
+        }
+        renderTabs();
+    }
+
+    // 打开/加载工程后同步标签页标题与已保存状态, 不重建整份快照
+    //
+    // 设计目的: 切走标签页时 tabSwitch 一定会重新 tabStash, 打开时那份深拷贝纯属浪费;
+    // 十万级工程深拷贝整首音符会同步占住主线程数十毫秒, 表现为"第一次打开卡一下"。
+    //
+    // 约定: 只改标题与 dirty 标记; 快照内容保持原样, 由 tabSwitch/tabStash 负责刷新。
+    function tabMarkOpened() {
+        var tab = tabGetActive();
+        if (!tab) return;
+        tab.title = (state.song && (state.song.name || state.song.song_name)) || tab.title || 'Untitled';
+        tab.dirty = false;
         renderTabs();
     }
 
@@ -568,13 +588,15 @@
     // 打开文件前准备: 总是用新标签页承载即将载入的文件
     // 例外: 应用启动后的初始空标签 (pristine) 可直接复用, 避免留下空标签
     function tabOpenInNewTabIfNeeded() {
-        tabStash();
+        // 先判断能否直接复用空白标签页: 复用时不需要把当前内容拷成快照
+        // (十万级深拷贝要几十毫秒, 打开第二个大文件时这笔开销完全是白付)
         var cur = tabGetActive();
         var canReuse = !!cur && cur.pristine && !cur.dirty && (state.tabs || []).length === 1;
         if (canReuse) {
             cur.pristine = false;
             return;
         }
+        tabStash();
         var tab = {
             id: 'tab_' + (++state.tabSeq),
             title: 'Untitled',
@@ -608,6 +630,7 @@
     N.tabClose = tabClose;
     N.tabMarkDirty = tabMarkDirty;
     N.tabMarkSaved = tabMarkSaved;
+    N.tabMarkOpened = tabMarkOpened;
     N.initTabsUI = initTabsUI;
     N.showTabsMenu = showTabsMenu;
     N.tabBuildSaveData = tabBuildSaveData;

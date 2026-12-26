@@ -137,145 +137,83 @@
             layer: isFinite(nt.layer) ? nt.layer : 0,
             instrument: nt.instrument, key: nt.key,
             velocity: isFinite(nt.velocity) ? nt.velocity : 100,
-            pan: isFinite(nt.pan) ? nt.pan : 100, pitch: nt.pitch || 0
+            pan: isFinite(nt.pan) ? nt.pan : 50, pitch: nt.pitch || 0
         });
     }
 
-    // 从当前 state.notes 重新捕获片段内容 (进入片段模式时调用)
-    // 落在所有片段之外的音符 (裁剪后的空洞): 单片段未编辑时扩展片段, 否则按簇新建片段
+    // 从当前 state.notes 重新捕获片段内容
+    // 归属模型: 每条 NBS 轨道固定属于一条片段轨道; 音符落在所属轨道的片段时间内则归入该片段,
+    // 否则在所属轨道上按 32 tick 聚类新建片段 (不会再跑进别的片段轨道)
     function segmentCaptureFromSong() {
+        if (N.segmentNormalizeLanes) N.segmentNormalizeLanes();
         segmentEnsure();
         var segs = state.segments;
         for (var i = 0; i < segs.length; i++) segs[i].notes = [];
-        var orphans = [];
         var notes = state.notes || [];
         var lanes = state.segmentLanes || [];
+        var ownerMap = N.segmentLayerOwnerMap ? N.segmentLayerOwnerMap() : {};
+        var normalFirst = -1;
+        for (var fi = 0; fi < lanes.length; fi++) {
+            if (lanes[fi] && !lanes[fi].special) { normalFirst = fi; break; }
+        }
+        if (normalFirst < 0) normalFirst = 0;
+        var orphanByLane = {};
         for (var n = 0; n < notes.length; n++) {
             var nt = notes[n];
+            var L = isFinite(nt.layer) ? Number(nt.layer) : 0;
+            var owner = ownerMap[L];
+            if (owner === undefined) owner = normalFirst;
             var placed = false;
-            var fallbackSeg = null;
-            // 声部标记缺失/失配时的次选片段: 只按通道归位, 保证音符不会凭空消失
-            var channelFallbackSeg = null;
-            // 音符所属 MIDI 通道: 自动分割生成的多片段轨道要按通道归位,
-            // 否则所有音符都会落进第一条片段 (整曲片段会互相重叠)
-            var ntChannel = (state.layerChannelMap && nt.layer !== undefined)
-                ? state.layerChannelMap[nt.layer] : undefined;
-            // 声部分离: 同通道的多条轨道靠 voice 区分, 否则全部音符会挤进第一条(高音)轨道
-            var ntVoice = (state.song && state.song.layer_voice_map && nt.layer !== undefined)
-                ? state.song.layer_voice_map[nt.layer] : undefined;
             for (var k = 0; k < segs.length; k++) {
+                if (segs[k].lane !== owner) continue;
                 if (!(nt.tick >= segs[k].start && nt.tick < segs[k].end)) continue;
-                var fbLane = lanes[segs[k].lane];
-                var fbVoice = fbLane ? fbLane.voice : undefined;
-                // 兜底片段优先匹配声部; voice 信息缺失时允许退化 (宁可粗略归位也不能丢音符)
-                if (!fallbackSeg && (fbVoice === undefined || fbVoice === null ||
-                        ntVoice === undefined || ntVoice === fbVoice)) {
-                    fallbackSeg = segs[k];
-                }
-                var laneCfg = fbLane;
-                // 合并后的轨道覆盖多个 NBS 层: 命中任意一层即归入该片段
-                if (laneCfg && Array.isArray(laneCfg.layerKeys)) {
-                    var ntLayer = isFinite(nt.layer) ? nt.layer : 0;
-                    if (laneCfg.layerKeys.indexOf(ntLayer) >= 0) {
-                        pushSegmentNote(segs[k], nt);
-                        placed = true;
-                        break;
-                    }
-                    continue;
-                }
-                // 按音轨分组 (非 MIDI 通道) 的轨道: 直接按 layer 归位,
-                // 否则同 tick 的多轨片段会互相抢占, 导致除第一条轨道外全为空白
-                if (laneCfg && laneCfg.layerKey !== undefined) {
-                    if (laneCfg.layerKey === (isFinite(nt.layer) ? nt.layer : 0)) {
-                        pushSegmentNote(segs[k], nt);
-                        placed = true;
-                        break;
-                    }
-                    continue;
-                }
-                var laneCh = laneCfg ? laneCfg.channel : undefined;
-                if (ntChannel !== undefined && laneCh !== undefined && laneCh === ntChannel) {
-                    // 声部分离的轨道: channel 相同, 还要比对声部标记。
-                    // 只有两边都能确定声部且不一致时才跳过; 任一方缺失时退化为按通道归位,
-                    // 避免撤销/重排/旧工程导致 voice 映射失配时音符被丢弃 (表现为区域性断层)
-                    var laneVoice = laneCfg ? laneCfg.voice : undefined;
-                    if (laneVoice !== undefined && laneVoice !== null &&
-                        ntVoice !== undefined && ntVoice !== laneVoice) {
-                        if (!channelFallbackSeg) channelFallbackSeg = segs[k];
-                        continue;
-                    }
-                    pushSegmentNote(segs[k], nt);
-                    placed = true;
-                    break;
-                }
-            }
-            if (!placed && channelFallbackSeg) {
-                pushSegmentNote(channelFallbackSeg, nt);
+                pushSegmentNote(segs[k], nt);
                 placed = true;
+                break;
             }
-            if (!placed && fallbackSeg) {
-                pushSegmentNote(fallbackSeg, nt);
-                placed = true;
+            if (!placed) {
+                if (!orphanByLane[owner]) orphanByLane[owner] = [];
+                orphanByLane[owner].push(nt);
             }
-            if (!placed) orphans.push(nt);
         }
-        if (!orphans.length) return;
-        if (segs.length === 1 && !state._segmentsEdited) {
-            var maxT = 0;
-            for (var o = 0; o < orphans.length; o++) {
-                if (orphans[o].tick > maxT) maxT = orphans[o].tick;
+        var owners = Object.keys(orphanByLane);
+        if (!owners.length) return;
+        // 单片段且未编辑: 扩展该片段覆盖尾部新增音符
+        if (segs.length === 1 && !state._segmentsEdited && owners.length === 1) {
+            var onlyOwner = parseInt(owners[0], 10);
+            if (segs[0].lane === onlyOwner) {
+                var list0 = orphanByLane[owners[0]];
+                var maxT = 0;
+                for (var o = 0; o < list0.length; o++) {
+                    if (list0[o].tick > maxT) maxT = list0[o].tick;
+                }
+                segs[0].end = Math.max(segs[0].end, maxT + 1);
+                for (var o2 = 0; o2 < list0.length; o2++) pushSegmentNote(segs[0], list0[o2]);
+                return;
             }
-            segs[0].end = Math.max(segs[0].end, maxT + 1);
-            for (var o2 = 0; o2 < orphans.length; o2++) {
-                var no = orphans[o2];
-                segs[0].notes.push({
-                    rel: no.tick - segs[0].start,
-                    layer: isFinite(no.layer) ? no.layer : 0,
-                    instrument: no.instrument, key: no.key,
-                    velocity: isFinite(no.velocity) ? no.velocity : 100,
-                    pan: isFinite(no.pan) ? no.pan : 100, pitch: no.pitch || 0
-                });
-            }
-            return;
         }
-        orphans.sort(function(a, b) { return a.tick - b.tick; });
-        var clusters = [];
-        for (var q = 0; q < orphans.length; q++) {
-            var tk = orphans[q].tick;
-            var last = clusters[clusters.length - 1];
-            if (last && tk - last.end <= 32) last.items.push(orphans[q]);
-            else clusters.push({ start: tk, end: tk + 1, items: [orphans[q]] });
-            last = clusters[clusters.length - 1];
-            if (tk + 1 > last.end) last.end = tk + 1;
-        }
-        for (var c = 0; c < clusters.length; c++) {
-            var cl = clusters[c];
-            var lane = 0;
-            // special lane 不承载片段: 找空位时跳过, 避免 orphan 片段落进特殊轨道被 compose 丢弃
-            while (lane < segmentLaneCount()
-                && (segmentLaneOverlaps(lane, cl.start, cl.end, null) || specialLaneBlocked(lane))) lane++;
-            if (lane >= segmentLaneCount()) {
-                state.segmentLanes.push({
-                    id: state.segmentLanes.length + 1, muted: false, solo: false,
-                    volume: 100, height: SEG_DEFAULT_LANE_H
-                });
+        for (var oi = 0; oi < owners.length; oi++) {
+            var ownerIdx = parseInt(owners[oi], 10);
+            var orphans = orphanByLane[owners[oi]].slice().sort(function(a, b) { return a.tick - b.tick; });
+            var clusters = [];
+            for (var q = 0; q < orphans.length; q++) {
+                var tk = orphans[q].tick;
+                var last = clusters[clusters.length - 1];
+                if (last && tk - last.end <= 32) last.items.push(orphans[q]);
+                else clusters.push({ start: tk, end: tk + 1, items: [orphans[q]] });
+                last = clusters[clusters.length - 1];
+                if (tk + 1 > last.end) last.end = tk + 1;
             }
-            var ns = {
-                id: ++state._segmentIdSeq, lane: lane,
-                start: cl.start, end: Math.max(cl.end, cl.start + 1),
-                name: '片段 ' + (state.segments.length + 1), notes: []
-            };
-            for (var it = 0; it < cl.items.length; it++) {
-                var oi = cl.items[it];
-                ns.notes.push({
-                    rel: oi.tick - ns.start,
-                    layer: isFinite(oi.layer) ? oi.layer : 0,
-                    instrument: oi.instrument, key: oi.key,
-                    velocity: isFinite(oi.velocity) ? oi.velocity : 100,
-                    pan: isFinite(oi.pan) ? oi.pan : 100, pitch: oi.pitch || 0
-                });
+            for (var c = 0; c < clusters.length; c++) {
+                var cl = clusters[c];
+                var ns = {
+                    id: ++state._segmentIdSeq, lane: ownerIdx,
+                    start: cl.start, end: Math.max(cl.end, cl.start + 1),
+                    name: '片段 ' + (state.segments.length + 1), notes: []
+                };
+                for (var it = 0; it < cl.items.length; it++) pushSegmentNote(ns, cl.items[it]);
+                state.segments.push(ns);
             }
-            state.segments.push(ns);
         }
     }
 
@@ -283,7 +221,11 @@
     // 静音 / 非独奏 lane: 不修改音符力度, 而是静音该 lane 覆盖的 N 个 NBS 轨道
     function segmentCompose() {
         segmentEnsureLanes();
+        if (N.segmentNormalizeLanes) N.segmentNormalizeLanes();
         ensureLayerUids();
+        var ownedLayersForLane = function(laneObj, li) {
+            return N.segmentLaneOwnedLayers ? N.segmentLaneOwnedLayers(laneObj, li) : [];
+        };
         var lanes = state.segmentLanes;
         var anySolo = false;
         for (var a = 0; a < lanes.length; a++) if (lanes[a].solo) anySolo = true;
@@ -296,6 +238,7 @@
         var layerChannelOut = null;   // 片段合成后的 layer -> MIDI 通道 (自动分轨工程用)
         var composeLayerMap = {};     // 原始 layer -> 合成后的 layer (声部映射同步用)
         var layerOwner = {};          // 合成后的 layer -> 片段轨道下标 (新增层沿用轨道配置)
+        var occupiedLayers = {};      // 已分配的全局层号, 避免不同轨道抢占同一层
         var laneLayerRanges = [];     // 片段轨道下标 -> 该轨道对应的 NBS 轨道号列表
         var laneRelMaps = [];         // 片段轨道下标 -> { 相对层: 合成后的全局层 }
         for (var li = 0; li < lanes.length; li++) {
@@ -315,12 +258,55 @@
                 }
             }
             var rels = Object.keys(used).map(Number).sort(function(x, y) { return x - y; });
-            var rangeStart = base;
+            // 新归属模型: 轨道拥有的一整组连续 NBS 层就是合成目标, 不再压缩或重新编号
+            var owned = ownedLayersForLane(lane, li);
             var map = {};
-            for (var r = 0; r < rels.length; r++) {
-                map[rels[r]] = base + r;
-                composeLayerMap[rels[r]] = base + r;
-                layerOwner[base + r] = li;
+            var assigned = [];
+            var maxAssigned = base - 1;
+            if (owned.length) {
+                assigned = owned.slice().sort(function(x, y) { return x - y; });
+                var ownedSet = {};
+                for (var oi2 = 0; oi2 < assigned.length; oi2++) {
+                    ownedSet[assigned[oi2]] = true;
+                    occupiedLayers[assigned[oi2]] = true;
+                    layerOwner[assigned[oi2]] = li;
+                    if (assigned[oi2] > maxAssigned) maxAssigned = assigned[oi2];
+                }
+                // 片段音符层若在拥有层内直接保留; 余下 (如新轨道钢琴窗默认层) 按顺序映射到拥有层
+                var remRels = [];
+                var usedOwned = {};
+                for (var r0 = 0; r0 < rels.length; r0++) {
+                    if (ownedSet[rels[r0]]) {
+                        map[rels[r0]] = rels[r0];
+                        usedOwned[rels[r0]] = true;
+                    } else {
+                        remRels.push(rels[r0]);
+                    }
+                }
+                var remOwned = [];
+                for (var oi3 = 0; oi3 < assigned.length; oi3++) {
+                    if (!usedOwned[assigned[oi3]]) remOwned.push(assigned[oi3]);
+                }
+                if (!remOwned.length) remOwned = assigned.slice();
+                for (var rr = 0; rr < remRels.length; rr++) {
+                    map[remRels[rr]] = remOwned[Math.min(rr, remOwned.length - 1)];
+                }
+                for (var mr = 0; mr < rels.length; mr++) composeLayerMap[rels[mr]] = map[rels[mr]];
+            } else {
+                // 兼容旧数据: 没有归属层的轨道按原逻辑分配
+                for (var r = 0; r < rels.length; r++) {
+                    var target = rels[r];
+                    if (target < base || occupiedLayers[target]) {
+                        target = base;
+                        while (occupiedLayers[target]) target++;
+                    }
+                    occupiedLayers[target] = true;
+                    map[rels[r]] = target;
+                    composeLayerMap[rels[r]] = target;
+                    layerOwner[target] = li;
+                    assigned.push(target);
+                    if (target > maxAssigned) maxAssigned = target;
+                }
             }
             // 记录本轨合成后的新 layer 归属, 再次进入片段模式时按通道归位
             if (lane.layerChannels) {
@@ -337,9 +323,16 @@
                     if (map.hasOwnProperty(rk)) layerChannelOut[map[rk]] = lane.channel;
                 }
             }
-            // 按音轨分组生成的轨道: layer 重排后同步 layerKey, 否则再次进入片段模式时无法归位
-            if (lane.layerKey !== undefined && map[lane.layerKey] !== undefined) {
-                lane.layerKey = map[lane.layerKey];
+            // 旧数据兼容: 没有显式归属层的轨道, 缝合后补记层归属
+            if (!owned.length) {
+            var laneHasKeys = false;
+            if (lane.layerKey !== undefined && lane.layerKey !== null) {
+                if (map[lane.layerKey] !== undefined) {
+                    lane.layerKey = map[lane.layerKey];
+                    laneHasKeys = true;
+                } else {
+                    delete lane.layerKey;
+                }
             }
             // 合并轨道: 层集合与层->通道映射同步重排
             if (Array.isArray(lane.layerKeys)) {
@@ -347,7 +340,40 @@
                 for (var qk = 0; qk < lane.layerKeys.length; qk++) {
                     if (map[lane.layerKeys[qk]] !== undefined) newKeys.push(map[lane.layerKeys[qk]]);
                 }
-                lane.layerKeys = newKeys;
+                if (newKeys.length) {
+                    lane.layerKeys = newKeys;
+                    laneHasKeys = true;
+                } else {
+                    delete lane.layerKeys;
+                }
+            }
+            // 手动新增/粘贴生成的轨道没有任何层归属标记: 缝合后记录实际分到的层,
+            // 下次进入片段模式时音符才能按层回到自己的片段, 而不是落进第一个时间窗重叠的片段
+            if (!laneHasKeys && assigned.length) {
+                var ownKeys = assigned.slice().sort(function(x, y) { return x - y; });
+                lane.layerKey = ownKeys[0];
+                if (ownKeys.length > 1) lane.layerKeys = ownKeys;
+            } else if (laneHasKeys && assigned.length) {
+                // 同一轨道上新增了层归属之外的层 (如 NBS 端新增层后落入兜底归位): 并入本轨道的层集合
+                var keySet = {};
+                if (Array.isArray(lane.layerKeys)) {
+                    for (var ki = 0; ki < lane.layerKeys.length; ki++) keySet[lane.layerKeys[ki]] = true;
+                } else if (lane.layerKey !== undefined && lane.layerKey !== null) {
+                    keySet[lane.layerKey] = true;
+                }
+                var addedKey = false;
+                for (var ai = 0; ai < assigned.length; ai++) {
+                    if (!keySet[assigned[ai]]) {
+                        keySet[assigned[ai]] = true;
+                        addedKey = true;
+                    }
+                }
+                if (addedKey) {
+                    var mergedKeys = Object.keys(keySet).map(Number).sort(function(x, y) { return x - y; });
+                    lane.layerKeys = mergedKeys;
+                    lane.layerKey = mergedKeys[0];
+                }
+            }
             }
             if (lane.layerChannels) {
                 var newChannels = {};
@@ -367,7 +393,7 @@
                     var vel = isFinite(nn.velocity) ? nn.velocity : 100;
                     // 轨道音量不烘焙进力度: 统一写 NBS 轨道 volume, 保证可逆且与轨道栏同步
                     var lid = map[relLayer];
-                    if (lid === undefined) lid = base;
+                    if (lid === undefined) lid = owned.length ? owned[0] : base;
                     var ntick = Math.max(0, Math.floor(seg.start + (nn.rel || 0)));
                     var noteKey = ntick + ':' + lid;
                     if (outMap[noteKey] === undefined) outOrder.push(noteKey);
@@ -376,16 +402,14 @@
                         tick: ntick,
                         layer: lid, instrument: nn.instrument, key: nn.key,
                         velocity: vel,
-                        pan: isFinite(nn.pan) ? nn.pan : 100,
+                        pan: isFinite(nn.pan) ? nn.pan : 50,
                         pitch: nn.pitch || 0
                     };
                 }
             }
-            var laneRange = [];
-            for (var rl = 0; rl < rels.length; rl++) laneRange.push(rangeStart + rl);
-            laneLayerRanges[li] = laneRange;
+            laneLayerRanges[li] = assigned.slice().sort(function(x, y) { return x - y; });
             laneRelMaps[li] = map;
-            base += rels.length;
+            base = Math.max(base, maxAssigned + 1);
         }
         var out = outOrder.map(function(k) { return outMap[k]; });
         state.notes = out;
@@ -521,6 +545,9 @@
         var layers = (state.song && Array.isArray(state.song.layers)) ? state.song.layers : null;
         var NBS_MAX_LAYERS = 65535;
         if (!lane || !layers) return { ok: true, added: 0, keys: [] };
+        // 新归属模型: 轨道已有的层集合固定, 音符层差异交给 compose 映射, 不再偷偷追加新层
+        var ownedNow = N.segmentLaneOwnedLayers ? N.segmentLaneOwnedLayers(lane, laneIdx) : null;
+        if (ownedNow && ownedNow.length) return { ok: true, added: 0, keys: ownedNow };
         var used = segmentLaneLayerUsage(laneIdx);
         var need = used.length;
         if (isFinite(neededHint) && neededHint > need) need = neededHint;
@@ -543,15 +570,20 @@
 
         var base = 0;
         for (var pi = 0; pi < laneIdx; pi++) base += segmentLaneLayerUsage(pi).length;
+        // 保留层号间隔后, 新音符可能落在较高的层号上: 层数组至少要覆盖到最大层号
+        var maxUsedLayer = 0;
+        for (var mu = 0; mu < used.length; mu++) {
+            if (used[mu] > maxUsedLayer) maxUsedLayer = used[mu];
+        }
         var addCount;
         if (hasKeySet) {
             // 层集合用尽: 缺几个就追加几层
             addCount = missing.length;
         } else {
-            // 通道/声部归位的轨道: 保证总层数能承载 base + 本轨所需层数
-            addCount = Math.max(0, base + need - layers.length);
+            // 通道/声部归位的轨道: 保证总层数能承载 base + 本轨所需层数, 或覆盖到最大层号
+            addCount = Math.max(0, base + need - layers.length, maxUsedLayer + 1 - layers.length);
         }
-        var totalNeeded = Math.max(base + need, layers.length + addCount);
+        var totalNeeded = Math.max(base + need, maxUsedLayer + 1, layers.length + addCount);
         addCount = Math.max(addCount, totalNeeded - layers.length);
         if (!addCount) {
             // 已有足够 NBS 层, 仅补记缺失的层 key
@@ -649,52 +681,24 @@
         syncNbsLayerGroups();
     }
 
-    // NBS 模式: 依据片段轨道把 NBS 层分组, 供「标注片段轨道信息」取颜色
-    // 优先用 uid/层归属 (缝合后是准确的当前层号), 片段音符层作为兜底
+    // NBS 模式: 依据片段轨道把 NBS 层分组 (同一轨道的层连续, 不同轨道之间画分割线)
     function syncNbsLayerGroups() {
         if (!state.pianoRoll) return;
+        if (N.segmentNormalizeLanes) N.segmentNormalizeLanes();
         var groups = [];
-        var segs = state.segments || [];
-        var total = state.pianoRoll.trackCount
-            || (state.song && state.song.layers ? state.song.layers.length : 0);
-        if (segs.length > 0 && total > 0) {
-            var laneOfLayer = {};
-            var lanes = state.segmentLanes || [];
-            for (var i = 0; i < lanes.length; i++) {
-                var ln = lanes[i];
-                if (!ln || ln.special) continue;
-                var idxs = N.segmentResolveLayerUids(ln);
-                if (!idxs) {
-                    if (Array.isArray(ln.layerKeys)) idxs = ln.layerKeys.slice();
-                    else if (isFinite(ln.layerKey)) idxs = [ln.layerKey];
-                }
-                if (!idxs || !idxs.length) {
-                    idxs = [];
-                    for (var s = 0; s < segs.length; s++) {
-                        if (segs[s].lane !== i) continue;
-                        var ns = segs[s].notes || [];
-                        for (var j = 0; j < ns.length; j++) {
-                            if (isFinite(ns[j].layer)) idxs.push(ns[j].layer);
-                        }
-                    }
-                }
-                for (var k = 0; k < idxs.length; k++) {
-                    var L = idxs[k];
-                    if (laneOfLayer[L] === undefined) laneOfLayer[L] = i;
-                }
-            }
+        var layers = (state.song && Array.isArray(state.song.layers)) ? state.song.layers : [];
+        var total = layers.length || state.pianoRoll.trackCount || 0;
+        if (total > 0) {
+            var laneOfLayer = N.segmentLayerOwnerMap ? N.segmentLayerOwnerMap() : {};
             var cur = null;
             for (var L2 = 0; L2 < total; L2++) {
                 var lane = laneOfLayer[L2];
-                if (lane === undefined) {
-                    if (cur) cur.to = L2;
-                    continue;
-                }
-                if (!cur || cur.lane !== lane) {
+                if (lane === undefined) { cur = null; continue; }
+                if (cur && cur.lane === lane && cur.to === L2 - 1) {
+                    cur.to = L2;
+                } else {
                     cur = { lane: lane, from: L2, to: L2 };
                     groups.push(cur);
-                } else {
-                    cur.to = L2;
                 }
             }
         }
@@ -707,26 +711,39 @@
         return segmentFollowSongEnd();
     }
 
-    // 手动添加一条片段轨道 (工具栏「添加轨道」按钮):
-    // 不再自动补空轨, 新轨道统一由用户显式添加
-    function segmentAddLane() {
+    // 新建一条 NBS 轨道 + 属于它的片段轨道 (放在最后一个普通片段轨道位置)
+    // 调用方负责 pushUndo / 界面刷新
+    function segmentAppendLaneWithNewTrack() {
         segmentEnsureLanes();
-        var N3 = window.WebNBS;
-        var colors = (N3 && N3.SEG_LANE_COLORS) || ['#4fc3f7'];
-        var ln = {
-            id: state.segmentLanes.length + 1,
-            name: i18nText('轨道') + ' ' + (state.segmentLanes.length + 1),
-            muted: false, solo: false, volume: 100,
-            height: N.SEG_DEFAULT_LANE_H,
-            color: colors[state.segmentLanes.length % colors.length]
-        };
-        state.segmentLanes.push(ln);
+        if (N.segmentNormalizeLanes) N.segmentNormalizeLanes();
+        if (!state.song) state.song = {};
+        if (!Array.isArray(state.song.layers)) state.song.layers = [];
+        var layers = state.song.layers;
+        layers.push({ name: 'Layer ' + (layers.length + 1), volume: 100, stereo: 100, lock: 0 });
+        ensureLayerUids();
+        var newLayer = layers.length - 1;
+        var laneIdx = N.segmentAppendLaneForLayer(newLayer);
         state._segmentsEdited = true;
-        if (state.pianoRoll) state.pianoRoll.setSegmentLanes(state.segmentLanes);
+        if (state.pianoRoll) state.pianoRoll.trackCount = layers.length;
+        if (state.song) state.song.notes = state.notes;
+        if (N.setDocumentNotes) N.setDocumentNotes(state.notes);
+        syncNbsLayerGroups();
+        return laneIdx;
+    }
+
+    // 手动添加一条片段轨道 (工具栏「添加轨道」按钮):
+    // 新片段轨道默认自带一条属于它的新建 NBS 轨道
+    function segmentAddLane() {
+        pushUndo();
+        var laneIdx = segmentAppendLaneWithNewTrack();
+        if (state.pianoRoll) {
+            state.pianoRoll.setSegmentLanes(state.segmentLanes);
+            state.pianoRoll.render();
+        }
+        if (N.updateTrackPanelUI) N.updateTrackPanelUI();
         renderSegmentSidePanel();
-        if (state.pianoRoll) state.pianoRoll.render();
         markDirty();
-        return state.segmentLanes.length - 1;
+        return laneIdx;
     }
 
     function segmentAfterEdit() {
@@ -741,6 +758,69 @@
         markDirty();
     }
 
+    // NBS 轨道跨片段轨道移动时, 把源片段轨道上的片段原样搬到目标片段轨道:
+    //   keepInSource=false: 源轨道只有这一条 NBS 轨道, 整个片段 (起止/名称/音符) 原样迁移;
+    //   keepInSource=true : 源轨道仍有其他 NBS 轨道, 源片段剥出该层音符保留其余,
+    //                       目标轨道得到起止与名称相同的片段副本, 只含被移动层的音符。
+    // 目标轨道已有完全相同起止的片段时合并音符, 避免重叠; movedLayer 为迁移后的新层号。
+    function segmentRelocateLayerSegments(fromLane, toLane, movedLayer, keepInSource) {
+        if (fromLane === toLane || toLane < 0) return false;
+        var segs = state.segments || [];
+        var kept = [];
+        var pending = [];
+        var nextId = state._segmentIdSeq || 0;
+        for (var i = 0; i < segs.length; i++) {
+            var seg = segs[i];
+            if (seg.lane !== fromLane) { kept.push(seg); continue; }
+            if (!keepInSource) {
+                // 整段原样迁移
+                pending.push(seg);
+                continue;
+            }
+            var mine = [], rest = [];
+            var sn = seg.notes || [];
+            for (var j = 0; j < sn.length; j++) {
+                if (sn[j].layer === movedLayer) mine.push(sn[j]);
+                else rest.push(sn[j]);
+            }
+            seg.notes = rest;
+            kept.push(seg);
+            if (mine.length) {
+                pending.push({
+                    id: 0, lane: toLane, start: seg.start, end: seg.end,
+                    name: seg.name, notes: mine
+                });
+            }
+        }
+        for (var p = 0; p < pending.length; p++) {
+            var add = pending[p];
+            var target = null;
+            for (var k = 0; k < kept.length; k++) {
+                var t = kept[k];
+                if (t.lane === toLane && t.start === add.start && t.end === add.end) { target = t; break; }
+            }
+            if (target) {
+                // 合并到已有同区间片段: 按 (rel, layer) 去重
+                var exist = {};
+                for (var e = 0; e < target.notes.length; e++) {
+                    exist[target.notes[e].rel + ':' + target.notes[e].layer] = true;
+                }
+                for (var n = 0; n < add.notes.length; n++) {
+                    var key = add.notes[n].rel + ':' + add.notes[n].layer;
+                    if (!exist[key]) { target.notes.push(add.notes[n]); exist[key] = true; }
+                }
+            } else {
+                add.lane = toLane;
+                if (!add.id) add.id = ++nextId;
+                kept.push(add);
+            }
+        }
+        state._segmentIdSeq = nextId;
+        state.segments = kept;
+        state._segmentsEdited = true;
+        return true;
+    }
+
     // 片段跨轨道移动: 把片段音符重定向到目标轨道已有的 NBS 层 key,
     // 这样缝合成 NBS 时音符会真正落到目标轨道的音轨上 (tick 保持不变)。
     function segmentRetargetNotesToLane(seg, targetLane) {
@@ -748,20 +828,19 @@
         var lanes = state.segmentLanes || [];
         var target = lanes[targetLane];
         if (!target) return;
-        var tkeys = {};
-        var segs = state.segments || [];
-        for (var i = 0; i < segs.length; i++) {
-            if (segs[i].lane !== targetLane || segs[i] === seg) continue;
-            var sn = segs[i].notes || [];
-            for (var j = 0; j < sn.length; j++) {
-                if (isFinite(sn[j].layer)) tkeys[sn[j].layer] = true;
-            }
-        }
-        var tlist = Object.keys(tkeys).map(Number).sort(function(a, b) { return a - b; });
-        // 目标轨道还没有片段音符时, 用它的层归属兜底
+        // 新归属模型: 目标轨道拥有的 NBS 层固定, 片段音符重定向到这些层
+        var tlist = N.segmentLaneOwnedLayers ? N.segmentLaneOwnedLayers(target, targetLane) : [];
         if (!tlist.length) {
-            if (Array.isArray(target.layerKeys)) tlist = target.layerKeys.slice();
-            else if (isFinite(target.layerKey)) tlist = [target.layerKey];
+            var tkeys = {};
+            var segs = state.segments || [];
+            for (var i = 0; i < segs.length; i++) {
+                if (segs[i].lane !== targetLane || segs[i] === seg) continue;
+                var sn = segs[i].notes || [];
+                for (var j = 0; j < sn.length; j++) {
+                    if (isFinite(sn[j].layer)) tkeys[sn[j].layer] = true;
+                }
+            }
+            tlist = Object.keys(tkeys).map(Number).sort(function(a, b) { return a - b; });
         }
         if (!tlist.length) return;
         var skeys = {};
@@ -896,26 +975,44 @@
     function segmentPaste() {
         var clip = state.segmentClipboard;
         if (!clip || !clip.notes) return false;
+        pushUndo();
+        segmentEnsureLanes();
+        if (N.segmentNormalizeLanes) N.segmentNormalizeLanes();
         var at = Math.max(0, Math.floor(clip.start || 0));
         var dur = Math.max(1, clip.duration || 1);
         var lane = Math.min(segmentLaneCount() - 1, (clip.lane || 0) + 1);
         // 粘贴落点跳过 special lane: 特殊轨道不能作为粘贴目标
         while (lane < segmentLaneCount() && (segmentLaneOverlaps(lane, at, at + dur, null) || specialLaneBlocked(lane))) lane++;
         if (lane >= segmentLaneCount()) {
-            state.segmentLanes.push({
-                id: state.segmentLanes.length + 1, muted: false, solo: false,
-                volume: 100, height: SEG_DEFAULT_LANE_H
-            });
+            // 新片段轨道默认自带一条属于它的新建 NBS 轨道
+            lane = segmentAppendLaneWithNewTrack();
         }
-        pushUndo();
         var nid = ++state._segmentIdSeq;
+        // 目标轨道的 NBS 层归属固定: 把复制的音符层重定向到目标轨道的层
+        var targetLaneObj = state.segmentLanes[lane];
+        var targetOwned = (targetLaneObj && N.segmentLaneOwnedLayers) ? N.segmentLaneOwnedLayers(targetLaneObj, lane) : [];
+        var clipLayerSet = {};
+        for (var ci = 0; ci < clip.notes.length; ci++) {
+            var cL = isFinite(clip.notes[ci].layer) ? clip.notes[ci].layer : 0;
+            clipLayerSet[cL] = true;
+        }
+        var clipLayers = Object.keys(clipLayerSet).map(Number).sort(function(a, b) { return a - b; });
+        var pasteLayerMap = {};
+        if (targetOwned.length) {
+            for (var cli = 0; cli < clipLayers.length; cli++) {
+                pasteLayerMap[clipLayers[cli]] = targetOwned[Math.min(cli, targetOwned.length - 1)];
+            }
+        }
         var notes = [];
         for (var i = 0; i < clip.notes.length; i++) {
             var c = clip.notes[i];
+            var origLayer = isFinite(c.layer) ? c.layer : 0;
             notes.push({
-                rel: c.rel || 0, layer: c.layer || 0, instrument: c.instrument,
+                rel: c.rel || 0,
+                layer: pasteLayerMap[origLayer] !== undefined ? pasteLayerMap[origLayer] : origLayer,
+                instrument: c.instrument,
                 key: c.key, velocity: c.velocity,
-                pan: (c.pan === undefined ? 100 : c.pan), pitch: c.pitch || 0
+                pan: (c.pan === undefined ? 50 : c.pan), pitch: c.pitch || 0
             });
         }
         state.segments.push({
@@ -1041,7 +1138,7 @@
             notes.push({
                 id: 'part_' + j, tick: n.rel || 0, layer: map[n.layer || 0] || 0,
                 instrument: n.instrument, key: n.key, velocity: n.velocity,
-                pan: isFinite(n.pan) ? n.pan : 100, pitch: n.pitch || 0
+                pan: isFinite(n.pan) ? n.pan : 50, pitch: n.pitch || 0
             });
         }
         var song = {
@@ -1387,27 +1484,8 @@
         for (var i = 0; i < state.segmentLanes.length; i++) {
             var ln = state.segmentLanes[i];
             if (!ln || ln.special) continue;
-            // 优先用 uid 解析当前层号 (轨道被移动后仍然准确)
-            var idxs = segmentResolveLayerUids(ln);
-            if (!idxs) {
-                var used = {};
-                for (var s = 0; s < segs.length; s++) {
-                    if (segs[s].lane !== i) continue;
-                    var sn = segs[s].notes || [];
-                    for (var n = 0; n < sn.length; n++) {
-                        if (isFinite(sn[n].layer)) used[sn[n].layer] = true;
-                    }
-                }
-                if (Array.isArray(ln.layerKeys)) {
-                    for (var k = 0; k < ln.layerKeys.length; k++) {
-                        if (isFinite(ln.layerKeys[k])) used[ln.layerKeys[k]] = true;
-                    }
-                } else if (isFinite(ln.layerKey)) {
-                    used[ln.layerKey] = true;
-                }
-                idxs = Object.keys(used).map(Number).filter(function(v) { return v >= 0 && v < layers.length; });
-                idxs.sort(function(a, b) { return a - b; });
-            }
+            // 统一按归属辅助函数解析当前层号 (uid → layerKeys → 片段音符)
+            var idxs = N.segmentLaneOwnedLayers ? N.segmentLaneOwnedLayers(ln, i) : [];
             if (!idxs.length) continue;
             var mutedCount = 0, soloCount = 0;
             var vols = [];
@@ -1727,6 +1805,8 @@
     // skipCapture=true: 片段已由调用方 (如「片段分割」) 构建好, 不要再从 state.notes 重新捕获
     function enterSegmentsEditMode(skipCapture) {
         segmentEnsure();
+        // 进入片段模式前先归一化片段轨道与 NBS 轨道的归属关系 (连续、至少一条)
+        if (N.segmentNormalizeLanes) N.segmentNormalizeLanes();
         // 进入片段模式前, 把 NBS 当前音符重新捕获进片段 (NBS 是唯一编辑音符的地方)
         if (!skipCapture) segmentCaptureFromSong();
         // 片段轨道的静音/部分静音/音量与 NBS 轨道真实状态对齐,
@@ -1879,6 +1959,8 @@
     N.segmentAdoptTick = segmentAdoptTick;
     N.segmentAfterEdit = segmentAfterEdit;
     N.segmentAddLane = segmentAddLane;
+    N.segmentAppendLaneWithNewTrack = segmentAppendLaneWithNewTrack;
+    N.segmentRelocateLayerSegments = segmentRelocateLayerSegments;
     N.segmentCommitDrag = segmentCommitDrag;
     N.segmentSplit = segmentSplit;
     N.segmentTrimLeft = segmentTrimLeft;

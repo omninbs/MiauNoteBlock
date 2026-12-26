@@ -193,6 +193,171 @@
         }
     }
 
+    // ============ 颤音 (Vibrato) ============
+    // 在原音符之后按固定间隔生成延续音符, 用 NBS 的 pitch (音分) 字段做上下交替偏移.
+    // opts: { step 每步间隔 tick, depth 偏移音分, length 颤音总长度 tick }
+    function applyVibrato(opts) {
+        opts = opts || {};
+        if (!state.pianoRoll) return;
+        var step = Math.max(1, Math.min(16, parseInt(opts.step, 10) || 1));
+        var depth = Math.max(1, Math.min(100, parseInt(opts.depth, 10) || 40));
+        var length = Math.max(2, Math.min(64, parseInt(opts.length, 10) || 8));
+        var selected = state.pianoRoll.getSelectedNotes();
+        if (!selected || !selected.length) {
+            showSustainFillAlert(i18nText('请先框选至少 1 个音符，再使用颤音。'), i18nText('颤音'));
+            return;
+        }
+
+        pushUndo();
+        var notes = state.pianoRoll.getNotes();
+        var noteMap = {};
+        function mapKey(t, l) { return t + ':' + l; }
+        for (var i = 0; i < notes.length; i++) {
+            noteMap[mapKey(notes[i].tick, notes[i].layer)] = true;
+        }
+
+        var addedCount = 0;
+        for (var s = 0; s < selected.length; s++) {
+            var src = selected[s];
+            // 同一轨道上紧邻的下一个选定音符作为边界, 避免延续音符覆盖到后面的音符
+            var nextTick = Infinity;
+            for (var n2 = 0; n2 < selected.length; n2++) {
+                var other = selected[n2];
+                if (other !== src && other.layer === src.layer && other.tick > src.tick && other.tick < nextTick) {
+                    nextTick = other.tick;
+                }
+            }
+            var limit = Math.min(src.tick + length, nextTick - 1);
+            var basePitch = isFinite(src.pitch) ? src.pitch : 0;
+            var baseVel = src.velocity === undefined ? 100 : src.velocity;
+            var srcPan = isFinite(src.pan) ? src.pan : 50;
+            var idx = 1;
+            for (var t = src.tick + step; t <= limit; t += step, idx++) {
+                var k = mapKey(t, src.layer);
+                if (noteMap[k]) continue;
+                notes.push({
+                    tick: t,
+                    layer: src.layer,
+                    instrument: src.instrument,
+                    key: src.key,
+                    velocity: baseVel,
+                    pan: srcPan,
+                    pitch: basePitch + (idx % 2 === 1 ? depth : -depth)
+                });
+                noteMap[k] = true;
+                addedCount++;
+            }
+        }
+
+        N.setDocumentNotes(notes);
+        buildNoteIndex(state.notes);
+        updateProgressUI();
+        updateNoteCount();
+        state.pianoRoll.render();
+        if (addedCount === 0) {
+            showSustainFillAlert(i18nText('没有添加任何音符 (选中区域后方已被占用)'), i18nText('颤音'));
+        }
+    }
+
+    function showVibratoDialog(anchor) {
+        if (!state.pianoRoll) return;
+        var selected = state.pianoRoll.getSelectedNotes();
+        if (!selected || !selected.length) {
+            showSustainFillAlert(i18nText('请先框选至少 1 个音符，再使用颤音。'), i18nText('颤音'));
+            return;
+        }
+        var existing = $('vibrato-popup');
+        if (existing) existing.remove();
+
+        var html = '<div class="popup active" id="vibrato-popup">'
+            + '<div class="popup-content">'
+            + '<div class="settings-header">'
+            + '<i class="fa-solid fa-wave-square"></i>'
+            + '<h4>颤音</h4>'
+            + '<button class="settings-close-btn" id="vibrato-close-x" title="关闭">&times;</button>'
+            + '</div>'
+            + '<div class="settings-body dlg-body">'
+            + '<div class="dlg-hint"><i class="fa-solid fa-circle-info"></i>'
+            + '<span>已选择 ' + selected.length + ' 个音符 · 在原音符后生成音高上下交替的延续音符</span></div>'
+            + '<div class="dlg-field">'
+            + '<span class="dlg-label">颤音间隔</span>'
+            + '<div class="dlg-slider-row">'
+            + '<input type="range" id="vibrato-step" class="dlg-slider" min="1" max="8" step="1" value="1">'
+            + '<span class="dlg-slider-value" id="vibrato-step-value">1 tick</span>'
+            + '</div>'
+            + '</div>'
+            + '<div class="dlg-field">'
+            + '<span class="dlg-label">颤音深度</span>'
+            + '<div class="dlg-slider-row">'
+            + '<input type="range" id="vibrato-depth" class="dlg-slider" min="5" max="100" step="5" value="40">'
+            + '<span class="dlg-slider-value" id="vibrato-depth-value">±40</span>'
+            + '</div>'
+            + '</div>'
+            + '<div class="dlg-field">'
+            + '<span class="dlg-label">颤音长度</span>'
+            + '<div class="dlg-slider-row">'
+            + '<input type="range" id="vibrato-length" class="dlg-slider" min="2" max="32" step="1" value="8">'
+            + '<span class="dlg-slider-value" id="vibrato-length-value">8 tick</span>'
+            + '</div>'
+            + '<span class="dlg-footnote">每间隔生成一个音符，音高在 +深度 / -深度 之间交替 (单位: 音分)</span>'
+            + '</div>'
+            + '</div>'
+            + '<div class="popup-actions">'
+            + '<button class="popup-btn popup-btn-cancel" id="vibrato-cancel-btn">取消</button>'
+            + '<button class="popup-btn popup-btn-primary" id="vibrato-ok-btn">应用</button>'
+            + '</div>'
+            + '</div></div>';
+
+        var wrapper = document.createElement('div');
+        wrapper.innerHTML = html;
+        document.body.appendChild(wrapper);
+        if (anchor && N.floatPopupContent) N.floatPopupContent(wrapper, anchor);
+
+        var stepEl = wrapper.querySelector('#vibrato-step');
+        var depthEl = wrapper.querySelector('#vibrato-depth');
+        var lengthEl = wrapper.querySelector('#vibrato-length');
+        var stepVal = wrapper.querySelector('#vibrato-step-value');
+        var depthVal = wrapper.querySelector('#vibrato-depth-value');
+        var lengthVal = wrapper.querySelector('#vibrato-length-value');
+        function sync() {
+            stepVal.textContent = stepEl.value + ' tick';
+            depthVal.textContent = '±' + depthEl.value;
+            lengthVal.textContent = lengthEl.value + ' tick';
+        }
+        stepEl.addEventListener('input', sync);
+        depthEl.addEventListener('input', sync);
+        lengthEl.addEventListener('input', sync);
+
+        function close() {
+            var p = $('vibrato-popup');
+            if (p) p.remove();
+        }
+        wrapper.querySelector('#vibrato-close-x').addEventListener('click', close);
+        wrapper.querySelector('#vibrato-cancel-btn').addEventListener('click', close);
+        wrapper.querySelector('#vibrato-ok-btn').addEventListener('click', function() {
+            applyVibrato({
+                step: parseInt(stepEl.value, 10),
+                depth: parseInt(depthEl.value, 10),
+                length: parseInt(lengthEl.value, 10)
+            });
+            close();
+        });
+        wrapper.addEventListener('click', function(e) {
+            if (e.target === wrapper || e.target === wrapper.firstElementChild) close();
+        });
+        sync();
+    }
+
+    // 音符效果快捷键入口: 选中音符后按 Ctrl+Shift+1..5 可直接打开对应效果弹窗
+    function runNoteEffectShortcut(key) {
+        if (!state.pianoRoll) return;
+        if (key === 'sustain-fill' && N.showSustainFillDialog) N.showSustainFillDialog();
+        else if (key === 'clear-sustain' && N.showClearSustainDialog) N.showClearSustainDialog();
+        else if (key === 'pitch-shift' && N.showPitchShiftDialog) N.showPitchShiftDialog();
+        else if (key === 'arpeggio-tracks' && N.showArpeggioTracksDialog) N.showArpeggioTracksDialog();
+        else if (key === 'vibrato') showVibratoDialog();
+    }
+
     // ============ 清除延音 ============
     function showClearSustainDialog(anchor) {
         if (!state.pianoRoll) return;
@@ -1294,6 +1459,9 @@
     N.applyClearSustain = applyClearSustain;
     N.showArpeggioTracksDialog = showArpeggioTracksDialog;
     N.applyArpeggioTracks = applyArpeggioTracks;
+    N.applyVibrato = applyVibrato;
+    N.showVibratoDialog = showVibratoDialog;
+    N.runNoteEffectShortcut = runNoteEffectShortcut;
     N.ensureLayerCount = ensureLayerCount;
     N.applyTransposeToOctaveRange = applyTransposeToOctaveRange;
     N.showRangeProcessDialog = showRangeProcessDialog;

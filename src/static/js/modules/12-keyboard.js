@@ -1200,9 +1200,14 @@
             } else if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
                 e.preventDefault();
                 performRedo();
-            } else if ((e.ctrlKey || e.metaKey) && e.key === 's' && e.shiftKey) {
+            } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && /^Digit[1-5]$/.test(e.code || '')) {
                 e.preventDefault();
-                tabSaveAll();
+                var effectKey = {
+                    Digit1: 'sustain-fill', Digit2: 'clear-sustain',
+                    Digit3: 'pitch-shift', Digit4: 'arpeggio-tracks', Digit5: 'vibrato'
+                }[e.code];
+                if (effectKey && N.runNoteEffectShortcut) N.runNoteEffectShortcut(effectKey);
+            } else if ((e.ctrlKey || e.metaKey) && e.key === 's' && e.shiftKey) {
             } else if ((e.ctrlKey || e.metaKey) && e.key === 's') {
                 e.preventDefault();
                 handleSave();

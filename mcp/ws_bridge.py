@@ -23,6 +23,12 @@ from urllib.parse import urlsplit
 
 _WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 _MAX_FRAME = 96 * 1024 * 1024
+# 页面每 10 秒发一次应用层 ping; 超过该秒数没有任何帧就认为连接已死并清理
+_IDLE_TIMEOUT = 120.0
+# 超过该秒数没有收到任何帧的连接不再作为命令目标 (避免把命令发给半开连接)
+_FRESH_WINDOW = 90.0
+# 本机 MCP 进程间代理命令的请求体上限
+_MAX_PROXY_BODY = 16 * 1024 * 1024
 _LOOPBACK_HOSTS = ('localhost', '127.0.0.1', '::1')
 # 官方 webnbs 部署默认允许: 页面内置的“连接本地 MCP”按钮从这些来源发起连接
 _OFFICIAL_ORIGINS = ('https://www.webnbs.com', 'https://webnbs.com')
@@ -151,7 +157,10 @@ class _Connection:
             info = msg.get('info')
             if isinstance(info, dict):
                 self.info = info
-            await self.send_json({'type': 'welcome', 'version': self.hub.version})
+            await self.send_json({
+                'type': 'welcome', 'version': self.hub.version,
+                'serverId': self.hub.server_id, 'pid': os.getpid(),
+            })
         elif kind == 'result':
             cmd_id = str(msg.get('id') or '')
             fut = self.pending.pop(cmd_id, None)
@@ -168,7 +177,13 @@ class _Connection:
         frag_opcode = None
         try:
             while self.alive:
-                fin, opcode, payload = await _read_frame(self.reader)
+                try:
+                    fin, opcode, payload = await asyncio.wait_for(
+                        _read_frame(self.reader), timeout=_IDLE_TIMEOUT)
+                except asyncio.TimeoutError:
+                    await self.close(1001, 'idle timeout')
+                    break
+                self.last_seen = time.time()
                 if opcode == 0x8:  # close
                     await self.close(1000, '')
                     break
@@ -227,6 +242,7 @@ class WsHub:
         self.allow_any_origin = False
         self.token = token or ''
         self.version = version
+        self.server_id = uuid.uuid4().hex[:12]
         self.connections = []
         self._server = None
 
@@ -256,7 +272,7 @@ class WsHub:
             if not chunk:
                 return None
             data += chunk
-        head, _, _ = data.partition(b'\r\n\r\n')
+        head, _, rest = data.partition(b'\r\n\r\n')
         lines = head.decode('latin-1').split('\r\n')
         if not lines or len(lines[0].split(' ')) < 3:
             writer.write(b'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
@@ -269,13 +285,9 @@ class WsHub:
                 headers[key.strip().lower()] = value.strip()
         key = headers.get('sec-websocket-key')
         if headers.get('upgrade', '').lower() != 'websocket' or not key:
-            # 普通 HTTP 请求: 仅提供执行器脚本, 方便控制台一行 loader 注入页面
-            if lines[0].split(' ')[0] == 'GET':
-                await self._serve_http(lines[0].split(' ')[1], writer)
-            else:
-                writer.write(b'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
-                await writer.drain()
-                writer.close()
+            # 普通 HTTP 请求: 提供执行器脚本, 以及本机 MCP 进程间共享页面连接的代理端点
+            parts = lines[0].split(' ')
+            await self._serve_http(parts[0], parts[1], headers, rest, reader, writer)
             return None
         origin = headers.get('origin', '')
         if not _origin_allowed(origin, self.allow_origins, self.allow_any_origin):
@@ -292,33 +304,75 @@ class WsHub:
         await writer.drain()
         return origin
 
-    async def _serve_http(self, path, writer):
-        """Answer GET /bridge.js with the executor source and CORS headers; 404 otherwise."""
-        route = path.split('?', 1)[0]
-        if route != '/bridge.js':
-            writer.write(b'HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
-            await writer.drain()
-            writer.close()
-            return
-        try:
-            with open(bridge_executor_path(), 'r', encoding='utf-8') as handle:
-                body = handle.read().encode('utf-8')
-        except Exception:
-            writer.write(b'HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n')
-            await writer.drain()
-            writer.close()
-            return
+    async def _write_http(self, writer, status, content_type, body):
+        reason = {200: 'OK', 400: 'Bad Request', 404: 'Not Found', 413: 'Payload Too Large',
+                  500: 'Internal Server Error'}.get(status, 'OK')
         head = (
-            'HTTP/1.1 200 OK\r\n'
-            'Content-Type: application/javascript; charset=utf-8\r\n'
+            'HTTP/1.1 %d %s\r\n'
+            'Content-Type: %s\r\n'
             'Access-Control-Allow-Origin: *\r\n'
             'Cache-Control: no-store\r\n'
             'Content-Length: %d\r\n'
-            'Connection: close\r\n\r\n' % len(body)
+            'Connection: close\r\n\r\n' % (status, reason, content_type, len(body))
         ).encode('latin-1')
         writer.write(head + body)
         await writer.drain()
         writer.close()
+
+    async def _serve_http(self, method, path, headers, rest, reader, writer):
+        """Serve /bridge.js, /mcp/status and /mcp/command for local MCP processes."""
+        route = path.split('?', 1)[0]
+        if method == 'GET' and route == '/bridge.js':
+            try:
+                with open(bridge_executor_path(), 'r', encoding='utf-8') as handle:
+                    body = handle.read().encode('utf-8')
+            except Exception:
+                await self._write_http(writer, 500, 'text/plain; charset=utf-8', b'cannot read executor')
+                return
+            await self._write_http(writer, 200, 'application/javascript; charset=utf-8', body)
+            return
+        if method == 'GET' and route == '/mcp/status':
+            body = json.dumps(self.status(), ensure_ascii=False).encode('utf-8')
+            await self._write_http(writer, 200, 'application/json; charset=utf-8', body)
+            return
+        if method == 'POST' and route == '/mcp/command':
+            try:
+                length = int(headers.get('content-length') or 0)
+            except ValueError:
+                length = 0
+            if length < 0 or length > _MAX_PROXY_BODY:
+                await self._write_http(writer, 413, 'application/json; charset=utf-8',
+                                       b'{"ok":false,"error":"request body too large"}')
+                return
+            body = rest
+            while len(body) < length:
+                chunk = await reader.read(min(65536, length - len(body)))
+                if not chunk:
+                    break
+                body += chunk
+            try:
+                req = json.loads(body.decode('utf-8'))
+                command = str(req.get('command') or '').strip()
+                args = req.get('args')
+                if args is None:
+                    args = {}
+                if not command:
+                    raise ValueError('command required')
+                if not isinstance(args, dict):
+                    raise ValueError('args must be an object')
+                try:
+                    timeout = float(req.get('timeout') or 30)
+                except (TypeError, ValueError):
+                    timeout = 30.0
+                timeout = max(1.0, min(600.0, timeout))
+                result = await self.execute(command, args, timeout=timeout)
+                payload = json.dumps({'ok': True, 'result': result}, ensure_ascii=False).encode('utf-8')
+                await self._write_http(writer, 200, 'application/json; charset=utf-8', payload)
+            except Exception as exc:
+                payload = json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False).encode('utf-8')
+                await self._write_http(writer, 200, 'application/json; charset=utf-8', payload)
+            return
+        await self._write_http(writer, 404, 'text/plain; charset=utf-8', b'not found')
 
     async def _handle(self, reader, writer):
         try:
@@ -339,7 +393,9 @@ class WsHub:
                 pass
 
     def _pick(self):
-        live = [c for c in self.connections if c.alive and c.authorized]
+        now = time.time()
+        live = [c for c in self.connections
+                if c.alive and c.authorized and (now - c.last_seen) < _FRESH_WINDOW]
         if not live:
             return None
         return max(live, key=lambda c: c.last_seen)
@@ -349,52 +405,66 @@ class WsHub:
 
     def status(self):
         now = time.time()
+        fresh = [c for c in self.connections
+                 if c.alive and c.authorized and (now - c.last_seen) < _FRESH_WINDOW]
         return {
             'listening': self._server is not None,
             'host': self.host,
             'port': self.port,
+            'serverId': self.server_id,
+            'pid': os.getpid(),
             'tokenRequired': bool(self.token),
             'allowOrigins': list(self.allow_origins),
             'allowAnyOrigin': self.allow_any_origin,
-            'connected': len([c for c in self.connections if c.alive and c.authorized]),
+            'connected': len(fresh),
             'connections': [
                 {
                     'origin': c.origin,
                     'authorized': c.authorized,
                     'info': c.info,
                     'lastSeenSeconds': round(now - c.last_seen, 1),
+                    'stale': (now - c.last_seen) >= _FRESH_WINDOW,
                 }
                 for c in self.connections
             ],
         }
 
     async def execute(self, command, args, timeout=30):
-        conn = self._pick()
-        if conn is None:
-            hint = (
-                'no editor page connected to the local MCP bridge at ws://%s:%s. '
-                'Open the editor in a browser, open Settings and click "Connect local MCP" '
-                '(or run get_bridge_snippet), then retry. Check bridge_status for the listener state.'
-                % (self.host, self.port)
-            )
-            raise RuntimeError(hint)
-        cmd_id = uuid.uuid4().hex
-        fut = asyncio.get_running_loop().create_future()
-        conn.pending[cmd_id] = fut
-        try:
-            await conn.send_json({'type': 'cmd', 'id': cmd_id, 'command': command, 'args': args})
-        except Exception as exc:
-            conn.pending.pop(cmd_id, None)
-            raise RuntimeError('failed to send command to editor: %s' % exc)
-        try:
-            return await asyncio.wait_for(fut, timeout=timeout)
-        except asyncio.TimeoutError:
-            conn.pending.pop(cmd_id, None)
-            raise RuntimeError(
-                'timeout after %ss waiting for the editor page to answer %r; '
-                'a long render or a blocked page can cause this, retry with a smaller range or higher timeout'
-                % (timeout, command)
-            )
-        except asyncio.CancelledError:
-            conn.pending.pop(cmd_id, None)
-            raise
+        tried = set()
+        last_send_error = None
+        while True:
+            conn = self._pick()
+            if conn is None or id(conn) in tried:
+                break
+            tried.add(id(conn))
+            cmd_id = uuid.uuid4().hex
+            fut = asyncio.get_running_loop().create_future()
+            conn.pending[cmd_id] = fut
+            try:
+                await conn.send_json({'type': 'cmd', 'id': cmd_id, 'command': command, 'args': args})
+            except Exception as exc:
+                conn.pending.pop(cmd_id, None)
+                conn.alive = False
+                last_send_error = exc
+                continue
+            try:
+                return await asyncio.wait_for(fut, timeout=timeout)
+            except asyncio.TimeoutError:
+                conn.pending.pop(cmd_id, None)
+                raise RuntimeError(
+                    'timeout after %ss waiting for the editor page to answer %r; '
+                    'a long render or a blocked page can cause this, retry with a smaller range or higher timeout'
+                    % (timeout, command)
+                )
+            except asyncio.CancelledError:
+                conn.pending.pop(cmd_id, None)
+                raise
+        if last_send_error is not None:
+            raise RuntimeError('failed to send command to editor: %s' % last_send_error)
+        hint = (
+            'no editor page connected to the local MCP bridge at ws://%s:%s. '
+            'Open the editor in a browser, open Settings and click "Connect local MCP" '
+            '(or run get_bridge_snippet), then retry. Check bridge_status for the listener state.'
+            % (self.host, self.port)
+        )
+        raise RuntimeError(hint)

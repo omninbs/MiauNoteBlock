@@ -148,6 +148,20 @@
         '只看当前乐器': 'Hanya instrumen saat ini', '显示所有乐器': 'Tampilkan semua instrumen'
     });
 
+    // 自动音域转换模式 (所有钢琴卷帘共用)
+    Object.assign(UI_TEXT['en-US'], {
+        '自动音域转换': 'Auto range conversion',
+        '自动音域转换：超出 Minecraft 标准音域时自动切换音色并调整音高': 'Auto range conversion: switch timbre and adjust pitch automatically when outside the Minecraft standard range'
+    });
+    Object.assign(UI_TEXT['pt-BR'], {
+        '自动音域转换': 'Conversão automática de faixa',
+        '自动音域转换：超出 Minecraft 标准音域时自动切换音色并调整音高': 'Conversão automática de faixa: troca o timbre e ajusta a altura automaticamente fora da faixa padrão do Minecraft'
+    });
+    Object.assign(UI_TEXT['id-ID'], {
+        '自动音域转换': 'Konversi rentang otomatis',
+        '自动音域转换：超出 Minecraft 标准音域时自动切换音色并调整音高': 'Konversi rentang otomatis: ganti timbre dan sesuaikan nada secara otomatis di luar rentang standar Minecraft'
+    });
+
     // 其它语言的词条必须等 addLocale 建好字典后再补, 否则会静默丢失
 
 
@@ -503,6 +517,30 @@
     });
     Object.assign(UI_TEXT['fr-FR'], {
         '只看当前乐器': 'Instrument actuel uniquement', '显示所有乐器': 'Afficher tous les instruments'
+    });
+    Object.assign(UI_TEXT['ja-JP'], {
+        '自动音域转换': '自動音域変換',
+        '自动音域转换：超出 Minecraft 标准音域时自动切换音色并调整音高': '自動音域変換：Minecraft 標準音域を超えると音色を切り替えて音高を自動調整します'
+    });
+    Object.assign(UI_TEXT['ko-KR'], {
+        '自动音域转换': '자동 음역 변환',
+        '自动音域转换：超出 Minecraft 标准音域时自动切换音色并调整音高': '자동 음역 변환: Minecraft 표준 음역을 벗어나면 음색을 바꾸고 음높이를 자동으로 조정합니다'
+    });
+    Object.assign(UI_TEXT['es-ES'], {
+        '自动音域转换': 'Conversión automática de rango',
+        '自动音域转换：超出 Minecraft 标准音域时自动切换音色并调整音高': 'Conversión automática de rango: cambia el timbre y ajusta la altura automáticamente fuera del rango estándar de Minecraft'
+    });
+    Object.assign(UI_TEXT['ru-RU'], {
+        '自动音域转换': 'Автопреобразование диапазона',
+        '自动音域转换：超出 Minecraft 标准音域时自动切换音色并调整音高': 'Автопреобразование диапазона: автоматически меняет тембр и корректирует высоту за пределами стандартного диапазона Minecraft'
+    });
+    Object.assign(UI_TEXT['de-DE'], {
+        '自动音域转换': 'Automatische Tonbereichsumwandlung',
+        '自动音域转换：超出 Minecraft 标准音域时自动切换音色并调整音高': 'Automatische Tonbereichsumwandlung: wechselt Timbre und passt die Tonhöhe außerhalb des Minecraft-Standardbereichs automatisch an'
+    });
+    Object.assign(UI_TEXT['fr-FR'], {
+        '自动音域转换': 'Conversion automatique de plage',
+        '自动音域转换：超出 Minecraft 标准音域时自动切换音色并调整音高': 'Conversion automatique de plage : change le timbre et ajuste la hauteur automatiquement hors de la plage standard de Minecraft'
     });
 
     // 设置 → 显示 → 音符显示 → 音符纹理 (Vue 卡片选择器)
@@ -5144,47 +5182,65 @@
         'en-US': {
             '服务地址': 'Server address', '最近调用': 'Last call', '最近调用失败': 'Last call failed',
             '等待 AI 调用': 'Waiting for AI calls', '连接后等待 AI 调用': 'Waiting for AI calls after connecting',
-            '已响应 AI 调用': 'AI calls answered'
+            '已响应 AI 调用': 'AI calls answered',
+            '服务实例': 'Server instance', 'HTTP 桥接': 'HTTP bridge', '已连接': 'Connected',
+            '连接已断开，正在重连…': 'Disconnected, reconnecting…'
         },
         'pt-BR': {
             '服务地址': 'Endereço do servidor', '最近调用': 'Última chamada', '最近调用失败': 'Última chamada falhou',
             '等待 AI 调用': 'Aguardando chamadas da IA', '连接后等待 AI 调用': 'Aguardando chamadas da IA após conectar',
-            '已响应 AI 调用': 'Chamadas da IA respondidas'
+            '已响应 AI 调用': 'Chamadas da IA respondidas',
+            '服务实例': 'Instância do servidor', 'HTTP 桥接': 'Ponte HTTP', '已连接': 'Conectado',
+            '连接已断开，正在重连…': 'Desconectado, reconectando…'
         },
         'id-ID': {
             '服务地址': 'Alamat server', '最近调用': 'Panggilan terakhir', '最近调用失败': 'Panggilan terakhir gagal',
             '等待 AI 调用': 'Menunggu panggilan AI', '连接后等待 AI 调用': 'Menunggu panggilan AI setelah terhubung',
-            '已响应 AI 调用': 'Panggilan AI dijawab'
+            '已响应 AI 调用': 'Panggilan AI dijawab',
+            '服务实例': 'Instans server', 'HTTP 桥接': 'Jembatan HTTP', '已连接': 'Terhubung',
+            '连接已断开，正在重连…': 'Terputus, menyambung ulang…'
         },
         'ja-JP': {
             '服务地址': 'サーバーアドレス', '最近调用': '最後の呼び出し', '最近调用失败': '最後の呼び出しに失敗',
             '等待 AI 调用': 'AI からの呼び出しを待機中', '连接后等待 AI 调用': '接続後、AI からの呼び出しを待機',
-            '已响应 AI 调用': '応答した AI 呼び出し'
+            '已响应 AI 调用': '応答した AI 呼び出し',
+            '服务实例': 'サーバーインスタンス', 'HTTP 桥接': 'HTTP ブリッジ', '已连接': '接続済み',
+            '连接已断开，正在重连…': '切断されました。再接続中…'
         },
         'ko-KR': {
             '服务地址': '서버 주소', '最近调用': '마지막 호출', '最近调用失败': '마지막 호출 실패',
             '等待 AI 调用': 'AI 호출 대기 중', '连接后等待 AI 调用': '연결 후 AI 호출 대기',
-            '已响应 AI 调用': '응답한 AI 호출'
+            '已响应 AI 调用': '응답한 AI 호출',
+            '服务实例': '서버 인스턴스', 'HTTP 桥接': 'HTTP 브리지', '已连接': '연결됨',
+            '连接已断开，正在重连…': '연결이 끊어졌습니다. 다시 연결 중…'
         },
         'es-ES': {
             '服务地址': 'Dirección del servidor', '最近调用': 'Última llamada', '最近调用失败': 'Falló la última llamada',
             '等待 AI 调用': 'Esperando llamadas de la IA', '连接后等待 AI 调用': 'Esperando llamadas de la IA tras conectar',
-            '已响应 AI 调用': 'Llamadas de la IA respondidas'
+            '已响应 AI 调用': 'Llamadas de la IA respondidas',
+            '服务实例': 'Instancia del servidor', 'HTTP 桥接': 'Puente HTTP', '已连接': 'Conectado',
+            '连接已断开，正在重连…': 'Desconectado, reconectando…'
         },
         'ru-RU': {
             '服务地址': 'Адрес сервера', '最近调用': 'Последний вызов', '最近调用失败': 'Последний вызов не удался',
             '等待 AI 调用': 'Ожидание вызовов ИИ', '连接后等待 AI 调用': 'Ожидание вызовов ИИ после подключения',
-            '已响应 AI 调用': 'Отвечено вызовов ИИ'
+            '已响应 AI 调用': 'Отвечено вызовов ИИ',
+            '服务实例': 'Экземпляр сервера', 'HTTP 桥接': 'HTTP-мост', '已连接': 'Подключено',
+            '连接已断开，正在重连…': 'Соединение потеряно, переподключение…'
         },
         'de-DE': {
             '服务地址': 'Serveradresse', '最近调用': 'Letzter Aufruf', '最近调用失败': 'Letzter Aufruf fehlgeschlagen',
             '等待 AI 调用': 'Warte auf KI-Aufrufe', '连接后等待 AI 调用': 'Warte nach dem Verbinden auf KI-Aufrufe',
-            '已响应 AI 调用': 'Beantwortete KI-Aufrufe'
+            '已响应 AI 调用': 'Beantwortete KI-Aufrufe',
+            '服务实例': 'Serverinstanz', 'HTTP 桥接': 'HTTP-Brücke', '已连接': 'Verbunden',
+            '连接已断开，正在重连…': 'Verbindung getrennt, verbinde neu…'
         },
         'fr-FR': {
             '服务地址': 'Adresse du serveur', '最近调用': 'Dernier appel', '最近调用失败': 'Échec du dernier appel',
             '等待 AI 调用': 'En attente d’appels IA', '连接后等待 AI 调用': 'En attente d’appels IA après connexion',
-            '已响应 AI 调用': 'Appels IA traités'
+            '已响应 AI 调用': 'Appels IA traités',
+            '服务实例': 'Instance du serveur', 'HTTP 桥接': 'Pont HTTP', '已连接': 'Connecté',
+            '连接已断开，正在重连…': 'Déconnecté, reconnexion…'
         }
     };
     for (_nl in _mcpDetailI18n) {

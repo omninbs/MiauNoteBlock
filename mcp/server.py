@@ -22,6 +22,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import AudioContent, TextContent
@@ -31,7 +32,10 @@ from ws_bridge import WsHub, bridge_executor_path
 BASE_URL = os.environ.get('NOTEBLOCKWEB_URL', 'http://127.0.0.1:8000')
 TOKEN = os.environ.get('NOTEBLOCKWEB_MCP_TOKEN', '')
 HUB = None
-SERVER_VERSION = '1.1.0'
+# 端口被另一个 MCP 进程占用时, 通过它的 /mcp/command 代理共享同一个页面连接
+HUB_PROXY_URL = None
+SERVER_ID = uuid.uuid4().hex[:12]
+SERVER_VERSION = '1.2.0'
 TOOL_NAMES = []
 # render_audio 内联回传 MCP AudioContent 的音频字节上限 (更大时只落盘并给出路径)
 # 4 MB 约等于 22 秒 WAV 或 2.7 分钟 192 kbps MP3, 避免超大工具结果被客户端截断
@@ -64,24 +68,97 @@ def _request(method, path, payload=None, timeout=30):
         return 0, {'ok': False, 'error': 'cannot reach editor server at %s: %s' % (BASE_URL, exc)}
 
 
+def _proxy_request(url, method, path, payload=None, timeout=30):
+    """Send one JSON request to a local hub proxy and return (status, parsed body)."""
+    full = url.rstrip('/') + path
+    data = None
+    headers = {'Accept': 'application/json'}
+    if payload is not None:
+        data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+        headers['Content-Type'] = 'application/json'
+    req = urllib.request.Request(full, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = resp.read().decode('utf-8')
+            return resp.status, (json.loads(body) if body else {})
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode('utf-8', 'replace')
+        try:
+            parsed = json.loads(body)
+        except Exception:
+            parsed = {'ok': False, 'error': body or str(exc)}
+        return exc.code, parsed
+    except Exception as exc:
+        return 0, {'ok': False, 'error': 'cannot reach hub proxy at %s: %s' % (url, exc)}
+
+
+async def _proxy_command(url, command, args, timeout=30):
+    """Forward one command to the MCP process that owns the WebSocket port."""
+    status, data = await asyncio.to_thread(
+        _proxy_request, url, 'POST', '/mcp/command',
+        {'command': command, 'args': args, 'timeout': timeout}, timeout + 5,
+    )
+    if status == 0:
+        raise RuntimeError(data.get('error') or 'hub proxy unreachable')
+    if not data.get('ok'):
+        raise RuntimeError(data.get('error') or ('HTTP %s' % status))
+    return data.get('result')
+
+
+async def _ensure_local_hub():
+    """Try to bind the local WebSocket port when the previous owner has gone away."""
+    global HUB_PROXY_URL
+    if HUB is None:
+        return False
+    if HUB.has_connection():
+        return True
+    if HUB._server is not None:
+        return False
+    try:
+        await HUB.start()
+    except Exception:
+        return False
+    HUB.version = 'noteblockweb-mcp'
+    HUB_PROXY_URL = None
+    asyncio.create_task(HUB.serve_forever())
+    print('[mcp] local websocket bridge listening on ws://%s:%s'
+          % (HUB.host, HUB.port), file=sys.stderr, flush=True)
+    return True
+
+
 async def _dispatch(command, args, timeout=30):
     """Send one editor command and return the raw result object.
 
-    The local WebSocket page connection is preferred when present; otherwise the request
-    falls back to the same-origin HTTP bridge of the server that hosts the editor.
+    The local WebSocket page connection is preferred when present; if another MCP process
+    owns the port, commands are proxied to its hub; otherwise the request falls back to the
+    same-origin HTTP bridge of the server that hosts the editor.
     """
     clean = {k: v for k, v in args.items() if v is not None}
     if HUB is not None and HUB.has_connection():
         return await HUB.execute(command, clean, timeout)
+    proxy_error = ''
+    if HUB_PROXY_URL:
+        try:
+            return await _proxy_command(HUB_PROXY_URL, command, clean, timeout)
+        except Exception as exc:
+            proxy_error = str(exc)
+            if await _ensure_local_hub():
+                # 页面会在 1 秒左右重连到新绑定的端口, 短暂等待避免首次调用直接失败
+                for _ in range(15):
+                    if HUB.has_connection():
+                        break
+                    await asyncio.sleep(0.2)
+                return await HUB.execute(command, clean, timeout)
     status, data = await asyncio.to_thread(
         _request, 'POST', '/api/mcp/command',
         {'command': command, 'args': clean, 'timeout': timeout}, timeout + 5,
     )
     if status == 0:
+        extra = ('; hub proxy: %s' % proxy_error) if proxy_error else ''
         raise RuntimeError(
-            '%s (HTTP fallback: %s). Open the editor page, open Settings and click '
+            '%s (HTTP fallback: %s%s). Open the editor page, open Settings and click '
             '"Connect local MCP", or start the self-hosted editor server.'
-            % (data.get('error') or 'editor server unreachable', BASE_URL))
+            % (data.get('error') or 'editor server unreachable', BASE_URL, extra))
     if not data.get('ok'):
         raise RuntimeError(data.get('error') or ('HTTP %s' % status))
     return data.get('result')
@@ -97,6 +174,8 @@ def _server_info():
     """Static facts about this MCP process, shown by bridge_status for diagnostics."""
     return {
         'version': SERVER_VERSION,
+        'serverId': SERVER_ID,
+        'pid': os.getpid(),
         'python': platform.python_version(),
         'platform': platform.system(),
         'script': os.path.abspath(__file__),
@@ -104,6 +183,22 @@ def _server_info():
         'executorFile': bridge_executor_path(),
         'toolCount': len(TOOL_NAMES),
         'httpFallbackUrl': BASE_URL,
+        'wsPort': HUB.port if HUB is not None else None,
+        'hubProxyUrl': HUB_PROXY_URL,
+    }
+
+
+def _page_from_connections(conns):
+    """Pick the freshest authorized page info from a hub status connection list."""
+    live = [c for c in (conns or []) if c.get('authorized') and not c.get('stale')]
+    if not live:
+        return None
+    live.sort(key=lambda c: c.get('lastSeenSeconds', 1e9))
+    page = live[0].get('info') or {}
+    return {
+        'url': page.get('url', ''),
+        'title': page.get('title', ''),
+        'lastSeenSeconds': live[0].get('lastSeenSeconds'),
     }
 
 
@@ -117,17 +212,36 @@ async def bridge_status():
         if HUB.has_connection():
             out['connected'] = True
             out['transport'] = 'localWebSocket'
-            conns = ws.get('connections') or []
-            live = [c for c in conns if c.get('authorized')]
-            if live:
-                page = (live[-1].get('info') or {})
-                out['page'] = {
-                    'url': page.get('url', ''),
-                    'title': page.get('title', ''),
-                    'lastSeenSeconds': live[-1].get('lastSeenSeconds'),
-                }
+            page = _page_from_connections(ws.get('connections'))
+            if page:
+                out['page'] = page
             hints.append('Connected: call get_nbs_skill first for the NBS arrangement guide, '
                          'then get_state / get_notes / analyze_song to inspect the song.')
+        elif HUB_PROXY_URL:
+            status, data = await asyncio.to_thread(
+                _proxy_request, HUB_PROXY_URL, 'GET', '/mcp/status', None, 3)
+            out['hubProxy'] = {
+                'url': HUB_PROXY_URL,
+                'ok': status != 0,
+                'status': data if status != 0 else None,
+            }
+            if status != 0 and data.get('connected'):
+                out['connected'] = True
+                out['transport'] = 'hubProxy'
+                page = _page_from_connections(data.get('connections'))
+                if page:
+                    out['page'] = page
+                hints.append(
+                    'Connected through another MCP process that owns ws://%s:%s '
+                    '(serverId %s); commands are proxied to it.'
+                    % (ws.get('host', '127.0.0.1'), ws.get('port', 17890),
+                       data.get('serverId', '?')))
+            else:
+                hints.append(
+                    'Port %s is held by another MCP process, but its hub has no fresh editor page. '
+                    'Close duplicate MCP processes, restart this MCP server, then click '
+                    '"Connect local MCP" in the editor Settings.'
+                    % ws.get('port', 17890))
         else:
             hints.append(
                 'Not connected yet: open the editor in a browser, open Settings and click '
@@ -662,8 +776,9 @@ def build_server():
     )
     mcp.add_tool(bridge_status, name='bridge_status',
                  description='Report connection health: local WebSocket listener and connected page, '
-                             'HTTP bridge sessions, server/version/tool count and actionable hints. '
-                             'Call this first when a tool reports a connection error.')
+                             'hub proxy (when another MCP process owns the port), HTTP bridge sessions, '
+                             'server/version/tool count and actionable hints. Call this first when a '
+                             'tool reports a connection error.')
     mcp.add_tool(
         get_bridge_snippet, name='get_bridge_snippet',
         description='Return a Tampermonkey userscript that connects the open editor page to this '
@@ -697,14 +812,16 @@ def build_server():
 
 async def _serve(mcp, hub):
     """Run the stdio MCP server and the local WebSocket bridge in one event loop."""
+    global HUB_PROXY_URL
     ws_task = None
     if hub is not None:
+        hub.server_id = SERVER_ID
         try:
             await hub.start()
         except Exception as exc:
-            print('[mcp] local websocket bridge failed to start on %s:%s: %s'
-                  % (hub.host, hub.port, exc), file=sys.stderr, flush=True)
-            hub = None
+            HUB_PROXY_URL = 'http://%s:%s' % (hub.host, hub.port)
+            print('[mcp] local websocket port %s:%s is in use (%s); proxying commands to %s'
+                  % (hub.host, hub.port, exc, HUB_PROXY_URL), file=sys.stderr, flush=True)
         else:
             hub.version = 'noteblockweb-mcp'
             ws_task = asyncio.create_task(hub.serve_forever())
@@ -720,7 +837,7 @@ async def _serve(mcp, hub):
 
 
 def main():
-    global BASE_URL, TOKEN, HUB
+    global BASE_URL, TOKEN, HUB, HUB_PROXY_URL
     parser = argparse.ArgumentParser(description='MiauNoteBlock MCP server (stdio)')
     parser.add_argument('--url', default=os.environ.get('NOTEBLOCKWEB_URL', 'http://127.0.0.1:8000'),
                         help='Editor server base URL for the HTTP bridge fallback')
@@ -741,9 +858,11 @@ def main():
     args = parser.parse_args()
     BASE_URL = args.url
     TOKEN = args.token
+    HUB_PROXY_URL = None
     if not args.no_ws:
         HUB = WsHub(args.ws_host, args.ws_port, args.allow_origin, args.ws_token)
         HUB.allow_any_origin = args.allow_any_origin
+        HUB.server_id = SERVER_ID
     asyncio.run(_serve(build_server(), HUB))
 
 

@@ -106,7 +106,7 @@ def install(app, config, version=''):
                 {
                     'id': s.id,
                     'info': s.info,
-                    'connected': (now - s.last_seen) < 60,
+                    'connected': (now - s.last_seen) < 180,
                     'lastSeenSeconds': round(now - s.last_seen, 1),
                     'pending': len(s.pending),
                 }
@@ -217,7 +217,7 @@ def install(app, config, version=''):
         if want:
             target = sessions.get(str(want))
         else:
-            live = [s for s in sessions.values() if time.time() - s.last_seen < 60]
+            live = [s for s in sessions.values() if time.time() - s.last_seen < 180]
             if live:
                 target = max(live, key=lambda s: s.last_seen)
         if target is None:

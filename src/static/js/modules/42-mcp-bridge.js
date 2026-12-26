@@ -24,6 +24,15 @@
     var ws = null;
     var wsUrl = '';
     var wsToken = '';
+    // 心跳: 页面每 10 秒发 ping, 超过 30 秒没有收到任何消息就判定连接已死并重连
+    var HEARTBEAT_INTERVAL = 10000;
+    var HEARTBEAT_TIMEOUT = 30000;
+    var heartbeatTimer = null;
+    var lastPongAt = 0;
+    var wsServerId = '';
+    var wsPid = 0;
+    var visibilityHandler = null;
+    var httpLastOkAt = 0;
 
     // 设置面板内置本地连接入口: 默认地址、授权记忆标记与控件句柄
     var LOCAL_WS_URL = 'ws://127.0.0.1:17890';
@@ -2453,6 +2462,8 @@
             .then(function (data) {
                 if (!active || !data) return;
                 retryDelay = 1000;
+                httpLastOkAt = Date.now();
+                refreshLocalControls();
                 if (!data.id) { pollLoop(); return; }
                 execute(data.command, data.args || {}).then(function (result) {
                     recordBridgeCommand(data.command, true, '');
@@ -2468,6 +2479,8 @@
                 if (!active) return;
                 if (err && err.name === 'AbortError') return;
                 lastError = (err && err.message) ? err.message : String(err);
+                httpLastOkAt = 0;
+                refreshLocalControls();
                 scheduleRetry();
             });
     }
@@ -2481,6 +2494,7 @@
         token = randomId();
         retryDelay = 1000;
         lastError = '';
+        httpLastOkAt = 0;
         pageHideHandler = function () { stop(); };
         window.addEventListener('pagehide', pageHideHandler);
         hello();
@@ -2496,6 +2510,38 @@
         return false;
     }
 
+    function stopHeartbeat() {
+        if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+    }
+
+    function startHeartbeat() {
+        stopHeartbeat();
+        heartbeatTimer = setInterval(function () {
+            if (!active || !socketMode || !ws || ws.readyState !== 1) return;
+            if (Date.now() - lastPongAt > HEARTBEAT_TIMEOUT) {
+                forceSocketReconnect();
+                return;
+            }
+            sendSocket({ type: 'ping' });
+        }, HEARTBEAT_INTERVAL);
+    }
+
+    function forceSocketReconnect() {
+        if (!active || !socketMode) return;
+        var old = ws;
+        ws = null;
+        stopHeartbeat();
+        if (old) {
+            try { old.onclose = null; old.onerror = null; old.onmessage = null; old.close(); } catch (e) { /* 忽略 */ }
+        }
+        wsServerId = '';
+        wsPid = 0;
+        lastPongAt = 0;
+        retryDelay = 1000;
+        refreshLocalControls();
+        scheduleSocketRetry();
+    }
+
     function scheduleSocketRetry() {
         if (!active || !socketMode) return;
         // 从未连接成功(未获得本地网络权限)时不自动重试, 等用户点击按钮重新授权
@@ -2505,7 +2551,7 @@
             retryTimer = null;
             if (active && socketMode) connectSocket();
         }, retryDelay);
-        retryDelay = Math.min(10000, retryDelay * 2);
+        retryDelay = Math.min(5000, retryDelay * 2);
     }
 
     function connectSocket() {
@@ -2521,9 +2567,13 @@
         ws.onopen = function () {
             retryDelay = 1000;
             lastError = '';
+            lastPongAt = Date.now();
+            wsServerId = '';
+            wsPid = 0;
             setLocalFlag();
             if (localConnectTimer) { clearTimeout(localConnectTimer); localConnectTimer = null; }
             setLocalMessage('');
+            startHeartbeat();
             refreshLocalControls();
             sendSocket({
                 type: 'hello', token: wsToken,
@@ -2533,7 +2583,16 @@
         ws.onmessage = function (ev) {
             var data;
             try { data = JSON.parse(ev.data); } catch (e) { return; }
-            if (!data || data.type !== 'cmd' || !data.id) return;
+            if (!data) return;
+            lastPongAt = Date.now();
+            if (data.type === 'welcome') {
+                wsServerId = data.serverId ? String(data.serverId) : '';
+                wsPid = data.pid ? Number(data.pid) : 0;
+                refreshLocalControls();
+                return;
+            }
+            if (data.type === 'pong') return;
+            if (data.type !== 'cmd' || !data.id) return;
             execute(data.command, data.args || {}).then(function (result) {
                 recordBridgeCommand(data.command, true, '');
                 sendSocket({ type: 'result', id: data.id, ok: true, result: result === undefined ? null : result });
@@ -2544,7 +2603,11 @@
             });
         };
         ws.onclose = function () {
+            stopHeartbeat();
             ws = null;
+            wsServerId = '';
+            wsPid = 0;
+            lastPongAt = 0;
             refreshLocalControls();
             if (active && socketMode) scheduleSocketRetry();
         };
@@ -2562,23 +2625,39 @@
         wsToken = wsTokenValue ? String(wsTokenValue) : '';
         retryDelay = 1000;
         lastError = '';
+        lastPongAt = 0;
+        wsServerId = '';
+        wsPid = 0;
         pageHideHandler = function () { stop(); };
         window.addEventListener('pagehide', pageHideHandler);
+        visibilityHandler = function () {
+            if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+            if (!active || !socketMode || socketOpen()) return;
+            retryDelay = 1000;
+            if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+            connectSocket();
+        };
+        document.addEventListener('visibilitychange', visibilityHandler);
         connectSocket();
     }
 
     function socketOpen() {
-        return !!(ws && ws.readyState === 1);
+        return !!(ws && ws.readyState === 1 && lastPongAt && (Date.now() - lastPongAt) < HEARTBEAT_TIMEOUT);
     }
 
     function stop() {
         if (!active) return;
         active = false;
         socketMode = false;
+        stopHeartbeat();
         if (ws) {
             try { ws.onclose = null; ws.onerror = null; ws.onmessage = null; ws.close(); } catch (e) { /* 忽略 */ }
             ws = null;
         }
+        wsServerId = '';
+        wsPid = 0;
+        lastPongAt = 0;
+        httpLastOkAt = 0;
         if (abortCtrl) {
             try { abortCtrl.abort(); } catch (e) { /* 忽略 */ }
             abortCtrl = null;
@@ -2587,6 +2666,10 @@
         if (pageHideHandler) {
             window.removeEventListener('pagehide', pageHideHandler);
             pageHideHandler = null;
+        }
+        if (visibilityHandler) {
+            document.removeEventListener('visibilitychange', visibilityHandler);
+            visibilityHandler = null;
         }
     }
 
@@ -2651,6 +2734,13 @@
     function localDetailText() {
         var url = wsUrl || resolveLocalWsUrl();
         var parts = [localText('服务地址') + ': ' + url];
+        if (wsServerId) {
+            parts.push(localText('服务实例') + ': ' + wsServerId + (wsPid ? ' (PID ' + wsPid + ')' : ''));
+        }
+        if (!socketMode && active) {
+            var httpOk = !!(httpLastOkAt && (Date.now() - httpLastOkAt) < 60000);
+            parts.push(localText('HTTP 桥接') + ': ' + (httpOk ? localText('已连接') : localText('未连接')));
+        }
         if (localLastCommand) {
             var d = new Date(localLastCommandAt);
             var hh = ('0' + d.getHours()).slice(-2);
@@ -2671,8 +2761,10 @@
         if (!localControls) return;
         var connected = socketOpen();
         var connecting = !!(socketMode && ws && ws.readyState === 0);
+        var reconnecting = !!(active && socketMode && !connected && !connecting);
         if (connected) setLocalStatusText('已连接本地 MCP');
         else if (connecting) setLocalStatusText('正在连接本地 MCP…');
+        else if (reconnecting) setLocalStatusText('连接已断开，正在重连…');
         else setLocalStatusText('未连接');
         setLocalDetail(localDetailText());
         var showDisconnect = !!(active && socketMode);
@@ -2787,6 +2879,17 @@
         isSocket: function () { return active && socketMode; },
         socketOpen: socketOpen,
         lastError: function () { return lastError; },
+        debugState: function () {
+            return {
+                active: active, socketMode: socketMode,
+                wsState: ws ? ws.readyState : -1,
+                lastPongAgo: lastPongAt ? (Date.now() - lastPongAt) : -1,
+                retryPending: !!retryTimer, retryDelay: retryDelay,
+                hasFlag: hasLocalFlag(), lastError: lastError,
+                serverId: wsServerId, pid: wsPid,
+                httpLastOkAgo: httpLastOkAt ? (Date.now() - httpLastOkAt) : -1
+            };
+        },
         execute: execute,
         commands: COMMANDS
     };

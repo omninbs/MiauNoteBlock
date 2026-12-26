@@ -173,11 +173,12 @@ NBS 没有音符时值，长音必须拆成一串重复音符（同一轨、同 
 无需打开导出弹窗，直接让编辑器把任意 tick 范围离线渲染成可播放音频：
 
 - `startTick`：起始 tick（含，默认 0）；`endTick`：结束 tick（**不含**，默认到全曲结尾）。
-- `format`：`mp3`（默认）或 `wav`；`kbps` 64–320（默认 192）；`sampleRate` 可选。
+- `format`：`wav`（默认，无损、兼容性最好）或 `mp3`（体积小，适合长曲目）；`kbps` 64–320（默认 192）；`sampleRate` 可选。
 - `styleId`：`dry`（默认，无混响）、`ktv`、`live`、`hall`、`club`、`rock`、`retro`、`clear`。
 - 返回：一段 JSON 元数据（`filePath` 服务端临时保存路径、`bytes`、`durationSeconds`、
   `noteCount`、`startTick/endTick`、`styleId`、`tempo`、`sampleRate`、`channels`、
-  `customInstrumentNotesSkipped` 等），音频 ≤ 12 MB 时同时附带一个可播放的 MCP audio 内容块。
+  `customInstrumentNotesSkipped` 等），音频 ≤ 4 MB 时同时附带一个可播放的 MCP audio 内容块；
+  超过时只落盘并给出 `filePath`，可缩小范围或改用 `format:"mp3"`。
 - 规则：尊重轨道静音/独奏（静音轨不渲染，有独奏时只渲染独奏轨）；只渲染 `instrument`
   0–19 与已加载样本的自定义音色，缺失自定义音色会被跳过并计入 `customInstrumentNotesSkipped`；
   不混入参考音频轨；混响风格会在歌曲尾部加余量。

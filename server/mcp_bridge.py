@@ -20,9 +20,9 @@ from fastapi.responses import JSONResponse
 
 # 会话在最后一次轮询后保留的秒数; 超过后视为页面已关闭并从表中清理
 _SESSION_TTL = 300.0
-# 命令默认等待时间与上限 (秒)
+# 命令默认等待时间与上限 (秒); 离线渲染长曲目可能超过两分钟
 _DEFAULT_TIMEOUT = 30.0
-_MAX_TIMEOUT = 120.0
+_MAX_TIMEOUT = 300.0
 # 长轮询单次最长挂起时间 (秒)
 _MAX_POLL_WAIT = 30.0
 

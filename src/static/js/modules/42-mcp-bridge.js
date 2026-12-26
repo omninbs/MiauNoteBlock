@@ -2226,7 +2226,7 @@
         if (!AudioRender.STYLES || !AudioRender.STYLES[styleId]) {
             throw new Error('unknown styleId: ' + styleId + '; available: ' + styles.join(', '));
         }
-        var fmt = args.format ? String(args.format).toLowerCase() : 'mp3';
+        var fmt = args.format ? String(args.format).toLowerCase() : 'wav';
         if (fmt !== 'wav' && fmt !== 'mp3') throw new Error('format must be wav or mp3');
         if (fmt === 'mp3' && !window.lamejs) fmt = 'wav';
         var layers = [];

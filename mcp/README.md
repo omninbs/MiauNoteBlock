@@ -95,8 +95,8 @@
 - **参考音频**：`get_audio_tracks` `add_audio_lane` `set_audio_lane` `remove_audio_lane`
   `import_reference_audio` `update_audio_clip` `remove_audio_clips`
 - **AI 指南与渲染**：`get_nbs_skill`（返回内置 NBS 编曲指南，解释延音、音色拟合/替代、
-  智能音域处理、压缩等概念）、`render_audio`（离线渲染任意 tick 范围或全曲为 mp3/wav，
-  保存到系统临时目录并尽量附带可播放的 MCP 音频内容，供多模态 AI 试听）
+  智能音域处理、压缩等概念）、`render_audio`（离线渲染任意 tick 范围或全曲为 wav/mp3，
+  默认 wav 无损格式，保存到系统临时目录并在 4 MB 内附带可播放的 MCP 音频内容，供多模态 AI 试听）
 
 音高支持 `key`（NBS 键位 0–87）、`midi`（实际 MIDI 音高）与 `note`（如 `C4`、`F#3`）；
 乐器支持编号（0–19）或名称（`harp`、`bass`、`flute`、`pling` 等）。

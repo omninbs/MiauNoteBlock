@@ -34,7 +34,8 @@ HUB = None
 SERVER_VERSION = '1.1.0'
 TOOL_NAMES = []
 # render_audio 内联回传 MCP AudioContent 的音频字节上限 (更大时只落盘并给出路径)
-INLINE_AUDIO_MAX_BYTES = 12 * 1024 * 1024
+# 4 MB 约等于 22 秒 WAV 或 2.7 分钟 192 kbps MP3, 避免超大工具结果被客户端截断
+INLINE_AUDIO_MAX_BYTES = 4 * 1024 * 1024
 
 
 def _request(method, path, payload=None, timeout=30):
@@ -582,22 +583,23 @@ def _make_tool(spec):
 
 
 async def render_audio(startTick: int | None = None, endTick: int | None = None,
-                       format: str = 'mp3', kbps: int = 192, styleId: str = 'dry',
+                       format: str = 'wav', kbps: int = 192, styleId: str = 'dry',
                        sampleRate: int | None = None, name: str | None = None,
                        inline_audio: bool = True, save: bool = True):
     """Render a tick range (or the whole song) offline in the editor and return playable audio.
 
-    The editor page renders with the same engine as the export dialog, encodes MP3 (or WAV),
-    and sends the bytes back over the bridge. The server saves the file under the system temp
-    directory and, when small enough, also attaches MCP audio content so a multimodal model can
-    listen to the result. startTick defaults to 0; endTick is exclusive and defaults to song end.
-    styleId: dry, ktv, live, hall, club, rock, retro or clear. Reference-audio lanes are not mixed.
+    The editor page renders with the same engine as the export dialog, encodes WAV (default,
+    lossless and playable by most clients) or MP3, and sends the bytes back over the bridge.
+    The server saves the file under the system temp directory and, when small enough, also
+    attaches MCP audio content so a multimodal model can listen to the result. startTick
+    defaults to 0; endTick is exclusive and defaults to song end. styleId: dry, ktv, live,
+    hall, club, rock, retro or clear. Reference-audio lanes are not mixed.
     """
     args = {
         'startTick': startTick, 'endTick': endTick, 'format': format, 'kbps': kbps,
         'styleId': styleId, 'sampleRate': sampleRate,
     }
-    result = await _dispatch('render_audio', args, timeout=180)
+    result = await _dispatch('render_audio', args, timeout=300)
     if not isinstance(result, dict):
         raise RuntimeError('unexpected render result: %r' % (result,))
     b64 = result.get('base64') or ''
@@ -623,7 +625,8 @@ async def render_audio(startTick: int | None = None, endTick: int | None = None,
     meta['inlineAudio'] = inline_ok
     if inline_audio and not inline_ok and b64:
         meta['inlineOmittedReason'] = (
-            'audio is %d bytes, above the %d byte inline limit; read filePath instead'
+            'audio is %d bytes, above the %d byte inline limit; read filePath instead, '
+            'or render a smaller tick range / use format="mp3"'
             % (int(meta.get('bytes') or 0), INLINE_AUDIO_MAX_BYTES))
     content = [TextContent(type='text', text=json.dumps(meta, ensure_ascii=False))]
     if inline_ok:
@@ -683,12 +686,12 @@ def build_server():
         render_audio, name='render_audio',
         description='Offline-render any tick range (or the full song) in the editor and return '
                     'the rendered audio. startTick defaults to 0, endTick is exclusive and defaults '
-                    'to the song end. format mp3 (default) or wav; kbps 64-320; styleId dry/ktv/'
-                    'live/hall/club/rock/retro/clear; sampleRate optional. The audio file is saved '
-                    'under the system temp folder (path returned as filePath) and, when <= 12 MB, '
-                    'also attached as playable MCP audio content. Respects layer mute/solo; skips '
-                    'custom instruments without a loaded sample; excludes reference-audio lanes. '
-                    'Returns a text metadata block plus an audio block.')
+                    'to the song end. format wav (default, lossless, best compatibility) or mp3; '
+                    'kbps 64-320; styleId dry/ktv/live/hall/club/rock/retro/clear; sampleRate '
+                    'optional. The audio file is saved under the system temp folder (path returned '
+                    'as filePath) and, when <= 4 MB, also attached as playable MCP audio content. '
+                    'Respects layer mute/solo; skips custom instruments without a loaded sample; '
+                    'excludes reference-audio lanes. Returns a text metadata block plus an audio block.')
     return mcp
 
 
